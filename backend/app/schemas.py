@@ -1,0 +1,380 @@
+"""Request and response shapes. These generate the OpenAPI spec the web and mobile apps use."""
+
+from __future__ import annotations
+
+from datetime import date, datetime, time
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
+
+Need = Literal["kids", "halal", "stepfree", "solo", "quiet", "vegan", "gluten", "pets", "photo"]
+Interest = Literal["beach", "nature", "adventure", "culture", "night", "spa"]
+Budget = Literal["low", "mid", "high"]
+Role = Literal["traveller", "business", "admin"]
+Kind = Literal["hotel", "guesthouse", "lodge", "apartment", "spa", "beauty", "photographer", "guide", "driver", "chef"]
+ListingStatus = Literal["draft", "pending_review", "verified", "suspended"]
+CancelPolicy = Literal["free_3_days", "free_7_days", "non_refundable"]
+BookingStatus = Literal["pending_payment", "held", "checked_in", "completed", "cancelled", "refunded", "expired"]
+
+Email = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")]
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+Phone = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^\+?[0-9 ()-]{6,20}$")]
+HttpsUrl = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000, pattern=r"^https://\S+$")]
+Money = Annotated[int, Field(gt=0, le=100_000_000, description="Amount in cents")]
+Currency = Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}$")]
+
+
+class Out(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+def _dedupe(values: list[str]) -> list[str]:
+    return list(dict.fromkeys(values))
+
+
+# ---------- auth ----------
+class RegisterIn(BaseModel):
+    email: Email
+    password: str = Field(min_length=8, max_length=128)
+    full_name: Name
+    phone: Phone | None = None
+    account: Literal["traveller", "business"] = "traveller"
+
+    @field_validator("password")
+    @classmethod
+    def _not_only_letters(cls, v: str) -> str:
+        if v.isalpha():
+            raise ValueError("Use at least one number or symbol.")
+        return v
+
+
+class LoginIn(BaseModel):
+    email: Email
+    password: str = Field(min_length=1, max_length=128)
+
+
+class UserOut(Out):
+    id: UUID
+    email: str
+    full_name: str
+    phone: str | None
+    role: Role
+    needs: list[Need]
+    email_verified: bool
+    interests: list[Interest]
+    budget: Budget | None
+    business_name: str | None
+    business_kind: Kind | None
+    city: str | None
+    created_at: datetime
+
+
+class TokenOut(BaseModel):
+    access_token: str
+    token_type: Literal["bearer"] = "bearer"
+    user: UserOut
+
+
+class ProfileIn(BaseModel):
+    full_name: Name | None = None
+    phone: Phone | None = None
+    needs: list[Need] | None = None
+    interests: list[Interest] | None = None
+    budget: Budget | None = None
+    business_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)] | None = None
+    business_kind: Kind | None = None
+    city: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)] | None = None
+
+    @field_validator("needs", "interests")
+    @classmethod
+    def _unique(cls, v: list[str] | None) -> list[str] | None:
+        return None if v is None else _dedupe(v)
+
+
+class VerifyEmailIn(BaseModel):
+    code: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[0-9]{6}$")]
+
+
+class ChangeEmailIn(BaseModel):
+    email: Email
+
+
+class CodeSentOut(BaseModel):
+    email: str
+    resend_after_seconds: int = Field(description="Wait this long before asking for another code")
+
+
+# ---------- destinations ----------
+class Emergency(BaseModel):
+    label: str
+    number: str
+
+
+class KnowItem(BaseModel):
+    label: str
+    value: str
+
+
+class DestinationOut(Out):
+    slug: str
+    name: str
+    country: str
+    city: str
+    summary: str
+    lat: float
+    lng: float
+    interests: list[Interest]
+
+
+class DestinationCard(DestinationOut):
+    stay_count: int = Field(description="Verified stays in this destination")
+    fit_count: int | None = Field(description="Stays that meet every one of the traveller's needs; null when no needs are set")
+    recent_bookings: int = Field(description="Bookings in the last 30 days, used for trending order")
+
+
+class DestinationDetail(DestinationOut):
+    emergency: list[Emergency]
+    know: list[KnowItem]
+
+
+# ---------- stays ----------
+class StayCard(Out):
+    id: UUID
+    name: str
+    kind: Kind
+    address: str
+    lat: float
+    lng: float
+    currency: str
+    from_price_cents: int
+    fit: int | None = Field(description="0-100 match with the traveller's needs; null when no needs are set")
+    needs_verified: bool
+    photo_url: str | None
+    distance_km: float | None
+
+
+class PhotoOut(Out):
+    id: int
+    url: str
+    position: int
+
+
+class RoomOut(Out):
+    id: UUID
+    name: str
+    description: str
+    sleeps: int
+    units: int
+    price_cents: int
+    is_active: bool
+
+
+class ExtraOut(Out):
+    id: UUID
+    name: str
+    price_cents: int
+    is_active: bool
+
+
+class FitItem(BaseModel):
+    need: Need
+    met: bool
+
+
+class StayDetail(Out):
+    id: UUID
+    name: str
+    kind: Kind
+    about: str
+    address: str
+    lat: float | None
+    lng: float | None
+    destination_slug: str | None
+    status: ListingStatus
+    currency: str
+    needs_supported: list[Need]
+    needs_verified: bool
+    check_in_time: time
+    check_out_time: time
+    cancellation: CancelPolicy
+    photos: list[PhotoOut]
+    rooms: list[RoomOut]
+    extras: list[ExtraOut]
+    fit: int | None
+    fit_items: list[FitItem]
+
+
+class RoomAvailability(BaseModel):
+    room_id: UUID
+    name: str
+    sleeps: int
+    free: int
+    nights: int
+    price_cents: int
+    stay_cents: int
+
+
+# ---------- business listings ----------
+class ListingCreate(BaseModel):
+    kind: Kind
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)]
+    destination_slug: str | None = None
+
+
+class ListingUpdate(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)] | None = None
+    about: Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)] | None = None
+    address: Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)] | None = None
+    destination_slug: str | None = None
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lng: float | None = Field(default=None, ge=-180, le=180)
+    needs_supported: list[Need] | None = None
+    check_in_time: time | None = None
+    check_out_time: time | None = None
+    cancellation: CancelPolicy | None = None
+    currency: Currency | None = None
+
+    @field_validator("needs_supported")
+    @classmethod
+    def _unique(cls, v: list[str] | None) -> list[str] | None:
+        return None if v is None else _dedupe(v)
+
+    @model_validator(mode="after")
+    def _both_coords(self) -> ListingUpdate:
+        if (self.lat is None) != (self.lng is None):
+            raise ValueError("Send lat and lng together.")
+        return self
+
+
+class ListingOut(Out):
+    id: UUID
+    kind: Kind
+    name: str
+    status: ListingStatus
+    destination_slug: str | None
+    needs_verified: bool
+    created_at: datetime
+    submitted_at: datetime | None
+    verified_at: datetime | None
+
+
+class PhotoIn(BaseModel):
+    url: HttpsUrl
+    position: int = Field(default=0, ge=0, le=1000)
+
+
+class RoomIn(BaseModel):
+    name: Name
+    description: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)] = ""
+    sleeps: int = Field(ge=1, le=20)
+    units: int = Field(default=1, ge=1, le=500)
+    price_cents: Money
+
+
+class RoomUpdate(BaseModel):
+    name: Name | None = None
+    description: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)] | None = None
+    sleeps: int | None = Field(default=None, ge=1, le=20)
+    units: int | None = Field(default=None, ge=1, le=500)
+    price_cents: Money | None = None
+    is_active: bool | None = None
+
+
+class ExtraIn(BaseModel):
+    name: Name
+    price_cents: int = Field(ge=0, le=100_000_000)
+
+
+class ExtraUpdate(BaseModel):
+    name: Name | None = None
+    price_cents: int | None = Field(default=None, ge=0, le=100_000_000)
+    is_active: bool | None = None
+
+
+# ---------- bookings ----------
+class BookingIn(BaseModel):
+    room_id: UUID
+    check_in: date
+    check_out: date
+    guests: int = Field(ge=1, le=20)
+    extras: list[UUID] = Field(default_factory=list, max_length=20)
+
+    @model_validator(mode="after")
+    def _order(self) -> BookingIn:
+        if self.check_out <= self.check_in:
+            raise ValueError("check_out must be after check_in.")
+        return self
+
+
+class BookingExtraOut(Out):
+    extra_id: UUID
+    name: str
+    price_cents: int
+
+
+class BookingEventOut(Out):
+    from_status: BookingStatus | None
+    to_status: BookingStatus
+    note: str
+    at: datetime
+
+
+class BookingOut(Out):
+    id: UUID
+    ref: str
+    status: BookingStatus
+    business_id: UUID
+    business_name: str
+    room_id: UUID
+    room_name: str
+    check_in: date
+    check_out: date
+    nights: int
+    guests: int
+    currency: str
+    room_price_cents: int
+    extras_cents: int
+    total_cents: int
+    refund_cents: int
+    fee_cents: int
+    payout_cents: int
+    expires_at: datetime | None
+    created_at: datetime
+
+
+class BookingDetail(BookingOut):
+    extras: list[BookingExtraOut]
+    events: list[BookingEventOut]
+
+
+class GuestBookingOut(BookingOut):
+    guest_name: str
+    guest_phone: str | None
+
+
+# ---------- admin ----------
+class VerifyIn(BaseModel):
+    needs_checked: bool = Field(description="True once Romoa has checked the Fit For Me answers in person")
+
+
+class RefundIn(BaseModel):
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = ""
+
+
+class FeeIn(BaseModel):
+    bps: int = Field(ge=0, le=3000, description="Platform fee in basis points; 1000 = 10%")
+
+
+class FeeOut(BaseModel):
+    bps: int
+    percent: float
+
+
+class AdminListingOut(ListingOut):
+    owner_email: str
+    owner_name: str
+
+
+class ExpiredOut(BaseModel):
+    expired: int

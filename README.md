@@ -1,0 +1,102 @@
+# Romoa
+
+Plan your trip, book trusted local services, and stay safe, all in one app.
+
+```
+  Website (Next.js)        Mobile app (React Native + Expo)
+     next stage               done: see mobile/README.md
+            \                     /
+             FastAPI backend (Python)                            <- done
+                      |
+             PostgreSQL database
+```
+
+## Stage 1: the backend (done)
+
+| Area | What works |
+|---|---|
+| Accounts | Sign up as a traveller or a business, sign in (JWT), profile and "My needs" |
+| Destinations | Kyoto, Zanzibar, Mombasa and Lisbon, with emergency numbers and travel basics |
+| Stays | Search by destination or "near me", ranked by Fit For Me; stay pages; room availability |
+| Businesses | Create a listing, add details, photos, rooms and extras, submit for review, see guests, check in, complete stays |
+| Bookings | Live prices, no double-booking, 15-minute hold while paying, payment held by Romoa, cancellation refunds, audit trail |
+| Admin | Review queue, verify (with the in-person Fit For Me check), suspend, refunds, platform fee |
+
+### Where the rules live
+
+Money and availability rules live **in the database** (`backend/migrations/001_init.sql`), so the website, the app and
+the admin all get exactly the same answers, and two people can never take the last room at the same moment.
+
+- **Price** = nights × room price + extras (each extra once). All amounts are whole cents.
+- **Fee** = the admin's platform fee (default 10%) of what the business keeps; **payout** = the rest.
+- **Hold**: an unpaid booking holds the room for 15 minutes, then expires.
+- **Cancellation**: the business picks *free up to 3 days*, *free up to 7 days* or *non-refundable*.
+  A refund goes back to the traveller; with no refund the business is paid.
+- **Payout** is released when the business completes the stay (on or after check-out).
+- **Fit For Me** = 55% with none of the traveller's needs met, up to 100% with all met.
+  Changing the needs a business claims removes its "checked in person" mark until Romoa checks again.
+
+## Run it on your computer
+
+You need Python 3.11+ and Docker (for the database).
+
+```bash
+docker compose up -d                      # PostgreSQL on localhost:5432 (also creates romoa_test)
+cd backend
+python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
+pip install -r requirements-dev.txt
+cp .env.example .env                      # then set ROMOA_JWT_SECRET to a long random value
+python -m app.migrate                     # create the tables
+python -m app.seed                        # sample destinations, stays and demo sign-ins
+python -m app.create_admin you@example.com "Your Name"
+uvicorn app.main:app --reload --host 0.0.0.0     # --host lets your phone reach it
+```
+
+Then run the app on your phone: see **mobile/README.md**.
+
+Open http://localhost:8000/docs to try every endpoint in the browser.
+Demo sign-ins (password `romoa-demo-2026`): `amina@demo.romoa.app` (traveller), `hosts@demo.romoa.app` (business).
+
+## Tests
+
+```bash
+cd backend
+ruff check app tests
+psql postgresql://romoa:romoa@localhost:5432/romoa_test -v ON_ERROR_STOP=1 -f migrations/001_init.sql
+psql postgresql://romoa:romoa@localhost:5432/romoa_test -v ON_ERROR_STOP=1 -f tests/sql/test_rules.sql
+ROMOA_TEST_DATABASE_URL=postgresql://romoa:romoa@localhost:5432/romoa_test pytest -q
+```
+
+The API tests wipe and rebuild the test database. Never point them at real data.
+GitHub runs all of this automatically on every push (`.github/workflows/backend.yml`).
+
+## API at a glance
+
+| | |
+|---|---|
+| `POST /auth/register`, `POST /auth/login`, `GET/PATCH /me` | Accounts (needs, interests, budget, business basics) |
+| `POST /auth/verify-email`, `/auth/resend-code`, `/auth/change-email` | 6-digit email code after sign-up (booking needs a verified email) |
+| `GET /destinations`, `/destinations/{slug}`, `/destinations/{slug}/stays` | Places and stays |
+| `GET /stays/nearby?lat=&lng=&km=`, `/stays/{id}`, `/stays/{id}/availability` | Stay pages |
+| `POST /bookings`, `GET /bookings`, `/bookings/{id}`, `POST /bookings/{id}/pay-test`, `/cancel` | Traveller bookings |
+| `/business/listings…` (photos, rooms, extras, submit), `/business/bookings…` (check-in, complete) | Business side |
+| `/admin/listings…` (verify, suspend), `/admin/bookings/{id}/refund`, `/admin/settings/fee`, `/admin/jobs/expire-pending` | Admin |
+
+Errors always look like `{"error": {"code": "room_unavailable", "message": "This room is fully booked for those dates."}}`.
+
+## Before going live
+
+- Set `ROMOA_ALLOW_TEST_PAYMENTS=false`, and connect real payments (M-Pesa Daraja, cards) through a licensed
+  payment partner that can hold funds. They call `confirm_payment(...)` in the database, which is safe to call twice.
+- Call `POST /admin/jobs/expire-pending` every 5 minutes from a scheduler (stage 2 adds a proper background worker).
+- Photos are https links for now; stage 2 adds uploads to file storage.
+- Fill in `ROMOA_SMTP_*` in `.env` so verification codes are emailed. Without it, each code is printed in the
+  backend terminal (`[romoa] Verification code for …`), which is what you use while testing.
+
+## Next stages
+
+2. Business dashboard and admin panel (Next.js), photo uploads, background jobs (Redis)
+3. ~~Mobile app: home, explore, destinations, stay page, booking, trips, SOS, profile~~ (done)
+4. Local services booking (massage, beauty, photographers, drivers) on the same held-payment rules
+5. Safety and SOS (live location, check-ins), AI planner, photo spots
+6. Real payments and app-store release

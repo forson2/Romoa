@@ -1,0 +1,39 @@
+{
+  "expo": {
+    "name": "Romoa",
+    "slug": "romoa",
+    "scheme": "romoa",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "app.romoa.mobile",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Romoa uses your location to find stays near you and to share where you are in an emergency."
+      }
+    },
+    "android": {
+      "package": "app.romoa.mobile",
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Romoa uses your location to find stays near you and to share where you are in an emergency."
+        }
+      ],
+      "expo-status-bar",
+      "expo-font"
+    ],
+    "experiments": {
+      "typedRoutes": false
+    }
+  }
+}

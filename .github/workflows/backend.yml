@@ -1,0 +1,38 @@
+name: backend
+on:
+  push:
+    paths: ["backend/**", ".github/workflows/backend.yml"]
+  pull_request:
+    paths: ["backend/**"]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: romoa
+          POSTGRES_PASSWORD: romoa
+          POSTGRES_DB: romoa_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U romoa" --health-interval 5s --health-retries 10
+    env:
+      ROMOA_TEST_DATABASE_URL: postgresql://romoa:romoa@localhost:5432/romoa_test
+      PGPASSWORD: romoa
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check app tests
+      - name: Database rule tests
+        run: |
+          psql -h localhost -U romoa -d romoa_test -v ON_ERROR_STOP=1 -q -f migrations/001_init.sql
+          psql -h localhost -U romoa -d romoa_test -v ON_ERROR_STOP=1 -f tests/sql/test_rules.sql
+      - name: API tests (rebuilds the test database)
+        run: pytest -q
