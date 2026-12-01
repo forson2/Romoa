@@ -97,14 +97,13 @@ export default function LogIn() {
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
               <PressableScale
                 onPress={() => setShow((v) => !v)}
-                haptic={false}
                 accessibilityRole="button"
                 accessibilityLabel={show ? 'Hide password' : 'Show password'}
                 style={styles.icon}
               >
                 <Ionicons name={show ? 'eye-off-outline' : 'eye-outline'} size={20} color={C.muted} />
               </PressableScale>
-              <PressableScale onPress={forgot} haptic={false} accessibilityRole="link" style={styles.forgot}>
+              <PressableScale onPress={forgot} accessibilityRole="link" style={styles.forgot}>
                 <T size={14} weight="600" color={C.primary}>
                   Forgot?
                 </T>

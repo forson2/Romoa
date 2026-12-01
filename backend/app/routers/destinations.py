@@ -1,4 +1,4 @@
-"""Destinations and stay search."""
+"""Destinations: lists, details, stays, services, places, the map, likes, saves and comments."""
 
 from __future__ import annotations
 
@@ -6,12 +6,27 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query, status
 
-from ..deps import Conn, OptionalUser, api_error
-from ..schemas import DestinationCard, DestinationDetail, Need, StayCard
+from ..deps import Conn, OptionalUser, VerifiedUser, api_error
+from ..schemas import (
+    CommentIn,
+    CommentOut,
+    DestinationCard,
+    DestinationDetail,
+    HelpfulOut,
+    LikeOut,
+    MapOut,
+    Need,
+    PlaceOut,
+    SavedOut,
+    ServiceCard,
+    StayCard,
+)
 
 router = APIRouter(tags=["destinations"])
 
 NeedsQuery = Annotated[list[Need] | None, Query(description="Override the signed-in user's needs")]
+Lat = Annotated[float | None, Query(ge=-90, le=90)]
+Lng = Annotated[float | None, Query(ge=-180, le=180)]
 
 
 def needs_for(needs: list[str] | None, user: dict | None) -> list[str]:
@@ -21,33 +36,56 @@ def needs_for(needs: list[str] | None, user: dict | None) -> list[str]:
     return list(user["needs"]) if user else []
 
 
+# One row per destination with everything a card or the details page shows.
+_CARD_SQL = """
+SELECT d.slug, d.name, d.country, d.city, d.summary, d.lat, d.lng, d.interests, d.tagline, d.best_months,
+       d.emergency, d.know,
+       count(b.id) FILTER (WHERE b.status = 'verified')::int AS stay_count,
+       CASE WHEN cardinality(%(needs)s::text[]) = 0 THEN NULL
+            ELSE (count(b.id) FILTER (WHERE b.status = 'verified'
+                    AND romoa_fit_score(%(needs)s::text[], b.needs_supported) = 100))::int
+       END AS fit_count,
+       (SELECT count(*) FROM bookings k JOIN businesses kb ON kb.id = k.business_id
+         WHERE kb.destination_id = d.id AND k.created_at > now() - interval '30 days'
+           AND k.status NOT IN ('expired', 'cancelled', 'refunded'))::int AS recent_bookings,
+       (SELECT min(r.price_cents) FROM rooms r JOIN businesses rb ON rb.id = r.business_id
+         WHERE rb.destination_id = d.id AND rb.status = 'verified' AND r.is_active) AS from_price_cents,
+       (SELECT min(rb.currency) FROM businesses rb
+         WHERE rb.destination_id = d.id AND rb.status = 'verified' AND romoa_is_stay(rb.kind)) AS currency,
+       coalesce((SELECT array_agg(DISTINCT n ORDER BY n) FROM businesses nb, unnest(nb.needs_supported) n
+                  WHERE nb.destination_id = d.id AND nb.status = 'verified' AND romoa_is_stay(nb.kind)), '{}') AS needs_available,
+       (SELECT count(*) FROM destination_likes l WHERE l.destination_id = d.id)::int AS like_count,
+       (SELECT count(*) FROM destination_comments c WHERE c.destination_id = d.id)::int AS comment_count,
+       EXISTS (SELECT 1 FROM destination_likes l WHERE l.destination_id = d.id AND l.user_id = %(uid)s) AS liked,
+       EXISTS (SELECT 1 FROM saved_destinations s WHERE s.destination_id = d.id AND s.user_id = %(uid)s) AS saved
+FROM destinations d
+LEFT JOIN businesses b ON b.destination_id = d.id AND romoa_is_stay(b.kind)
+WHERE %(slug)s::text IS NULL OR d.slug = %(slug)s
+GROUP BY d.id
+ORDER BY recent_bookings DESC, like_count DESC, stay_count DESC, d.name
+"""
+
+
+def _uid(user: dict | None):
+    return user["id"] if user else None
+
+
+def _destination_id(conn: Conn, slug: str) -> int:
+    row = conn.execute("SELECT id FROM destinations WHERE slug = %s", (slug,)).fetchone()
+    if row is None:
+        raise api_error(status.HTTP_404_NOT_FOUND, "destination_not_found", "Destination not found.")
+    return row["id"]
+
+
 @router.get("/destinations", response_model=list[DestinationCard])
 def list_destinations(conn: Conn, user: OptionalUser, needs: NeedsQuery = None) -> list[dict]:
-    """Trending first: most bookings in the last 30 days, then most stays."""
-    return conn.execute(
-        """SELECT d.slug, d.name, d.country, d.city, d.summary, d.lat, d.lng, d.interests,
-                  count(b.id) FILTER (WHERE b.status = 'verified')::int AS stay_count,
-                  CASE WHEN cardinality(%(needs)s::text[]) = 0 THEN NULL
-                       ELSE (count(b.id) FILTER (WHERE b.status = 'verified'
-                               AND romoa_fit_score(%(needs)s::text[], b.needs_supported) = 100))::int
-                  END AS fit_count,
-                  (SELECT count(*) FROM bookings k JOIN businesses kb ON kb.id = k.business_id
-                    WHERE kb.destination_id = d.id AND k.created_at > now() - interval '30 days'
-                      AND k.status NOT IN ('expired', 'cancelled', 'refunded'))::int AS recent_bookings
-           FROM destinations d
-           LEFT JOIN businesses b ON b.destination_id = d.id
-           GROUP BY d.id
-           ORDER BY recent_bookings DESC, stay_count DESC, d.name""",
-        {"needs": needs_for(needs, user)},
-    ).fetchall()
+    """Trending first: most bookings in the last 30 days, then most liked, then most stays."""
+    return conn.execute(_CARD_SQL, {"needs": needs_for(needs, user), "uid": _uid(user), "slug": None}).fetchall()
 
 
 @router.get("/destinations/{slug}", response_model=DestinationDetail)
-def get_destination(slug: str, conn: Conn) -> dict:
-    row = conn.execute(
-        "SELECT slug, name, country, city, summary, lat, lng, interests, emergency, know FROM destinations WHERE slug = %s",
-        (slug,),
-    ).fetchone()
+def get_destination(slug: str, conn: Conn, user: OptionalUser, needs: NeedsQuery = None) -> dict:
+    row = conn.execute(_CARD_SQL, {"needs": needs_for(needs, user), "uid": _uid(user), "slug": slug}).fetchone()
     if row is None:
         raise api_error(status.HTTP_404_NOT_FOUND, "destination_not_found", "Destination not found.")
     return row
@@ -55,6 +93,157 @@ def get_destination(slug: str, conn: Conn) -> dict:
 
 @router.get("/destinations/{slug}/stays", response_model=list[StayCard])
 def stays_in_destination(slug: str, conn: Conn, user: OptionalUser, needs: NeedsQuery = None) -> list[dict]:
-    if conn.execute("SELECT 1 FROM destinations WHERE slug = %s", (slug,)).fetchone() is None:
-        raise api_error(status.HTTP_404_NOT_FOUND, "destination_not_found", "Destination not found.")
+    _destination_id(conn, slug)
     return conn.execute("SELECT * FROM search_stays(%s, %s::text[])", (slug, needs_for(needs, user))).fetchall()
+
+
+@router.get("/destinations/{slug}/services", response_model=list[ServiceCard])
+def services_in_destination(
+    slug: str, conn: Conn, user: OptionalUser, needs: NeedsQuery = None, lat: Lat = None, lng: Lng = None
+) -> list[dict]:
+    """Massage, photographers, guides, drivers and chefs. Pass lat/lng (e.g. your stay) to get distances."""
+    _destination_id(conn, slug)
+    return conn.execute("SELECT * FROM search_services(%s, %s::text[], %s, %s)", (slug, needs_for(needs, user), lat, lng)).fetchall()
+
+
+def _places(conn: Conn, dest_id: int, lat: float | None, lng: float | None) -> list[dict]:
+    return conn.execute(
+        """SELECT id, kind, tag, name, note, best_time, lat, lng,
+                  CASE WHEN %(lat)s::float8 IS NOT NULL AND %(lng)s::float8 IS NOT NULL
+                       THEN round(romoa_km(%(lat)s, %(lng)s, lat, lng)::numeric, 2)::float8 END AS distance_km
+           FROM places WHERE destination_id = %(d)s
+           ORDER BY distance_km NULLS LAST, kind, name""",
+        {"d": dest_id, "lat": lat, "lng": lng},
+    ).fetchall()
+
+
+@router.get("/destinations/{slug}/places", response_model=list[PlaceOut])
+def places_in_destination(slug: str, conn: Conn, lat: Lat = None, lng: Lng = None) -> list[dict]:
+    """Photo spots, quiet spaces and things to do."""
+    return _places(conn, _destination_id(conn, slug), lat, lng)
+
+
+@router.get("/destinations/{slug}/map", response_model=MapOut)
+def destination_map(slug: str, conn: Conn, user: OptionalUser, needs: NeedsQuery = None, lat: Lat = None, lng: Lng = None) -> dict:
+    """Everything to pin on the map at once. Distances are from lat/lng when you send them."""
+    dest = conn.execute(
+        "SELECT id, slug, name, country, city, summary, lat, lng, interests FROM destinations WHERE slug = %s", (slug,)
+    ).fetchone()
+    if dest is None:
+        raise api_error(status.HTTP_404_NOT_FOUND, "destination_not_found", "Destination not found.")
+    wanted = needs_for(needs, user)
+    return {
+        "destination": dest,
+        "stays": conn.execute("SELECT * FROM search_stays(%s, %s::text[], %s, %s, 20000)", (slug, wanted, lat, lng)).fetchall()
+        if lat is not None and lng is not None
+        else conn.execute("SELECT * FROM search_stays(%s, %s::text[])", (slug, wanted)).fetchall(),
+        "services": conn.execute("SELECT * FROM search_services(%s, %s::text[], %s, %s)", (slug, wanted, lat, lng)).fetchall(),
+        "places": _places(conn, dest["id"], lat, lng),
+    }
+
+
+# ---------- likes and saves ----------
+def _like_state(conn: Conn, dest_id: int, user_id) -> dict:
+    return conn.execute(
+        """SELECT EXISTS (SELECT 1 FROM destination_likes WHERE destination_id = %(d)s AND user_id = %(u)s) AS liked,
+                  (SELECT count(*) FROM destination_likes WHERE destination_id = %(d)s)::int AS like_count""",
+        {"d": dest_id, "u": user_id},
+    ).fetchone()
+
+
+@router.put("/destinations/{slug}/like", response_model=LikeOut)
+def like_destination(slug: str, conn: Conn, user: VerifiedUser) -> dict:
+    dest_id = _destination_id(conn, slug)
+    conn.execute("INSERT INTO destination_likes (destination_id, user_id) VALUES (%s, %s) ON CONFLICT DO NOTHING", (dest_id, user["id"]))
+    return _like_state(conn, dest_id, user["id"])
+
+
+@router.delete("/destinations/{slug}/like", response_model=LikeOut)
+def unlike_destination(slug: str, conn: Conn, user: VerifiedUser) -> dict:
+    dest_id = _destination_id(conn, slug)
+    conn.execute("DELETE FROM destination_likes WHERE destination_id = %s AND user_id = %s", (dest_id, user["id"]))
+    return _like_state(conn, dest_id, user["id"])
+
+
+@router.put("/destinations/{slug}/save", response_model=SavedOut)
+def save_destination(slug: str, conn: Conn, user: VerifiedUser) -> dict:
+    dest_id = _destination_id(conn, slug)
+    conn.execute("INSERT INTO saved_destinations (user_id, destination_id) VALUES (%s, %s) ON CONFLICT DO NOTHING", (user["id"], dest_id))
+    return {"saved": True}
+
+
+@router.delete("/destinations/{slug}/save", response_model=SavedOut)
+def unsave_destination(slug: str, conn: Conn, user: VerifiedUser) -> dict:
+    dest_id = _destination_id(conn, slug)
+    conn.execute("DELETE FROM saved_destinations WHERE user_id = %s AND destination_id = %s", (user["id"], dest_id))
+    return {"saved": False}
+
+
+# ---------- comments ----------
+_COMMENT_COLS = """c.id, c.author_name, c.traveller_type, c.body, c.created_at,
+       (SELECT count(*) FROM comment_helpful h WHERE h.comment_id = c.id)::int AS helpful_count,
+       EXISTS (SELECT 1 FROM comment_helpful h WHERE h.comment_id = c.id AND h.user_id = %(u)s) AS helpful,
+       (c.user_id IS NOT NULL AND c.user_id = %(u)s) AS mine"""
+
+
+@router.get("/destinations/{slug}/comments", response_model=list[CommentOut])
+def list_comments(slug: str, conn: Conn, user: OptionalUser, limit: Annotated[int, Query(ge=1, le=100)] = 30) -> list[dict]:
+    """Newest first."""
+    dest_id = _destination_id(conn, slug)
+    return conn.execute(
+        f"""SELECT {_COMMENT_COLS} FROM destination_comments c
+            WHERE c.destination_id = %(d)s ORDER BY c.created_at DESC, c.id DESC LIMIT %(n)s""",
+        {"d": dest_id, "u": _uid(user), "n": limit},
+    ).fetchall()
+
+
+@router.post("/destinations/{slug}/comments", response_model=CommentOut, status_code=status.HTTP_201_CREATED)
+def add_comment(slug: str, body: CommentIn, conn: Conn, user: VerifiedUser) -> dict:
+    dest_id = _destination_id(conn, slug)
+    recent = conn.execute(
+        "SELECT count(*) AS n FROM destination_comments WHERE user_id = %s AND created_at > now() - interval '1 hour'",
+        (user["id"],),
+    ).fetchone()["n"]
+    if recent >= 10:
+        raise api_error(status.HTTP_429_TOO_MANY_REQUESTS, "too_many_comments", "You have posted a lot. Try again in a little while.")
+    first_name = (user["full_name"] or "Traveller").split()[0][:60]
+    new = conn.execute(
+        """INSERT INTO destination_comments (destination_id, user_id, author_name, traveller_type, body)
+           VALUES (%s, %s, %s, %s, %s) RETURNING id""",
+        (dest_id, user["id"], first_name, body.traveller_type, body.body),
+    ).fetchone()
+    return conn.execute(
+        f"SELECT {_COMMENT_COLS} FROM destination_comments c WHERE c.id = %(id)s", {"id": new["id"], "u": user["id"]}
+    ).fetchone()
+
+
+@router.delete("/comments/{comment_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_comment(comment_id: int, conn: Conn, user: VerifiedUser) -> None:
+    row = conn.execute("SELECT user_id FROM destination_comments WHERE id = %s", (comment_id,)).fetchone()
+    if row is None:
+        raise api_error(status.HTTP_404_NOT_FOUND, "comment_not_found", "Comment not found.")
+    if row["user_id"] != user["id"] and user["role"] != "admin":
+        raise api_error(status.HTTP_403_FORBIDDEN, "forbidden", "You can only delete your own comments.")
+    conn.execute("DELETE FROM destination_comments WHERE id = %s", (comment_id,))
+
+
+def _helpful_state(conn: Conn, comment_id: int, user_id) -> dict:
+    return conn.execute(
+        """SELECT EXISTS (SELECT 1 FROM comment_helpful WHERE comment_id = %(c)s AND user_id = %(u)s) AS helpful,
+                  (SELECT count(*) FROM comment_helpful WHERE comment_id = %(c)s)::int AS helpful_count""",
+        {"c": comment_id, "u": user_id},
+    ).fetchone()
+
+
+@router.put("/comments/{comment_id}/helpful", response_model=HelpfulOut)
+def mark_helpful(comment_id: int, conn: Conn, user: VerifiedUser) -> dict:
+    if conn.execute("SELECT 1 FROM destination_comments WHERE id = %s", (comment_id,)).fetchone() is None:
+        raise api_error(status.HTTP_404_NOT_FOUND, "comment_not_found", "Comment not found.")
+    conn.execute("INSERT INTO comment_helpful (comment_id, user_id) VALUES (%s, %s) ON CONFLICT DO NOTHING", (comment_id, user["id"]))
+    return _helpful_state(conn, comment_id, user["id"])
+
+
+@router.delete("/comments/{comment_id}/helpful", response_model=HelpfulOut)
+def unmark_helpful(comment_id: int, conn: Conn, user: VerifiedUser) -> dict:
+    conn.execute("DELETE FROM comment_helpful WHERE comment_id = %s AND user_id = %s", (comment_id, user["id"]))
+    return _helpful_state(conn, comment_id, user["id"])

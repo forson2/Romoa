@@ -1,13 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import * as Location from 'expo-location';
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Animated, Easing, Linking, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
 
-import { api, errorMessage } from '../../src/api';
-import { Button, C, Card, ErrorState, FadeIn, H1, H3, Loading, Pill, PressableScale, Screen, T } from '../../src/ui';
-import { useAsync } from '../../src/useAsync';
+import { api, errorMessage } from '../src/api';
+import { Button, C, Card, ErrorState, FadeIn, H1, H3, Loading, Pill, PressableScale, RoundButton, Screen, T, haptic } from '../src/ui';
+import { useAsync } from '../src/useAsync';
 
 const HOLD_MS = 3000;
 
@@ -64,19 +64,31 @@ export default function Safety() {
     ]);
   };
 
+  const ticks = useRef<ReturnType<typeof setInterval> | null>(null);
+  const stopTicks = () => {
+    if (ticks.current) clearInterval(ticks.current);
+    ticks.current = null;
+  };
+  useEffect(() => stopTicks, []);
+
   const startHold = () => {
     setIsHolding(true);
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
+    haptic.firm();
+    // A firm buzz each second, so you can feel the countdown without looking.
+    stopTicks();
+    ticks.current = setInterval(haptic.firm, 1000);
     progress.setValue(0);
     const anim = Animated.timing(progress, { toValue: 1, duration: HOLD_MS, easing: Easing.linear, useNativeDriver: false });
     holding.current = anim;
     anim.start(({ finished }) => {
+      stopTicks();
       setIsHolding(false);
       progress.setValue(0);
       if (finished) sosDone();
     });
   };
   const endHold = () => {
+    stopTicks();
     holding.current?.stop();
     holding.current = null;
   };
@@ -105,11 +117,12 @@ export default function Safety() {
   };
 
   return (
-    <Screen background={C.bg}>
+    <Screen background={C.page} bottomSpace={40}>
       <View style={styles.pad}>
-        <FadeIn>
+        <FadeIn style={{ gap: 14 }}>
+          <RoundButton icon="chevron-back" label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/profile'))} />
           <H1>Safety</H1>
-          <T color={C.muted} style={{ marginTop: 4 }}>
+          <T color={C.muted} style={{ marginTop: -10 }}>
             Local help, one tap away.
           </T>
         </FadeIn>

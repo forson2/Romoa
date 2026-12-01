@@ -192,7 +192,7 @@ export default function VerifyEmail() {
           <T size={14} color={C.muted}>
             Didn't get it? Check spam.
           </T>
-          <PressableScale onPress={resend} disabled={wait > 0} haptic={false} accessibilityRole="button" style={{ minHeight: 32, justifyContent: 'center' }}>
+          <PressableScale onPress={resend} disabled={wait > 0} accessibilityRole="button" style={{ minHeight: 32, justifyContent: 'center' }}>
             <T size={14} weight="600" color={wait > 0 ? '#64748B' : C.primary}>
               {wait > 0 ? `Resend in 0:${String(wait).padStart(2, '0')}` : 'Resend code'}
             </T>

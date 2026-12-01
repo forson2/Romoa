@@ -14,8 +14,6 @@ import { useAsync } from '../../src/useAsync';
 
 // ---------- small helpers ----------
 
-const soon = (what: string) => Alert.alert('Coming soon', `${what} is coming to Romoa soon.`);
-
 function greeting(): string {
   const h = new Date().getHours();
   return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
@@ -64,23 +62,17 @@ const TREND_CHIPS: { key: 'you' | Interest; label: string }[] = [
 ];
 
 const QUICK: { label: string; icon: IconName; tile: string; ink: string; go: () => void }[] = [
-  { label: 'Stays', icon: 'bed-outline', tile: C.sky, ink: C.primary, go: () => router.navigate('/explore') },
-  { label: 'Services', icon: 'flower-outline', tile: '#EDE9FE', ink: '#6D28D9', go: () => soon('Booking massages, photographers and guides') },
-  { label: 'Photo spots', icon: 'camera-outline', tile: C.amberSoft, ink: C.amberInk, go: () => soon('Photo spots with the best times') },
-  {
-    label: 'Near me',
-    icon: 'navigate-outline',
-    tile: '#DCFCE7',
-    ink: '#15803D',
-    go: () => router.navigate({ pathname: '/explore', params: { mode: 'nearby' } }),
-  },
+  { label: 'Stays', icon: 'bed-outline', tile: C.sky, ink: C.primary, go: () => router.navigate('/book') },
+  { label: 'Services', icon: 'flower-outline', tile: '#EDE9FE', ink: '#6D28D9', go: () => router.navigate({ pathname: '/book', params: { focus: 'services' } }) },
+  { label: 'Photo spots', icon: 'camera-outline', tile: C.amberSoft, ink: C.amberInk, go: () => router.navigate({ pathname: '/map', params: { cat: 'photo' } }) },
+  { label: 'Near me', icon: 'navigate-outline', tile: '#DCFCE7', ink: '#15803D', go: () => router.navigate({ pathname: '/map', params: { near: '1' } }) },
 ];
 
 function Pill({ label, on, onPress, small }: { label: string; on: boolean; onPress: () => void; small?: boolean }) {
   return (
     <PressableScale
       onPress={onPress}
-      haptic={false}
+      haptic="select"
       accessibilityRole="button"
       accessibilityState={{ selected: on }}
       style={[small ? styles.pillSmall : styles.pill, on ? styles.pillOn : null]}
@@ -113,7 +105,7 @@ function SectionHead({ title, sub, action, onAction, icon }: { title: string; su
         </View>
       </View>
       {action ? (
-        <PressableScale onPress={onAction} haptic={false} accessibilityRole="link" style={{ minHeight: 32, justifyContent: 'center' }}>
+        <PressableScale onPress={onAction} accessibilityRole="link" style={{ minHeight: 32, justifyContent: 'center' }}>
           <T size={14} weight="700" color={C.primary}>
             {action}
           </T>
@@ -309,7 +301,7 @@ function Plan({ trip, detail, stay }: { trip: Booking; detail: BookingDetail | n
             <PressableScale
               key={i}
               onPress={() => setDay(i)}
-              haptic={false}
+              haptic="select"
               accessibilityRole="button"
               accessibilityState={{ selected: on }}
               style={[styles.dayChip, on ? styles.dayChipOn : null]}
@@ -348,7 +340,7 @@ function Plan({ trip, detail, stay }: { trip: Booking; detail: BookingDetail | n
             </T>
           </View>
         )}
-        <PressableScale onPress={() => soon('Adding your own plans')} haptic={false} accessibilityRole="button" style={styles.addRow}>
+        <PressableScale onPress={() => router.navigate('/profile')} accessibilityRole="button" style={styles.addRow}>
           <T size={14} weight="700" color={C.primary}>
             + Add to Day {day + 1}
           </T>
@@ -382,11 +374,15 @@ function PlaceRow({ s }: { s: StayCard }) {
   );
 }
 
-function Around({ title, sub, stays }: { title: string; sub: string; stays: StayCard[] }) {
+function Around({ title, sub, stays, slug, near }: { title: string; sub: string; stays: StayCard[]; slug?: string | null; near?: { lat: number; lng: number } | null }) {
   const [kind, setKind] = useState<'all' | 'stays' | 'photo' | 'services'>('all');
+  const extra = useAsync(
+    () => (slug && (kind === 'photo' || kind === 'services') ? api.map(slug, near) : Promise.resolve(null)),
+    [slug, kind === 'photo' || kind === 'services', near?.lat, near?.lng],
+  );
   return (
     <View style={{ gap: 12 }}>
-      <SectionHead title={title} sub={sub} action="See all" onAction={() => router.navigate({ pathname: '/explore', params: { mode: 'nearby' } })} />
+      <SectionHead title={title} sub={sub} action="See all" onAction={() => router.navigate({ pathname: '/map', params: { near: '1', ...(slug ? { dest: slug } : {}) } })} />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 24 }}>
         <Pill small label="All" on={kind === 'all'} onPress={() => setKind('all')} />
         <Pill small label="Stays" on={kind === 'stays'} onPress={() => setKind('stays')} />
@@ -394,20 +390,48 @@ function Around({ title, sub, stays }: { title: string; sub: string; stays: Stay
         <Pill small label="Services" on={kind === 'services'} onPress={() => setKind('services')} />
       </ScrollView>
       <FadeIn key={kind} style={{ gap: 8, paddingHorizontal: 24 }}>
-        {kind === 'photo' || kind === 'services' ? (
-          <View style={styles.placeRow}>
-            <View style={[styles.placeTile, { backgroundColor: kind === 'photo' ? C.amberSoft : '#EDE9FE' }]}>
-              <Ionicons name={kind === 'photo' ? 'camera-outline' : 'flower-outline'} size={22} color={kind === 'photo' ? C.amberInk : '#6D28D9'} />
-            </View>
-            <View style={{ flex: 1, gap: 2 }}>
-              <T size={15} weight="700">
-                {kind === 'photo' ? 'Photo spots' : 'Massage, beauty, photographers'}
-              </T>
-              <T size={13} color={C.muted}>
-                Coming soon near your stay
-              </T>
-            </View>
-          </View>
+        {kind === 'photo' ? (
+          (extra.data?.places ?? []).filter((p) => p.kind === 'photo').slice(0, 5).map((p) => (
+            <PressableScale
+              key={p.id}
+              onPress={() => router.navigate({ pathname: '/map', params: { dest: slug ?? '', focus: `place:${p.id}` } })}
+              accessibilityRole="button"
+              style={styles.placeRow}
+            >
+              <View style={[styles.placeTile, { backgroundColor: C.amberSoft }]}>
+                <Ionicons name="camera-outline" size={22} color={C.amberInk} />
+              </View>
+              <View style={{ flex: 1, gap: 2 }}>
+                <T size={15} weight="700" lines={1}>
+                  {p.name}
+                </T>
+                <T size={13} color={C.muted} lines={1}>
+                  {[p.best_time ? `Best ${p.best_time}` : null, p.distance_km != null ? `${p.distance_km.toFixed(1)} km` : null].filter(Boolean).join(' · ')}
+                </T>
+              </View>
+            </PressableScale>
+          ))
+        ) : kind === 'services' ? (
+          (extra.data?.services ?? []).slice(0, 5).map((v) => (
+            <PressableScale key={v.id} onPress={() => router.push(`/service/${v.id}`)} accessibilityRole="button" style={styles.placeRow}>
+              <View style={[styles.placeTile, { backgroundColor: '#EDE9FE' }]}>
+                <Ionicons name="flower-outline" size={22} color="#6D28D9" />
+              </View>
+              <View style={{ flex: 1, gap: 2 }}>
+                <T size={15} weight="700" lines={1}>
+                  {v.name}
+                </T>
+                <T size={13} color={C.muted} lines={1}>
+                  {[KIND[v.kind], v.distance_km != null ? `${v.distance_km.toFixed(1)} km` : null].filter(Boolean).join(' · ')}
+                </T>
+              </View>
+              <View style={[styles.badge, { backgroundColor: C.soft }]}>
+                <T size={12} weight="700" color={C.primary}>
+                  from {money(v.from_price_cents, v.currency)}
+                </T>
+              </View>
+            </PressableScale>
+          ))
         ) : stays.length ? (
           stays.slice(0, 5).map((s) => <PlaceRow key={s.id} s={s} />)
         ) : (
@@ -535,7 +559,7 @@ export default function Home() {
             onSubmitEditing={() => matches[0] && router.push(`/destination/${matches[0].slug}`)}
           />
           {query ? (
-            <PressableScale onPress={() => setQuery('')} haptic={false} accessibilityLabel="Clear search" style={styles.clear}>
+            <PressableScale onPress={() => setQuery('')} accessibilityLabel="Clear search" style={styles.clear}>
               <Ionicons name="close-circle" size={20} color={C.slate} />
             </PressableScale>
           ) : null}
@@ -547,7 +571,7 @@ export default function Home() {
           <FadeIn style={[styles.results, shadowSoft]}>
             {matches.length ? (
               matches.map((d) => (
-                <PressableScale key={d.slug} onPress={() => router.push(`/destination/${d.slug}`)} haptic={false} style={styles.resultRow}>
+                <PressableScale key={d.slug} onPress={() => router.push(`/destination/${d.slug}`)} style={styles.resultRow}>
                   <Ionicons name="location-outline" size={18} color={C.primary} />
                   <T weight="600" style={{ flex: 1 }}>
                     {d.name}
@@ -608,11 +632,17 @@ export default function Home() {
 
       {trip && tripInfo.data ? (
         <FadeIn index={6}>
-          <Around title="Near your stay" sub={`Around ${trip.business_name}`} stays={tripInfo.data.around} />
+          <Around
+            title="Near your stay"
+            sub={`Around ${trip.business_name}`}
+            stays={tripInfo.data.around}
+            slug={tripInfo.data.stay.destination_slug}
+            near={tripInfo.data.stay.lat != null && tripInfo.data.stay.lng != null ? { lat: tripInfo.data.stay.lat, lng: tripInfo.data.stay.lng } : null}
+          />
         </FadeIn>
       ) : !trip && top && picks.data?.length ? (
         <FadeIn index={5}>
-          <Around title="Best fits for you" sub={`In ${top.name}, the top destination right now`} stays={picks.data} />
+          <Around title="Best fits for you" sub={`In ${top.name}, the top destination right now`} stays={picks.data} slug={top.slug} />
         </FadeIn>
       ) : null}
     </ScrollView>

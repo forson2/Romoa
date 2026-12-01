@@ -65,15 +65,132 @@ export interface Destination {
 
 /** A destination in the Home / Explore lists, in trending order. */
 export interface DestinationCard extends Destination {
+  tagline: string;
+  best_months: string;
   stay_count: number;
   /** Stays that meet every one of your needs (null when you have none set). */
   fit_count: number | null;
   recent_bookings: number;
+  from_price_cents: number | null;
+  currency: string | null;
+  /** Needs that at least one stay here supports. */
+  needs_available: Need[];
+  like_count: number;
+  comment_count: number;
+  liked: boolean;
+  saved: boolean;
 }
 
-export interface DestinationDetail extends Destination {
+export interface DestinationDetail extends DestinationCard {
   emergency: { label: string; number: string }[];
   know: { label: string; value: string }[];
+}
+
+export type TravellerType = '' | 'family' | 'halal' | 'solo' | 'couple' | 'friends' | 'access';
+
+export interface ServiceCard {
+  id: string;
+  name: string;
+  kind: BusinessKind;
+  tagline: string;
+  about: string;
+  address: string;
+  lat: number;
+  lng: number;
+  currency: string;
+  from_price_cents: number;
+  duration_label: string;
+  cancellation: CancelPolicy;
+  fit: number | null;
+  needs_verified: boolean;
+  photo_url: string | null;
+  distance_km: number | null;
+  rating: number | null;
+  review_count: number;
+  destination_slug: string | null;
+}
+
+export type PlaceKind = 'photo' | 'quiet' | 'todo';
+
+export interface Place {
+  id: number;
+  kind: PlaceKind;
+  tag: string;
+  name: string;
+  note: string;
+  best_time: string;
+  lat: number;
+  lng: number;
+  distance_km: number | null;
+}
+
+export interface MapData {
+  destination: Destination;
+  stays: StayCard[];
+  services: ServiceCard[];
+  places: Place[];
+}
+
+export interface Review {
+  id: number;
+  author_name: string;
+  traveller_type: TravellerType;
+  rating: number;
+  body: string;
+  created_at: string;
+}
+
+export interface Reviews {
+  rating: number | null;
+  count: number;
+  items: Review[];
+}
+
+export interface Comment {
+  id: number;
+  author_name: string;
+  traveller_type: TravellerType;
+  body: string;
+  created_at: string;
+  helpful_count: number;
+  helpful: boolean;
+  mine: boolean;
+}
+
+export type PlanKind = 'own' | 'stay' | 'service' | 'photo' | 'quiet' | 'todo';
+export type CheckKey = 'paid' | 'guide' | 'contact' | 'invite' | 'pack' | 'offline';
+
+export interface PlanItem {
+  id: number;
+  day: number;
+  at: string;
+  title: string;
+  note: string;
+  kind: PlanKind;
+  business_id: string | null;
+  place_id: number | null;
+  cost_cents: number;
+}
+
+export interface Trip {
+  id: string;
+  destination: { slug: string; name: string; country: string; lat: number; lng: number };
+  start_date: string | null;
+  end_date: string | null;
+  day_count: number;
+  adults: number;
+  kids: number;
+  checks: CheckKey[];
+  item_count: number;
+  created_at: string;
+}
+
+export interface TripDetail extends Trip {
+  items: PlanItem[];
+  bookings: Booking[];
+  currency: string;
+  stay_cents: number;
+  services_cents: number;
 }
 
 export interface StayCard {
@@ -89,6 +206,10 @@ export interface StayCard {
   needs_verified: boolean;
   photo_url: string | null;
   distance_km: number | null;
+  needs_supported: Need[];
+  rating: number | null;
+  review_count: number;
+  destination_slug: string | null;
 }
 
 export interface Room {
@@ -129,6 +250,11 @@ export interface StayDetail {
   extras: Extra[];
   fit: number | null;
   fit_items: { need: Need; met: boolean }[];
+  tagline: string;
+  duration_label: string;
+  rating: number | null;
+  review_count: number;
+  saved: boolean;
 }
 
 export interface RoomAvailability {

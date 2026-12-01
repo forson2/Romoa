@@ -2,18 +2,20 @@ import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
-import { type ComponentProps, type ReactNode, useEffect, useRef } from 'react';
+import { type ComponentProps, type ReactNode, createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
   Easing,
   Image,
+  LayoutAnimation,
   Platform,
   Pressable,
   type PressableProps,
   RefreshControl,
   ScrollView,
   type StyleProp,
+  UIManager,
   StyleSheet,
   Text,
   type TextStyle,
@@ -63,9 +65,39 @@ export const shadowLg: ViewStyle = Platform.select<ViewStyle>({
 
 export type IconName = ComponentProps<typeof Ionicons>['name'];
 
-export const tap = () => {
-  Haptics.selectionAsync().catch(() => undefined);
+// ---------- touch feedback ----------
+// A short, light buzz on every tap; firmer ones for things that matter.
+const buzz = (p: Promise<void>) => {
+  p.catch(() => undefined);
 };
+export const haptic = {
+  /** Every button and chip. */
+  tap: () => buzz(Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)),
+  /** Switching a tab or a toggle. */
+  select: () => buzz(Haptics.selectionAsync()),
+  /** Adding something, saving, booking. */
+  firm: () => buzz(Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)),
+  success: () => buzz(Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)),
+  warning: () => buzz(Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning)),
+  error: () => buzz(Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error)),
+};
+export const tap = haptic.tap;
+
+// Only the old Android renderer needs this switch; the new one animates layout changes already.
+const fabric = (globalThis as { nativeFabricUIManager?: unknown }).nativeFabricUIManager != null;
+if (Platform.OS === 'android' && !fabric && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
+
+/** Call just before a state change that adds, removes or resizes things, so it glides instead of jumping. */
+export function smooth(duration = 240) {
+  LayoutAnimation.configureNext({
+    duration,
+    create: { type: LayoutAnimation.Types.easeInEaseOut, property: LayoutAnimation.Properties.opacity },
+    update: { type: LayoutAnimation.Types.easeInEaseOut },
+    delete: { type: LayoutAnimation.Types.easeInEaseOut, property: LayoutAnimation.Properties.opacity },
+  });
+}
 
 // ---------- motion ----------
 
@@ -90,12 +122,13 @@ export function FadeIn({ children, index = 0, style }: { children: ReactNode; in
   );
 }
 
-/** A pressable that springs down slightly when touched. */
+/** A pressable that springs down slightly and buzzes lightly when touched. */
 export function PressableScale({
   children,
   style,
   outerStyle,
-  haptic = true,
+  haptic: feel = 'tap',
+  scaleTo = 0.96,
   onPress,
   disabled,
   ...rest
@@ -104,26 +137,212 @@ export function PressableScale({
   style?: StyleProp<ViewStyle>;
   /** Layout for the touch area itself, e.g. { flex: 1 } inside a row. */
   outerStyle?: StyleProp<ViewStyle>;
-  haptic?: boolean;
+  /** Which buzz to give; false for none. */
+  haptic?: boolean | 'tap' | 'select' | 'firm';
+  /** How far it shrinks while held (big cards shrink less). */
+  scaleTo?: number;
 }) {
   const scale = useRef(new Animated.Value(1)).current;
   const to = (value: number) =>
-    Animated.spring(scale, { toValue: value, useNativeDriver: true, speed: 40, bounciness: value === 1 ? 8 : 0 }).start();
+    Animated.spring(scale, {
+      toValue: value,
+      useNativeDriver: true,
+      speed: value === 1 ? 22 : 48,
+      bounciness: value === 1 ? 7 : 0,
+    }).start();
   return (
     <Pressable
       {...rest}
       style={outerStyle}
       disabled={disabled}
-      onPressIn={() => to(0.96)}
+      onPressIn={() => to(scaleTo)}
       onPressOut={() => to(1)}
       onPress={(e) => {
-        if (haptic) tap();
+        if (feel) (feel === true ? haptic.tap : haptic[feel])();
         onPress?.(e);
       }}
     >
       <Animated.View style={[style, { transform: [{ scale }] }, disabled ? { opacity: 0.5 } : null]}>{children}</Animated.View>
     </Pressable>
   );
+}
+
+/** A number that counts smoothly to its new value. */
+export function useCountTo(target: number, duration = 450): number {
+  const v = useRef(new Animated.Value(target)).current;
+  const [shown, setShown] = useState(target);
+  useEffect(() => {
+    const id = v.addListener(({ value }) => setShown(Math.round(value)));
+    Animated.timing(v, { toValue: target, duration, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
+    return () => v.removeListener(id);
+  }, [target, duration, v]);
+  return shown;
+}
+
+/** A row of options with a highlight that slides to the chosen one. */
+export function Segmented<K extends string>({
+  options,
+  value,
+  onChange,
+  style,
+}: {
+  options: { key: K; label: string; icon?: IconName }[];
+  value: K;
+  onChange: (k: K) => void;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const [w, setW] = useState(0);
+  const index = Math.max(0, options.findIndex((o) => o.key === value));
+  const x = useRef(new Animated.Value(index)).current;
+  useEffect(() => {
+    Animated.spring(x, { toValue: index, useNativeDriver: true, speed: 20, bounciness: 5 }).start();
+  }, [index, x]);
+  const slot = w > 0 ? (w - 8) / options.length : 0;
+  return (
+    <View style={[styles.seg, style]} onLayout={(e) => setW(e.nativeEvent.layout.width)} accessibilityRole="tablist">
+      {slot > 0 ? (
+        <Animated.View style={[styles.segThumb, shadow, { width: slot, transform: [{ translateX: Animated.multiply(x, slot) }] }]} />
+      ) : null}
+      {options.map((o) => {
+        const on = o.key === value;
+        return (
+          <Pressable
+            key={o.key}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: on }}
+            accessibilityLabel={o.label}
+            onPress={() => {
+              if (on) return;
+              haptic.select();
+              onChange(o.key);
+            }}
+            style={styles.segItem}
+          >
+            {o.icon ? <Ionicons name={o.icon} size={17} color={on ? C.primary : C.faint} /> : null}
+            <T size={13} weight="700" color={on ? C.ink : C.faint} lines={1}>
+              {o.label}
+            </T>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/** A small rounded choice, used for filters. Dark when on unless a tone is given. */
+export function Chip({
+  label,
+  on,
+  onPress,
+  icon,
+  dot,
+  tone = 'dark',
+  small,
+}: {
+  label: string;
+  on: boolean;
+  onPress: () => void;
+  icon?: IconName;
+  dot?: string;
+  tone?: 'dark' | 'blue' | 'amber';
+  small?: boolean;
+}) {
+  const onBg = tone === 'blue' ? C.primary : tone === 'amber' ? C.amberSoft : C.ink;
+  const onBorder = tone === 'amber' ? '#F59E0B' : onBg;
+  const onInk = tone === 'amber' ? C.amberInk : C.white;
+  return (
+    <PressableScale
+      onPress={onPress}
+      haptic="select"
+      accessibilityRole="button"
+      accessibilityState={{ selected: on }}
+      style={[
+        styles.chip,
+        small ? styles.chipSmall : null,
+        on ? { backgroundColor: onBg, borderColor: onBorder } : null,
+      ]}
+    >
+      {dot ? <View style={[styles.chipDot, { backgroundColor: on && tone === 'dark' ? C.white : dot }]} /> : null}
+      {icon ? <Ionicons name={icon} size={15} color={on ? onInk : C.ink} /> : null}
+      <T size={small ? 12 : 13} weight="700" color={on ? onInk : C.ink}>
+        {label}
+      </T>
+    </PressableScale>
+  );
+}
+
+// ---------- toasts ----------
+type ToastKind = 'ok' | 'info' | 'error';
+const ToastContext = createContext<(message: string, kind?: ToastKind) => void>(() => undefined);
+export const useToast = () => useContext(ToastContext);
+
+/** Short messages that slide in from the top, e.g. "Added to Day 2". */
+export function ToastProvider({ children }: { children: ReactNode }) {
+  const insets = useSafeAreaInsets();
+  const [msg, setMsg] = useState<{ text: string; kind: ToastKind; id: number } | null>(null);
+  const y = useRef(new Animated.Value(0)).current;
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const show = useCallback(
+    (text: string, kind: ToastKind = 'ok') => {
+      if (timer.current) clearTimeout(timer.current);
+      setMsg({ text, kind, id: Date.now() });
+      if (kind === 'error') haptic.error();
+      y.setValue(0);
+      Animated.spring(y, { toValue: 1, useNativeDriver: true, speed: 16, bounciness: 6 }).start();
+      timer.current = setTimeout(() => {
+        Animated.timing(y, { toValue: 0, duration: 220, easing: Easing.in(Easing.cubic), useNativeDriver: true }).start(() => setMsg(null));
+      }, 2200);
+    },
+    [y],
+  );
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+  }, []);
+
+  const icon: IconName = msg?.kind === 'error' ? 'alert-circle' : msg?.kind === 'info' ? 'information-circle' : 'checkmark-circle';
+  const tint = msg?.kind === 'error' ? C.red : msg?.kind === 'info' ? C.primary : C.green;
+  return (
+    <ToastContext.Provider value={show}>
+      {children}
+      {msg ? (
+        <Animated.View
+          pointerEvents="none"
+          accessibilityLiveRegion="polite"
+          style={[
+            styles.toast,
+            shadowLg,
+            {
+              top: insets.top + 8,
+              opacity: y,
+              transform: [{ translateY: y.interpolate({ inputRange: [0, 1], outputRange: [-24, 0] }) }, { scale: y.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] }) }],
+            },
+          ]}
+        >
+          <Ionicons name={icon} size={20} color={tint} />
+          <T size={14} weight="600" style={{ flex: 1 }} lines={2}>
+            {msg.text}
+          </T>
+        </Animated.View>
+      ) : null}
+    </ToastContext.Provider>
+  );
+}
+
+/** A grey shimmer block shown while something loads. */
+export function Skeleton({ style }: { style?: StyleProp<ViewStyle> }) {
+  const v = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(v, { toValue: 1, duration: 700, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+        Animated.timing(v, { toValue: 0, duration: 700, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [v]);
+  return <Animated.View style={[{ backgroundColor: '#E2E8F0', borderRadius: 16, opacity: v.interpolate({ inputRange: [0, 1], outputRange: [0.55, 1] }) }, style]} />;
 }
 
 // ---------- layout ----------
@@ -453,6 +672,37 @@ const styles = StyleSheet.create({
   iconCircle: { width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center' },
   sun: { position: 'absolute', right: 40, top: '28%', width: 56, height: 56, borderRadius: 28, backgroundColor: '#FFF7ED', opacity: 0.85 },
   hill: { position: 'absolute', width: 320, height: 300, borderRadius: 160 },
+  seg: { flexDirection: 'row', padding: 4, borderRadius: 16, backgroundColor: '#E2E8F0' },
+  segThumb: { position: 'absolute', left: 4, top: 4, bottom: 4, borderRadius: 13, backgroundColor: C.white },
+  segItem: { flex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 4 },
+  chip: {
+    height: 36,
+    paddingHorizontal: 12,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: C.line,
+    backgroundColor: C.white,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  chipSmall: { height: 32, paddingHorizontal: 10, borderRadius: 10 },
+  chipDot: { width: 8, height: 8, borderRadius: 4 },
+  toast: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    minHeight: 52,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 18,
+    backgroundColor: C.white,
+    borderWidth: 1,
+    borderColor: C.line,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
   fit: { alignSelf: 'flex-start', paddingHorizontal: 10, height: 24, borderRadius: 999, backgroundColor: C.soft, justifyContent: 'center' },
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12, paddingVertical: 13, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.line },
 });

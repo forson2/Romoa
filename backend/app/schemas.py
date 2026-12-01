@@ -128,12 +128,21 @@ class DestinationOut(Out):
 
 
 class DestinationCard(DestinationOut):
+    tagline: str
+    best_months: str
     stay_count: int = Field(description="Verified stays in this destination")
     fit_count: int | None = Field(description="Stays that meet every one of the traveller's needs; null when no needs are set")
     recent_bookings: int = Field(description="Bookings in the last 30 days, used for trending order")
+    from_price_cents: int | None = Field(description="Cheapest room a night in a verified stay")
+    currency: str | None
+    needs_available: list[Need] = Field(description="Needs at least one verified stay here supports")
+    like_count: int
+    comment_count: int
+    liked: bool
+    saved: bool
 
 
-class DestinationDetail(DestinationOut):
+class DestinationDetail(DestinationCard):
     emergency: list[Emergency]
     know: list[KnowItem]
 
@@ -152,6 +161,105 @@ class StayCard(Out):
     needs_verified: bool
     photo_url: str | None
     distance_km: float | None
+    needs_supported: list[Need]
+    rating: float | None
+    review_count: int
+    destination_slug: str | None
+
+
+class ServiceCard(Out):
+    id: UUID
+    name: str
+    kind: Kind
+    tagline: str
+    about: str
+    address: str
+    lat: float
+    lng: float
+    currency: str
+    from_price_cents: int
+    duration_label: str
+    cancellation: CancelPolicy
+    fit: int | None
+    needs_verified: bool
+    photo_url: str | None
+    distance_km: float | None
+    rating: float | None
+    review_count: int
+    destination_slug: str | None
+
+
+class PlaceOut(Out):
+    id: int
+    kind: Literal["photo", "quiet", "todo"]
+    tag: str
+    name: str
+    note: str
+    best_time: str
+    lat: float
+    lng: float
+    distance_km: float | None = None
+
+
+class MapOut(BaseModel):
+    destination: DestinationOut
+    stays: list[StayCard]
+    services: list[ServiceCard]
+    places: list[PlaceOut]
+
+
+TravellerType = Literal["", "family", "halal", "solo", "couple", "friends", "access"]
+
+
+class ReviewOut(Out):
+    id: int
+    author_name: str
+    traveller_type: TravellerType
+    rating: int
+    body: str
+    created_at: datetime
+
+
+class ReviewsOut(BaseModel):
+    rating: float | None
+    count: int
+    items: list[ReviewOut]
+
+
+class ReviewIn(BaseModel):
+    rating: int = Field(ge=1, le=5)
+    body: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+    traveller_type: TravellerType = ""
+
+
+class CommentOut(Out):
+    id: int
+    author_name: str
+    traveller_type: TravellerType
+    body: str
+    created_at: datetime
+    helpful_count: int
+    helpful: bool
+    mine: bool
+
+
+class CommentIn(BaseModel):
+    body: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+    traveller_type: TravellerType = ""
+
+
+class LikeOut(BaseModel):
+    liked: bool
+    like_count: int
+
+
+class SavedOut(BaseModel):
+    saved: bool
+
+
+class HelpfulOut(BaseModel):
+    helpful: bool
+    helpful_count: int
 
 
 class PhotoOut(Out):
@@ -203,6 +311,11 @@ class StayDetail(Out):
     extras: list[ExtraOut]
     fit: int | None
     fit_items: list[FitItem]
+    tagline: str = ""
+    duration_label: str = ""
+    rating: float | None = None
+    review_count: int = 0
+    saved: bool = False
 
 
 class RoomAvailability(BaseModel):
@@ -351,6 +464,121 @@ class BookingDetail(BookingOut):
 class GuestBookingOut(BookingOut):
     guest_name: str
     guest_phone: str | None
+
+
+# ---------- trips and day plans ----------
+PlanKind = Literal["own", "stay", "service", "photo", "quiet", "todo"]
+CheckKey = Literal["paid", "guide", "contact", "invite", "pack", "offline"]
+ShortText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
+Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+
+
+class TripIn(BaseModel):
+    destination_slug: str
+    start_date: date | None = None
+    end_date: date | None = None
+    day_count: int | None = Field(default=None, ge=1, le=31, description="Only for a trip with no dates yet")
+    adults: int = Field(default=2, ge=1, le=20)
+    kids: int = Field(default=0, ge=0, le=20)
+
+    @model_validator(mode="after")
+    def _dates(self) -> TripIn:
+        if (self.start_date is None) != (self.end_date is None):
+            raise ValueError("Send start_date and end_date together.")
+        if self.start_date and self.end_date:
+            if self.end_date < self.start_date:
+                raise ValueError("end_date must be on or after start_date.")
+            if (self.end_date - self.start_date).days > 30:
+                raise ValueError("A trip can be up to 31 days.")
+        return self
+
+
+class TripUpdate(BaseModel):
+    start_date: date | None = None
+    end_date: date | None = None
+    day_count: int | None = Field(default=None, ge=1, le=31)
+    adults: int | None = Field(default=None, ge=1, le=20)
+    kids: int | None = Field(default=None, ge=0, le=20)
+    checks: list[CheckKey] | None = None
+
+    @field_validator("checks")
+    @classmethod
+    def _unique(cls, v: list[str] | None) -> list[str] | None:
+        return None if v is None else _dedupe(v)
+
+    @model_validator(mode="after")
+    def _dates(self) -> TripUpdate:
+        if (self.start_date is None) != (self.end_date is None):
+            raise ValueError("Send start_date and end_date together.")
+        if self.start_date and self.end_date:
+            if self.end_date < self.start_date:
+                raise ValueError("end_date must be on or after start_date.")
+            if (self.end_date - self.start_date).days > 30:
+                raise ValueError("A trip can be up to 31 days.")
+        return self
+
+
+class TripPlace(BaseModel):
+    slug: str
+    name: str
+    country: str
+    lat: float
+    lng: float
+
+
+class TripOut(Out):
+    id: UUID
+    destination: TripPlace
+    start_date: date | None
+    end_date: date | None
+    day_count: int
+    adults: int
+    kids: int
+    checks: list[CheckKey]
+    item_count: int
+    created_at: datetime
+
+
+class PlanItemIn(BaseModel):
+    day: int = Field(ge=0, le=30)
+    at: time
+    title: Title
+    note: ShortText = ""
+    kind: PlanKind = "own"
+    business_id: UUID | None = None
+    place_id: int | None = None
+
+
+class PlanItemUpdate(BaseModel):
+    day: int | None = Field(default=None, ge=0, le=30)
+    at: time | None = None
+    title: Title | None = None
+    note: ShortText | None = None
+
+
+class PlanItemOut(Out):
+    id: int
+    day: int
+    at: time
+    title: str
+    note: str
+    kind: PlanKind
+    business_id: UUID | None
+    place_id: int | None
+    cost_cents: int
+
+
+class TripDetail(TripOut):
+    items: list[PlanItemOut]
+    bookings: list[BookingOut] = Field(description="Your stay bookings in this destination during the trip")
+    currency: str
+    stay_cents: int = Field(description="Stays booked for this trip, not counting cancelled ones")
+    services_cents: int = Field(description="Services added to the plan")
+
+
+class PlanDayIn(BaseModel):
+    day: int = Field(ge=0, le=30)
+    prompt: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
 
 
 # ---------- admin ----------

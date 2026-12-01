@@ -222,7 +222,7 @@ export default function SignUp() {
               onSubmitEditing={() => confirmRef.current?.focus()}
               error={errors.password}
               right={
-                <PressableScale onPress={() => setShow((v) => !v)} accessibilityRole="button" style={styles.show} haptic={false}>
+                <PressableScale onPress={() => setShow((v) => !v)} accessibilityRole="button" style={styles.show}>
                   <T size={14} weight="600" color={C.primary}>
                     {show ? 'Hide' : 'Show'}
                   </T>

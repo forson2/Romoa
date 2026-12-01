@@ -17,7 +17,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from . import db
 from .config import get_settings
 from .errors import error_body, psycopg_error_handler
-from .routers import admin, auth, bookings, business, destinations, stays
+from .routers import admin, auth, bookings, business, destinations, stays, trips
 
 logging.basicConfig(level=logging.INFO)
 
@@ -69,8 +69,9 @@ def create_app() -> FastAPI:
     app.add_exception_handler(RequestValidationError, validation_error_handler)
     app.add_exception_handler(psycopg.Error, psycopg_error_handler)
 
-    for module in (auth, destinations, stays, bookings, business, admin):
+    for module in (auth, destinations, stays, bookings, business, admin, trips):
         app.include_router(module.router)
+    app.include_router(stays.services_router)
 
     @app.get("/health", tags=["system"])
     def health() -> dict:

@@ -5,15 +5,35 @@ import { useEffect, useRef, useState } from 'react';
 import { Animated, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { C, Glass, type IconName, T, tap } from '../../src/ui';
+import { C, Glass, type IconName, T, haptic } from '../../src/ui';
 
-const TABS: Record<string, { label: string; icon: IconName; iconOn: IconName; danger?: boolean }> = {
+const TABS: Record<string, { label: string; icon: IconName; iconOn: IconName }> = {
   index: { label: 'Home', icon: 'home-outline', iconOn: 'home' },
   explore: { label: 'Explore', icon: 'compass-outline', iconOn: 'compass' },
-  trips: { label: 'Trips', icon: 'briefcase-outline', iconOn: 'briefcase' },
-  safety: { label: 'SOS', icon: 'warning-outline', iconOn: 'warning', danger: true },
+  map: { label: 'Map', icon: 'map-outline', iconOn: 'map' },
+  book: { label: 'Book', icon: 'bag-handle-outline', iconOn: 'bag-handle' },
   profile: { label: 'Profile', icon: 'person-outline', iconOn: 'person' },
 };
+
+/** The icon lifts and pops a little when its tab is chosen. */
+function TabIcon({ focused, name, color }: { focused: boolean; name: IconName; color: string }) {
+  const v = useRef(new Animated.Value(focused ? 1 : 0)).current;
+  useEffect(() => {
+    Animated.spring(v, { toValue: focused ? 1 : 0, useNativeDriver: true, speed: 16, bounciness: 12 }).start();
+  }, [focused, v]);
+  return (
+    <Animated.View
+      style={{
+        transform: [
+          { translateY: v.interpolate({ inputRange: [0, 1], outputRange: [0, -1.5] }) },
+          { scale: v.interpolate({ inputRange: [0, 1], outputRange: [1, 1.12] }) },
+        ],
+      }}
+    >
+      <Ionicons name={name} size={22} color={color} />
+    </Animated.View>
+  );
+}
 
 function GlassTabBar({ state, navigation }: BottomTabBarProps) {
   const router = useRouter();
@@ -36,14 +56,13 @@ function GlassTabBar({ state, navigation }: BottomTabBarProps) {
             style={[
               styles.indicator,
               { width: slot, transform: [{ translateX: Animated.multiply(x, slot) }] },
-              TABS[state.routes[state.index].name]?.danger ? { backgroundColor: C.redSoft } : null,
             ]}
           />
         ) : null}
         {state.routes.map((route, i) => {
           const meta = TABS[route.name] ?? { label: route.name, icon: 'ellipse-outline', iconOn: 'ellipse' };
           const focused = state.index === i;
-          const color = meta.danger ? C.red : focused ? C.primary : '#64748B';
+          const color = focused ? C.primary : '#64748B';
           return (
             <Pressable
               key={route.key}
@@ -56,11 +75,11 @@ function GlassTabBar({ state, navigation }: BottomTabBarProps) {
                 // Some Expo Router versions don't pass `navigation` to a custom tab bar, so use the router.
                 const event = navigation?.emit?.({ type: 'tabPress', target: route.key, canPreventDefault: true });
                 if (event?.defaultPrevented) return;
-                tap();
+                haptic.select();
                 router.navigate(route.name === 'index' ? '/' : `/${route.name}`);
               }}
             >
-              <Ionicons name={focused ? meta.iconOn : meta.icon} size={22} color={color} />
+              <TabIcon focused={focused} name={focused ? meta.iconOn : meta.icon} color={color} />
               <T size={11} weight="700" color={color}>
                 {meta.label}
               </T>
@@ -77,8 +96,8 @@ export default function TabLayout() {
     <Tabs screenOptions={{ headerShown: false, animation: 'shift' }} tabBar={(props) => <GlassTabBar {...props} />}>
       <Tabs.Screen name="index" />
       <Tabs.Screen name="explore" />
-      <Tabs.Screen name="trips" />
-      <Tabs.Screen name="safety" />
+      <Tabs.Screen name="map" />
+      <Tabs.Screen name="book" />
       <Tabs.Screen name="profile" />
     </Tabs>
   );

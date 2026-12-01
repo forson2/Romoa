@@ -309,3 +309,86 @@ def test_destination_cards_for_home(client):
     assert "beach" in mombasa["interests"] and mombasa["stay_count"] == 2 and mombasa["fit_count"] is None
     rows = client.get("/destinations", params={"needs": ["kids", "halal"]}).json()
     assert next(r for r in rows if r["slug"] == "mombasa")["fit_count"] == 1  # Nyali Shore meets both
+
+
+def test_explore_map_services_and_reviews(client):
+    mombasa = client.get("/destinations/mombasa").json()
+    assert mombasa["tagline"] == "Beaches & Old Town" and mombasa["comment_count"] >= 3
+    assert "kids" in mombasa["needs_available"] and mombasa["from_price_cents"] > 0
+
+    m = client.get("/destinations/mombasa/map", params={"lat": -4.0435, "lng": 39.7137}).json()
+    assert len(m["stays"]) == 2 and len(m["services"]) >= 5 and len(m["places"]) >= 4
+    assert m["stays"][0]["distance_km"] is not None
+    assert {p["kind"] for p in m["places"]} == {"photo", "quiet", "todo"}
+
+    spa = next(s for s in m["services"] if s["kind"] == "spa")
+    assert spa["from_price_cents"] == 3000 and spa["review_count"] == 2
+    page = client.get(f"/services/{spa['id']}").json()
+    assert page["tagline"] and page["extras"] and page["rooms"] == []
+    assert client.get(f"/stays/{spa['id']}").status_code == 404  # a service is not a stay
+
+    stay = m["stays"][0]
+    reviews = client.get(f"/stays/{stay['id']}/reviews", params={"type": "family"}).json()
+    assert reviews["count"] >= 1 and all(r["traveller_type"] == "family" for r in reviews["items"])
+
+
+def test_likes_saves_and_comments(client, amina):
+    assert client.put("/destinations/zanzibar/like").status_code == 401
+    assert client.put("/destinations/zanzibar/like", headers=amina).json() == {"liked": True, "like_count": 1}
+    assert client.put("/destinations/zanzibar/like", headers=amina).json()["like_count"] == 1  # once per person
+    assert client.get("/destinations/zanzibar", headers=amina).json()["liked"] is True
+    assert client.delete("/destinations/zanzibar/like", headers=amina).json() == {"liked": False, "like_count": 0}
+
+    assert client.put("/destinations/zanzibar/save", headers=amina).json() == {"saved": True}
+    assert client.get("/destinations/zanzibar", headers=amina).json()["saved"] is True
+
+    c = client.post(
+        "/destinations/zanzibar/comments", json={"body": "  Bring cash for the market. ", "traveller_type": "family"}, headers=amina
+    )
+    assert c.status_code == 201
+    comment = c.json()
+    assert comment["body"] == "Bring cash for the market." and comment["mine"] is True and comment["author_name"] == "Amina"
+    assert client.put(f"/comments/{comment['id']}/helpful", headers=amina).json() == {"helpful": True, "helpful_count": 1}
+    first = client.get("/destinations/zanzibar/comments", headers=amina).json()[0]
+    assert first["id"] == comment["id"] and first["helpful"] is True
+    assert client.post("/destinations/zanzibar/comments", json={"body": "   "}, headers=amina).status_code == 422
+    assert client.delete(f"/comments/{comment['id']}", headers=amina).status_code == 204
+
+
+def test_trip_plan(client, amina):
+    start = TODAY + timedelta(days=20)
+    r = client.post(
+        "/trips",
+        json={"destination_slug": "mombasa", "start_date": str(start), "end_date": str(start + timedelta(days=3)), "kids": 2},
+        headers=amina,
+    )
+    assert r.status_code == 201
+    trip = r.json()
+    assert trip["day_count"] == 4 and trip["items"] == [] and trip["destination"]["slug"] == "mombasa"
+    tid = trip["id"]
+
+    spa = next(s for s in client.get("/destinations/mombasa/services").json() if s["kind"] == "spa")
+    trip = client.post(
+        f"/trips/{tid}/items", json={"day": 1, "at": "15:00", "title": "Massage", "business_id": spa["id"]}, headers=amina
+    ).json()
+    assert trip["items"][0]["kind"] == "service" and trip["services_cents"] == spa["from_price_cents"]
+    assert client.post(f"/trips/{tid}/items", json={"day": 4, "at": "10:00", "title": "Too late"}, headers=amina).status_code == 422
+
+    item = trip["items"][0]["id"]
+    trip = client.patch(f"/trips/{tid}/items/{item}", json={"at": "16:00"}, headers=amina).json()
+    assert trip["items"][0]["at"] == "16:00:00"
+
+    trip = client.post(
+        f"/trips/{tid}/plan-day", json={"day": 2, "prompt": "calm beach day, halal lunch, sunset photos"}, headers=amina
+    ).json()
+    day2 = [i for i in trip["items"] if i["day"] == 2]
+    assert any(i["title"] == "Halal lunch nearby" for i in day2) and any(i["kind"] == "photo" for i in day2)
+
+    trip = client.patch(f"/trips/{tid}", json={"checks": ["guide", "pack", "guide"]}, headers=amina).json()
+    assert trip["checks"] == ["guide", "pack"]
+    trip = client.patch(f"/trips/{tid}", json={"start_date": str(start), "end_date": str(start + timedelta(days=1))}, headers=amina).json()
+    assert trip["day_count"] == 2 and all(i["day"] < 2 for i in trip["items"])  # the cut days' plans are gone
+
+    assert any(t["id"] == tid for t in client.get("/trips", headers=amina).json())
+    assert client.delete(f"/trips/{tid}", headers=amina).status_code == 204
+    assert client.get(f"/trips/{tid}", headers=amina).status_code == 404

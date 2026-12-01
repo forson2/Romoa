@@ -6,19 +6,23 @@ React Native + Expo + TypeScript. One codebase for Android and iPhone, connected
 
 | Tab / screen | What you can do |
 |---|---|
-| **Home** | Search destinations, set "My needs", swipe destinations, see your next stay |
-| **Explore** | All destinations, or **Near me** (uses your location, 5 / 15 / 50 km) |
-| **Destination** | Travel basics, emergency numbers, stays ranked by Fit For Me |
-| **Stay** | Fit For Me score, about, pick dates / nights / guests, live room availability, extras, book |
+| **Home** | Greeting, search, your next trip, trending destinations, your plan for each day, places near your stay |
+| **Explore** | Search, moods (beaches, nature, culture, spa, adventure, photo spots), destinations filtered by your needs, popular this month |
+| **Mood** | Destinations for one mood, best fit first, with each place's top spot |
+| **Destination** | Like and save, why it fits you, key facts, things to do, stays that fit, services, travellers' tips with "helpful" votes, plan a trip here |
+| **Map** | Stays, services, photo spots, quiet spaces and things to do as pins; Near me with a 1 / 5 / 10 km circle; measure the distance between two places; directions; add any place to a day; SOS |
+| **Book** | Stays and services for your trip (or any destination), add a service to a day in one tap |
+| **Stay** | Photo gallery, why it fits you, rooms for your trip dates, extras, what's here, reviews by traveller type, map, book |
+| **Service** | About, what you can book, reviews, map, add to your plan |
 | **Booking** | 15-minute payment countdown, pay (test mode), celebration, timeline, cancel with refund |
-| **Trips** | Upcoming and past bookings, pull to refresh |
-| **SOS** | Local emergency numbers (tap to call), press-and-hold SOS, share your exact location |
-| **Profile** | Your account, needs (saved to your account), sign out |
-| **Sign in** | Sign in or create a traveller or business account |
+| **Profile** | Trip planner (checklist, "plan a day for me", day-by-day plan you can edit, trip cost), bookings, safety, settings, Fit For Me |
+| **Plan a trip** | Pick a destination, dates (or "just an idea"), adults and kids |
+| **SOS** | Local emergency numbers (tap to call), press-and-hold SOS with a buzz each second, share your exact location |
 
-Motion: screens slide, lists rise in one after another, buttons spring when pressed (with haptics), the tab
-highlight glides, pictures drift as you scroll, the fit score counts up, the price counts to its new total,
-and a paid booking gets a check and confetti.
+Motion and touch: every button and chip springs when pressed and gives a light buzz; adding, saving and
+booking give a firmer one, and success a double tap. The tab icon pops and its highlight glides, segment
+highlights slide, lists rise in one after another, opening and closing cards glide instead of jumping, the map
+sheet can be dragged up and down, totals count to their new value, and short messages slide in from the top.
 
 ## Run it on your phone (about 15 minutes the first time)
 

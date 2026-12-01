@@ -146,7 +146,7 @@ export default function BookingScreen() {
       <Screen bottomSpace={40} onRefresh={() => booking.reload(true)} refreshing={booking.refreshing}>
         <View style={styles.pad}>
           <View style={styles.top}>
-            <RoundButton icon="chevron-back" label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/trips'))} />
+            <RoundButton icon="chevron-back" label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/profile'))} />
             <View style={[styles.status, { backgroundColor: status.bg }]}>
               <T size={13} weight="700" color={status.fg}>
                 {status.label}

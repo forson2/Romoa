@@ -97,6 +97,6 @@ Errors always look like `{"error": {"code": "room_unavailable", "message": "This
 
 2. Business dashboard and admin panel (Next.js), photo uploads, background jobs (Redis)
 3. ~~Mobile app: home, explore, destinations, stay page, booking, trips, SOS, profile~~ (done)
-4. Local services booking (massage, beauty, photographers, drivers) on the same held-payment rules
-5. Safety and SOS (live location, check-ins), AI planner, photo spots
+4. ~~Explore, map, services, photo spots, trip planner~~ (done); paying for services on the same held-payment rules is next
+5. Safety and SOS (emergency contacts, live location, check-ins), memories with photos
 6. Real payments and app-store release

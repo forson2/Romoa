@@ -1,152 +1,1022 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
-import { useState } from 'react';
-import { Alert, StyleSheet, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { router, useFocusEffect } from 'expo-router';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Animated, Easing, Keyboard, RefreshControl, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { API_URL, errorMessage } from '../../src/api';
+import { api, errorMessage } from '../../src/api';
 import { useAuth } from '../../src/auth';
-import { NEEDS } from '../../src/format';
-import type { Need } from '../../src/types';
-import { Button, C, Card, FadeIn, H1, H3, PressableScale, Screen, T } from '../../src/ui';
+import { STATUS, hhmm, money, needInfo, shortDate } from '../../src/format';
+import { SPOT, type SpotKind, daysUntil, shadowSoft } from '../../src/kit';
+import { dayTitle } from '../../src/plan';
+import { tripLabel, useTrips } from '../../src/trips';
+import type { CheckKey, PlaceKind, PlanItem, TripDetail } from '../../src/types';
+import { C, Chip, ErrorState, FadeIn, PressableScale, Segmented, Skeleton, T, haptic, smooth, useToast } from '../../src/ui';
+import { useAsync } from '../../src/useAsync';
 
-export default function Profile() {
-  const { user, needs, setNeeds, signOut } = useAuth();
-  const [saving, setSaving] = useState<Need | null>(null);
+type Pane = 'plans' | 'bookings' | 'safety' | 'settings';
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+const BUDGET: Record<string, string> = { low: 'Budget', mid: 'Mid-range', high: 'Luxury' };
+const INTEREST_LABEL: Record<string, string> = { beach: 'Beaches', nature: 'Nature', adventure: 'Adventure', culture: 'Culture', night: 'Nightlife', spa: 'Spa' };
+const AI_CHIPS = ['Calm beach day with the kids, halal lunch', 'Culture and history, then a quiet spa', 'Sunset boat trip and golden hour photos'];
 
-  const toggle = async (key: Need) => {
-    setSaving(key);
+function maskEmail(e: string): string {
+  const [name, domain] = e.split('@');
+  return `${name.slice(0, Math.min(5, Math.max(1, name.length - 2)))}•••@${domain}`;
+}
+
+const dotFor = (k: PlanItem['kind']) => SPOT[(k === 'own' ? 'own' : k) as SpotKind]?.color ?? C.ink;
+
+// ---------- the trip planner ----------
+
+function Step({ n, color, last, children }: { n: string; color: string; last?: boolean; children: ReactNode }) {
+  return (
+    <View style={{ flexDirection: 'row', gap: 12 }}>
+      <View style={{ width: 28, alignItems: 'center' }}>
+        <View style={[styles.stepDot, { backgroundColor: color }]}>
+          <T size={12} weight="700" color={C.white}>
+            {n}
+          </T>
+        </View>
+        {last ? null : <View style={styles.stepLine} />}
+      </View>
+      <View style={{ flex: 1, paddingBottom: last ? 0 : 22, gap: 10 }}>{children}</View>
+    </View>
+  );
+}
+
+function ItemRow({ trip, item, editing, onEdit }: { trip: TripDetail; item: PlanItem; editing: boolean; onEdit: () => void }) {
+  const { run } = useTrips();
+  const toast = useToast();
+  const [time, setTime] = useState(hhmm(item.at));
+  const [title, setTitle] = useState(item.title);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (editing) {
+      setTime(hhmm(item.at));
+      setTitle(item.title);
+    }
+  }, [editing, item.at, item.title]);
+
+  const save = async () => {
+    if (!TIME.test(time)) {
+      haptic.error();
+      toast('Use a time like 09:30.', 'error');
+      return;
+    }
+    if (!title.trim()) return;
+    setBusy(true);
     try {
-      await setNeeds(needs.includes(key) ? needs.filter((n) => n !== key) : [...needs, key]);
+      await run((id) => api.updatePlanItem(id, item.id, { at: time, title: title.trim() }));
+      haptic.success();
+      Keyboard.dismiss();
+      onEdit();
     } catch (e) {
-      Alert.alert('Could not save', errorMessage(e));
+      toast(errorMessage(e), 'error');
     } finally {
-      setSaving(null);
+      setBusy(false);
+    }
+  };
+
+  const remove = async () => {
+    setBusy(true);
+    try {
+      await run((id) => api.deletePlanItem(id, item.id));
+      haptic.firm();
+      toast(`Removed “${item.title}”`, 'info');
+    } catch (e) {
+      toast(errorMessage(e), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onMap = () => {
+    if (item.place_id) router.navigate({ pathname: '/map', params: { dest: trip.destination.slug, focus: `place:${item.place_id}` } });
+    else if (item.business_id) router.navigate({ pathname: '/map', params: { dest: trip.destination.slug, focus: `${item.kind === 'stay' ? 'stay' : 'service'}:${item.business_id}` } });
+    else router.navigate({ pathname: '/map', params: { dest: trip.destination.slug } });
+  };
+
+  return (
+    <View style={[styles.item, editing ? { borderColor: '#93C5FD' } : null]}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <View style={[styles.kindDot, { backgroundColor: dotFor(item.kind) }]} />
+        <T size={13} weight="700" color={C.primary} style={{ width: 44 }}>
+          {hhmm(item.at)}
+        </T>
+        <View style={{ flex: 1 }}>
+          <T size={14} weight="700" lines={2}>
+            {item.title}
+          </T>
+          {item.note || item.cost_cents ? (
+            <T size={12} color={C.muted} lines={2}>
+              {[item.note, item.cost_cents ? money(item.cost_cents, trip.currency) : null].filter(Boolean).join(' · ')}
+            </T>
+          ) : null}
+        </View>
+        <PressableScale
+          haptic="select"
+          onPress={() => {
+            smooth();
+            onEdit();
+          }}
+          accessibilityLabel={editing ? 'Close editing' : `Edit ${item.title}`}
+          style={styles.pencil}
+        >
+          <Ionicons name={editing ? 'close' : 'pencil'} size={14} color={C.muted} />
+        </PressableScale>
+      </View>
+      {editing ? (
+        <View style={{ gap: 8, marginTop: 10 }}>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <TextInput value={time} onChangeText={setTime} placeholder="09:30" maxLength={5} keyboardType="numbers-and-punctuation" accessibilityLabel="Time" style={[styles.input, { width: 82 }]} />
+            <TextInput value={title} onChangeText={setTitle} maxLength={120} accessibilityLabel="Activity" style={[styles.input, { flex: 1 }]} />
+          </View>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <PressableScale outerStyle={{ flex: 1 }} onPress={save} disabled={busy} haptic="firm" style={[styles.smallBtn, { backgroundColor: C.primary, borderColor: C.primary }]}>
+              <T size={13} weight="700" color={C.white}>
+                Save
+              </T>
+            </PressableScale>
+            <PressableScale outerStyle={{ flex: 1 }} onPress={onMap} style={styles.smallBtn}>
+              <T size={13} weight="700">
+                Map
+              </T>
+            </PressableScale>
+            <PressableScale outerStyle={{ flex: 1 }} onPress={remove} disabled={busy} style={[styles.smallBtn, { borderColor: '#FECACA' }]}>
+              <T size={13} weight="700" color={C.redDark}>
+                Remove
+              </T>
+            </PressableScale>
+          </View>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+function DayBlock({ trip, day, last }: { trip: TripDetail; day: number; last: boolean }) {
+  const { run } = useTrips();
+  const toast = useToast();
+  const items = trip.items.filter((i) => i.day === day);
+  const [editId, setEditId] = useState<number | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [time, setTime] = useState('16:00');
+  const [title, setTitle] = useState('');
+
+  const places = useAsync(() => (adding ? api.places(trip.destination.slug) : Promise.resolve([])), [adding, trip.destination.slug]);
+  const ideas = (places.data ?? []).filter((p) => !trip.items.some((i) => i.place_id === p.id)).slice(0, 4);
+
+  const add = async (body: { at: string; title: string; note?: string; place_id?: number; kind?: PlaceKind | 'own' }) => {
+    try {
+      await run((id) => api.addPlanItem(id, { day, ...body }));
+      haptic.success();
+      toast(`Added to ${dayTitle(trip, day)}`);
+    } catch (e) {
+      toast(errorMessage(e), 'error');
+    }
+  };
+
+  const addOwn = async () => {
+    if (!TIME.test(time)) {
+      haptic.error();
+      toast('Use a time like 16:00.', 'error');
+      return;
+    }
+    if (!title.trim()) return;
+    await add({ at: time, title: title.trim(), kind: 'own' });
+    setTitle('');
+    Keyboard.dismiss();
+  };
+
+  const isLastDay = day === trip.day_count - 1;
+  const sub = items.length ? `${items.length} ${items.length === 1 ? 'thing' : 'things'} planned` : day === 0 ? 'Arrival day' : isLastDay ? 'Going home' : 'Free day';
+
+  return (
+    <Step n={String(day + 3)} color={C.primary} last={last}>
+      <View>
+        <T size={16} weight="700">
+          {dayTitle(trip, day)}
+          {day === 0 ? ' · Arrival' : isLastDay && trip.day_count > 1 ? ' · Last day' : ''}
+        </T>
+        <T size={13} color={C.muted}>
+          {sub}
+        </T>
+      </View>
+      {items.map((it) => (
+        <ItemRow key={it.id} trip={trip} item={it} editing={editId === it.id} onEdit={() => setEditId(editId === it.id ? null : it.id)} />
+      ))}
+      <PressableScale
+        haptic="select"
+        onPress={() => {
+          smooth();
+          setAdding(!adding);
+        }}
+        style={styles.addRow}
+      >
+        <T size={14} weight="700" color={C.primary}>
+          {adding ? 'Close' : `+ Add to Day ${day + 1}`}
+        </T>
+      </PressableScale>
+      {adding ? (
+        <View style={styles.addPanel}>
+          <T size={13} weight="700" color={C.muted}>
+            Places and things to do
+          </T>
+          {places.loading ? <Skeleton style={{ height: 50, borderRadius: 14 }} /> : null}
+          {ideas.map((p) => (
+            <PressableScale
+              key={p.id}
+              haptic="firm"
+              onPress={() => add({ at: p.kind === 'photo' ? '17:45' : p.kind === 'quiet' ? '16:00' : '10:00', title: p.name, note: [p.note, p.best_time ? `best ${p.best_time}` : null].filter(Boolean).join(' · '), place_id: p.id })}
+              style={styles.idea}
+            >
+              <View style={[styles.kindDot, { backgroundColor: SPOT[p.kind].color, width: 10, height: 10 }]} />
+              <View style={{ flex: 1 }}>
+                <T size={14} weight="700" lines={1}>
+                  {p.name}
+                </T>
+                <T size={12} color={C.muted} lines={1}>
+                  {p.best_time ? `Best ${p.best_time}` : p.note}
+                </T>
+              </View>
+              <T size={13} weight="700" color={C.primary}>
+                + Add
+              </T>
+            </PressableScale>
+          ))}
+          <PressableScale onPress={() => router.navigate({ pathname: '/book', params: { dest: trip.destination.slug, focus: 'services' } })} style={styles.idea}>
+            <Ionicons name="sparkles" size={16} color="#6D28D9" />
+            <T size={14} weight="700" style={{ flex: 1 }}>
+              Book a service for this day
+            </T>
+            <Ionicons name="chevron-forward" size={16} color={C.slate} />
+          </PressableScale>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <TextInput value={time} onChangeText={setTime} maxLength={5} keyboardType="numbers-and-punctuation" accessibilityLabel="Your activity time" style={[styles.input, { width: 76 }]} />
+            <TextInput
+              value={title}
+              onChangeText={setTitle}
+              placeholder="Your own activity"
+              placeholderTextColor={C.faint}
+              maxLength={120}
+              accessibilityLabel="Your activity"
+              returnKeyType="done"
+              onSubmitEditing={addOwn}
+              style={[styles.input, { flex: 1 }]}
+            />
+            <PressableScale onPress={addOwn} haptic="firm" disabled={!title.trim()} style={[styles.smallBtn, { backgroundColor: C.ink, borderColor: C.ink, paddingHorizontal: 14 }]}>
+              <T size={13} weight="700" color={C.white}>
+                Add
+              </T>
+            </PressableScale>
+          </View>
+        </View>
+      ) : null}
+    </Step>
+  );
+}
+
+function PlanDay({ trip }: { trip: TripDetail }) {
+  const { run } = useTrips();
+  const toast = useToast();
+  const [day, setDay] = useState(Math.min(1, trip.day_count - 1));
+  const [prompt, setPrompt] = useState(AI_CHIPS[0]);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const spin = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!busy) return;
+    const loop = Animated.loop(Animated.timing(spin, { toValue: 1, duration: 900, easing: Easing.linear, useNativeDriver: true }));
+    loop.start();
+    return () => {
+      loop.stop();
+      spin.setValue(0);
+    };
+  }, [busy, spin]);
+
+  const go = async () => {
+    if (!prompt.trim()) return;
+    setBusy(true);
+    setMessage('');
+    const before = trip.items.filter((i) => i.day === day).length;
+    try {
+      const out = await run((id) => api.planDay(id, day, prompt.trim()));
+      const added = (out?.items.filter((i) => i.day === day).length ?? before) - before;
+      smooth();
+      haptic.success();
+      setMessage(added > 0 ? `Added ${added} ${added === 1 ? 'idea' : 'ideas'} to ${dayTitle(trip, day)}. Edit or remove any of them below.` : 'That day already has these. Try different words.');
+      Keyboard.dismiss();
+    } catch (e) {
+      toast(errorMessage(e), 'error');
+    } finally {
+      setBusy(false);
     }
   };
 
   return (
-    <Screen>
-      <View style={styles.pad}>
-        <FadeIn>
-          <H1>Profile</H1>
-        </FadeIn>
-
-        <FadeIn index={1}>
-          {user ? (
-            <Card style={styles.me}>
-              <View style={styles.avatar}>
-                <T size={22} weight="700" color={C.white}>
-                  {user.full_name.trim()[0]?.toUpperCase() ?? '?'}
-                </T>
-              </View>
-              <View style={{ flex: 1 }}>
-                <T size={18} weight="700">
-                  {user.full_name}
-                </T>
-                <T size={13} color={C.muted}>
-                  {user.email}
-                </T>
-                <T size={13} color={C.blueDark} weight="600" style={{ marginTop: 2 }}>
-                  {user.role === 'business' ? 'Business account' : user.role === 'admin' ? 'Romoa admin' : 'Traveller'}
-                </T>
-              </View>
-            </Card>
-          ) : (
-            <Card style={{ padding: 18, gap: 12 }}>
-              <H3>Sign in to book</H3>
-              <T color={C.muted}>Save your needs, book stays and keep every trip in one place.</T>
-              <Button title="Sign in or create account" onPress={() => router.push('/log-in')} />
-            </Card>
-          )}
-        </FadeIn>
-
-        <FadeIn index={2} style={{ gap: 10 }}>
-          <H3>My needs</H3>
-          <T size={13} color={C.muted}>
-            Romoa ranks every stay by how well it fits these.{user ? '' : ' They are saved to your account when you sign in.'}
-          </T>
-          <Card style={{ paddingHorizontal: 6, paddingVertical: 4 }}>
-            {NEEDS.map((n, i) => {
-              const on = needs.includes(n.key);
-              return (
-                <PressableScale
-                  key={n.key}
-                  onPress={() => toggle(n.key)}
-                  disabled={saving !== null}
-                  accessibilityRole="switch"
-                  accessibilityState={{ checked: on }}
-                  style={[styles.need, i < NEEDS.length - 1 ? styles.line : null]}
-                >
-                  <T style={{ flex: 1 }}>{n.label}</T>
-                  <View style={[styles.switch, on ? styles.switchOn : null]}>
-                    <View style={[styles.knob, on ? styles.knobOn : null]} />
-                  </View>
-                </PressableScale>
-              );
-            })}
-          </Card>
-          {user?.role === 'traveller' ? (
-            <PressableScale onPress={() => router.push('/needs')} accessibilityRole="button" style={styles.style}>
-              <Ionicons name="sparkles-outline" size={20} color={C.blue} />
-              <View style={{ flex: 1 }}>
-                <T weight="600">Travel style and budget</T>
-                <T size={13} color={C.muted}>
-                  {user.interests.length ? `${user.interests.length} interests` : 'Not set'}
-                  {user.budget ? ` · ${{ low: 'Budget', mid: 'Mid-range', high: 'Luxury' }[user.budget]}` : ''}
-                </T>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={C.faint} />
-            </PressableScale>
-          ) : null}
-        </FadeIn>
-
-        {user?.role === 'business' ? (
-          <FadeIn index={3}>
-            <Card style={{ padding: 18, gap: 8 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <Ionicons name="storefront" size={20} color={C.blue} />
-                <H3>Your business</H3>
-              </View>
-              <T color={C.muted}>
-                You will manage your listing, rooms and guests in the Romoa business dashboard, which is coming next.
-              </T>
-            </Card>
-          </FadeIn>
-        ) : null}
-
-        {user ? (
-          <FadeIn index={4}>
-            <Button
-              title="Sign out"
-              kind="ghost"
-              icon="log-out-outline"
-              onPress={() =>
-                Alert.alert('Sign out?', undefined, [
-                  { text: 'Cancel', style: 'cancel' },
-                  { text: 'Sign out', style: 'destructive', onPress: () => signOut() },
-                ])
-              }
-            />
-          </FadeIn>
-        ) : null}
-
-        <T size={12} color={C.faint} style={{ textAlign: 'center' }}>
-          Romoa 0.1 · {API_URL}
+    <LinearGradient colors={['#0F172A', '#1E3A8A']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.ai}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <Ionicons name="sparkles" size={18} color="#FDE68A" />
+        <T size={16} weight="700" color={C.white}>
+          Plan a day for me
         </T>
       </View>
-    </Screen>
+      <T size={13} color="#CBD5E1">
+        Say what you want. Romoa fills the day with places and services here. You can edit everything after.
+      </T>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+        {Array.from({ length: trip.day_count }, (_, i) => (
+          <PressableScale
+            key={i}
+            haptic="select"
+            onPress={() => setDay(i)}
+            style={[styles.aiDay, day === i ? { backgroundColor: C.white } : null]}
+          >
+            <T size={12} weight="700" color={day === i ? C.ink : '#E2E8F0'}>
+              Day {i + 1}
+            </T>
+          </PressableScale>
+        ))}
+      </ScrollView>
+      <TextInput
+        value={prompt}
+        onChangeText={setPrompt}
+        multiline
+        maxLength={300}
+        placeholder="A calm beach day with the kids, halal lunch and sunset photos"
+        placeholderTextColor="#94A3B8"
+        accessibilityLabel="Describe the day you want"
+        style={styles.aiInput}
+      />
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+        {AI_CHIPS.map((q) => (
+          <PressableScale key={q} haptic="select" onPress={() => setPrompt(q)} style={styles.aiChip}>
+            <T size={12} weight="600" color="#E2E8F0">
+              {q}
+            </T>
+          </PressableScale>
+        ))}
+      </ScrollView>
+      <PressableScale haptic="firm" onPress={go} disabled={busy || !prompt.trim()} style={styles.aiBtn}>
+        {busy ? (
+          <Animated.View style={{ transform: [{ rotate: spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] }) }] }}>
+            <Ionicons name="sync" size={16} color={C.ink} />
+          </Animated.View>
+        ) : (
+          <Ionicons name="sparkles" size={16} color={C.ink} />
+        )}
+        <T size={14} weight="700">
+          {busy ? 'Planning…' : `Plan Day ${day + 1}`}
+        </T>
+      </PressableScale>
+      {message ? (
+        <FadeIn>
+          <T size={13} color="#BBF7D0">
+            {message}
+          </T>
+        </FadeIn>
+      ) : null}
+    </LinearGradient>
+  );
+}
+
+function Planner() {
+  const { ready, trips, current, loadingCurrent, choose, run, apply, remove, error, refresh } = useTrips();
+  const { user } = useAuth();
+  const toast = useToast();
+  const [hotelOpen, setHotelOpen] = useState(false);
+  const [paying, setPaying] = useState(false);
+  const bar = useRef(new Animated.Value(0)).current;
+
+  const trip = current;
+  const live = (trip?.bookings ?? []).filter((b) => !['cancelled', 'refunded', 'expired'].includes(b.status));
+  const stay = live[0] ?? null;
+  const paid = live.some((b) => ['held', 'checked_in', 'completed'].includes(b.status));
+
+  const checks = useMemo(() => {
+    if (!trip) return [];
+    const kids = trip.kids > 0 || user?.needs.includes('kids');
+    const defs: [CheckKey, string][] = [
+      ['paid', stay ? 'Pay for your stay' : 'Book and pay for a stay'],
+      ['guide', `Read the ${trip.destination.name} guide`],
+      ['contact', 'Add an emergency contact for SOS'],
+      ['invite', 'Invite your travel partner'],
+      ['pack', kids ? 'Pack kids items: sun hats, swim nappies' : 'Pack: adapter, sun cream, copies of your ID'],
+      ['offline', 'Save the map for offline use'],
+    ];
+    return defs.map(([key, label]) => ({ key, label, on: key === 'paid' ? paid : trip.checks.includes(key) }));
+  }, [trip, stay, paid, user?.needs]);
+  const done = checks.filter((c) => c.on).length;
+  const pct = checks.length ? Math.round((done / checks.length) * 100) : 0;
+
+  useEffect(() => {
+    Animated.timing(bar, { toValue: pct, duration: 500, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
+  }, [pct, bar]);
+
+  if (!ready) return <Skeleton style={{ height: 220, marginHorizontal: 24, borderRadius: 22 }} />;
+  if (error && !trips.length) return <ErrorState message={error.message} onRetry={refresh} />;
+  if (!trips.length) {
+    return (
+      <FadeIn style={{ paddingHorizontal: 24 }}>
+        <PressableScale haptic="firm" onPress={() => router.push('/trip/new')} style={styles.emptyTrip}>
+          <View style={styles.emptyIcon}>
+            <Ionicons name="airplane" size={26} color={C.primary} />
+          </View>
+          <T size={17} weight="700">
+            Plan your first trip
+          </T>
+          <T size={14} color={C.muted} style={{ textAlign: 'center' }}>
+            Pick a place and dates. Then add stays, services, photo spots and your own plans to each day.
+          </T>
+          <View style={styles.emptyBtn}>
+            <T size={15} weight="700" color={C.white}>
+              + New trip
+            </T>
+          </View>
+        </PressableScale>
+      </FadeIn>
+    );
+  }
+
+  const toggleCheck = async (key: CheckKey, on: boolean) => {
+    if (!trip) return;
+    if (key === 'paid') {
+      if (stay) router.push(`/booking/${stay.id}`);
+      else router.navigate({ pathname: '/book', params: { dest: trip.destination.slug } });
+      return;
+    }
+    haptic.select();
+    const before = trip;
+    const next = on ? trip.checks.filter((c) => c !== key) : [...trip.checks, key];
+    apply({ ...trip, checks: next }); // tick at once; the server catches up
+    try {
+      await run((id) => api.updateTrip(id, { checks: next.filter((c) => c !== 'paid') }));
+    } catch (e) {
+      apply(before);
+      toast(errorMessage(e), 'error');
+    }
+  };
+
+  const payStay = async () => {
+    if (!stay) return;
+    setPaying(true);
+    try {
+      await api.payTest(stay.id);
+      haptic.success();
+      toast('Paid. Your room is held for you.');
+      if (trip) choose(trip.id);
+    } catch (e) {
+      toast(errorMessage(e), 'error');
+    } finally {
+      setPaying(false);
+    }
+  };
+
+  const confirmDelete = () => {
+    if (!trip) return;
+    Alert.alert(`Delete your ${trip.destination.name} trip?`, 'Your day plans for this trip will be deleted. Bookings stay as they are.', [
+      { text: 'Keep it', style: 'cancel' },
+      {
+        text: 'Delete trip',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await remove(trip.id);
+            haptic.firm();
+            toast('Trip deleted', 'info');
+          } catch (e) {
+            toast(errorMessage(e), 'error');
+          }
+        },
+      },
+    ]);
+  };
+
+  const ended = !!trip?.end_date && daysUntil(trip.end_date) < 0;
+
+  return (
+    <View style={{ gap: 18 }}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 24 }}>
+        <PressableScale haptic="firm" onPress={() => router.push('/trip/new')} style={styles.newTrip}>
+          <T size={14} weight="700" color={C.primary}>
+            + New trip
+          </T>
+        </PressableScale>
+        {trips.map((t) => (
+          <Chip
+            key={t.id}
+            label={tripLabel(t)}
+            on={trip?.id === t.id}
+            tone="blue"
+            onPress={() => {
+              smooth();
+              choose(t.id);
+            }}
+          />
+        ))}
+      </ScrollView>
+
+      {!trip || (loadingCurrent && !trip) ? (
+        <Skeleton style={{ height: 300, marginHorizontal: 24, borderRadius: 22 }} />
+      ) : (
+        <FadeIn key={trip.id} style={{ paddingHorizontal: 24, gap: 18 }}>
+          <View style={{ gap: 8 }}>
+            <View style={styles.between}>
+              <View style={{ flex: 1 }}>
+                <T size={18} weight="700">
+                  Your journey
+                </T>
+                <T size={13} color={C.muted}>
+                  {trip.start_date && trip.end_date ? `${shortDate(trip.start_date)} – ${shortDate(trip.end_date)}` : `${trip.day_count} days · no dates yet`} · {trip.adults}{' '}
+                  {trip.adults === 1 ? 'adult' : 'adults'}
+                  {trip.kids ? `, ${trip.kids} ${trip.kids === 1 ? 'kid' : 'kids'}` : ''}
+                </T>
+              </View>
+              <T size={13} weight="700" color={C.primary}>
+                Trip ready: {pct}%
+              </T>
+            </View>
+            <View style={styles.track}>
+              <Animated.View style={[styles.fill, { width: bar.interpolate({ inputRange: [0, 100], outputRange: ['0%', '100%'] }) }]} />
+            </View>
+          </View>
+
+          <View>
+            <Step n="1" color="#F59E0B">
+              <View>
+                <T size={16} weight="700">
+                  Before you go
+                </T>
+                <T size={13} color={C.muted}>
+                  Pay for your stay and tick off your checklist
+                </T>
+              </View>
+              {stay ? (
+                <View style={[styles.stayCard, { borderColor: paid ? '#86EFAC' : '#FCD34D' }]}>
+                  <View style={[styles.banner, { backgroundColor: paid ? '#DCFCE7' : C.amberSoft }]}>
+                    <Ionicons name={paid ? 'checkmark-circle' : 'time'} size={16} color={paid ? '#15803D' : C.amberInk} />
+                    <T size={13} weight="700" color={paid ? '#15803D' : C.amberInk}>
+                      {paid ? 'Paid · your room is held' : `${STATUS[stay.status].label} · pay to keep your room`}
+                    </T>
+                  </View>
+                  <View style={{ padding: 12, gap: 10 }}>
+                    <PressableScale onPress={() => router.push(`/booking/${stay.id}`)} style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+                      <LinearGradient colors={['#BAE6FD', '#0EA5E9']} style={styles.stayTile}>
+                        <Ionicons name="bed" size={20} color={C.white} />
+                      </LinearGradient>
+                      <View style={{ flex: 1 }}>
+                        <T size={15} weight="700">
+                          {stay.business_name}
+                        </T>
+                        <T size={12} color={C.muted}>
+                          {stay.nights} {stay.nights === 1 ? 'night' : 'nights'} × {money(stay.room_price_cents, stay.currency)}
+                          {stay.extras_cents ? ` + extras ${money(stay.extras_cents, stay.currency)}` : ''} · {money(stay.total_cents, stay.currency)}
+                        </T>
+                      </View>
+                      <Ionicons name="chevron-forward" size={16} color={C.slate} />
+                    </PressableScale>
+                    {!paid && stay.status === 'pending_payment' ? (
+                      <PressableScale haptic="firm" onPress={payStay} disabled={paying} style={styles.pay}>
+                        <Ionicons name="lock-closed" size={15} color={C.white} />
+                        <T size={14} weight="700" color={C.white}>
+                          {paying ? 'Paying…' : `Pay ${money(stay.total_cents, stay.currency)} (test mode)`}
+                        </T>
+                      </PressableScale>
+                    ) : null}
+                    <PressableScale
+                      haptic="select"
+                      onPress={() => {
+                        smooth();
+                        setHotelOpen(!hotelOpen);
+                      }}
+                    >
+                      <T size={13} weight="700" color={C.primary}>
+                        {hotelOpen ? 'Hide stay details' : 'Stay details'}
+                      </T>
+                    </PressableScale>
+                    {hotelOpen ? (
+                      <View style={{ gap: 8 }}>
+                        <T size={12} color="#334155">
+                          {shortDate(stay.check_in)} → {shortDate(stay.check_out)} · {stay.room_name} · ref {stay.ref}
+                        </T>
+                        <PressableScale
+                          onPress={() => router.navigate({ pathname: '/map', params: { dest: trip.destination.slug, focus: `stay:${stay.business_id}` } })}
+                          style={[styles.smallBtn, { backgroundColor: C.soft, borderColor: C.soft }]}
+                        >
+                          <T size={13} weight="700" color={C.primary}>
+                            See on map
+                          </T>
+                        </PressableScale>
+                      </View>
+                    ) : null}
+                  </View>
+                </View>
+              ) : (
+                <PressableScale onPress={() => router.navigate({ pathname: '/book', params: { dest: trip.destination.slug } })} style={styles.noStay}>
+                  <T size={14} weight="700" color="#1E3A8A">
+                    No stay booked for this trip yet
+                  </T>
+                  <T size={13} color={C.primary}>
+                    Find one in Book →
+                  </T>
+                </PressableScale>
+              )}
+              <View style={styles.checklist}>
+                <T size={13} weight="700" style={{ paddingTop: 8, paddingBottom: 4 }}>
+                  Checklist · {done} of {checks.length}
+                </T>
+                {checks.map((c) => (
+                  <PressableScale
+                    key={c.key}
+                    haptic={false}
+                    onPress={() => toggleCheck(c.key, c.on)}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: c.on }}
+                    style={styles.check}
+                  >
+                    <View style={[styles.box, c.on ? styles.boxOn : null]}>{c.on ? <Ionicons name="checkmark" size={14} color={C.white} /> : null}</View>
+                    <T size={14} color={c.on ? C.faint : C.ink} style={{ flex: 1, textDecorationLine: c.on ? 'line-through' : 'none' }}>
+                      {c.label}
+                    </T>
+                  </PressableScale>
+                ))}
+              </View>
+            </Step>
+
+            <Step n="2" color="#6D28D9">
+              <PlanDay trip={trip} />
+            </Step>
+
+            {Array.from({ length: trip.day_count }, (_, d) => (
+              <DayBlock key={`${trip.id}-${d}`} trip={trip} day={d} last={d === trip.day_count - 1 && !ended} />
+            ))}
+
+            {ended ? (
+              <Step n="★" color="#F59E0B" last>
+                <View>
+                  <T size={16} weight="700">
+                    After your trip
+                  </T>
+                  <T size={13} color={C.muted}>
+                    Review your stay and services to help the next traveller
+                  </T>
+                </View>
+                {stay ? (
+                  <PressableScale onPress={() => router.push(`/stay/${stay.business_id}`)} style={[styles.smallBtn, { alignSelf: 'flex-start', paddingHorizontal: 16 }]}>
+                    <T size={13} weight="700">
+                      Write a review
+                    </T>
+                  </PressableScale>
+                ) : null}
+              </Step>
+            ) : null}
+          </View>
+
+          <View style={styles.cost}>
+            <T size={12} weight="700" color={C.faint} style={{ letterSpacing: 0.6 }}>
+              TRIP COST
+            </T>
+            <View style={styles.between}>
+              <T color={C.muted}>Stays</T>
+              <T weight="700">{money(trip.stay_cents, trip.currency)}</T>
+            </View>
+            <View style={styles.between}>
+              <T color={C.muted}>Services in your plan</T>
+              <T weight="700">{money(trip.services_cents, trip.currency)}</T>
+            </View>
+            <View style={styles.rule} />
+            <View style={styles.between}>
+              <T size={16} weight="700">
+                Total so far
+              </T>
+              <T size={16} weight="700" color={C.primary}>
+                {money(trip.stay_cents + trip.services_cents, trip.currency)}
+              </T>
+            </View>
+          </View>
+
+          <PressableScale onPress={confirmDelete} style={{ alignSelf: 'center', padding: 10 }}>
+            <T size={13} weight="700" color={C.redDark}>
+              Delete this trip
+            </T>
+          </PressableScale>
+        </FadeIn>
+      )}
+    </View>
+  );
+}
+
+// ---------- the other tabs ----------
+
+function Bookings() {
+  const { user } = useAuth();
+  const list = useAsync(() => api.bookings(), [user?.id]);
+  useFocusEffect(
+    useCallback(() => {
+      list.reload(true);
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []),
+  );
+  if (list.loading) return <Skeleton style={{ height: 160, marginHorizontal: 24, borderRadius: 22 }} />;
+  if (list.error) return <ErrorState message={list.error.message} onRetry={() => list.reload()} />;
+  const items = list.data ?? [];
+  return (
+    <View style={{ paddingHorizontal: 24, gap: 10 }}>
+      {items.length === 0 ? (
+        <View style={styles.paneCard}>
+          <T size={15} weight="700">
+            No bookings yet
+          </T>
+          <T size={13} color={C.muted}>
+            Stays you book show up here with their payment status.
+          </T>
+          <PressableScale onPress={() => router.navigate('/book')} style={[styles.smallBtn, { alignSelf: 'flex-start', paddingHorizontal: 16 }]}>
+            <T size={13} weight="700" color={C.primary}>
+              Find a stay
+            </T>
+          </PressableScale>
+        </View>
+      ) : (
+        items.map((b, i) => {
+          const s = STATUS[b.status];
+          return (
+            <FadeIn key={b.id} index={i}>
+              <PressableScale onPress={() => router.push(`/booking/${b.id}`)} style={[styles.booking, shadowSoft]}>
+                <LinearGradient colors={['#BAE6FD', '#0EA5E9']} style={styles.stayTile}>
+                  <Ionicons name="bed" size={20} color={C.white} />
+                </LinearGradient>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <T size={15} weight="700" lines={1}>
+                    {b.business_name}
+                  </T>
+                  <T size={12} color={C.muted}>
+                    {shortDate(b.check_in)} → {shortDate(b.check_out)} · {money(b.total_cents, b.currency)}
+                  </T>
+                  <View style={[styles.status, { backgroundColor: s.bg }]}>
+                    <T size={11} weight="700" color={s.fg}>
+                      {s.label}
+                    </T>
+                  </View>
+                </View>
+                {b.status === 'pending_payment' ? (
+                  <View style={styles.payTag}>
+                    <T size={12} weight="700" color={C.white}>
+                      Pay
+                    </T>
+                  </View>
+                ) : (
+                  <Ionicons name="chevron-forward" size={18} color={C.slate} />
+                )}
+              </PressableScale>
+            </FadeIn>
+          );
+        })
+      )}
+      <T size={12} color={C.faint} style={{ textAlign: 'center' }}>
+        Payments are in test mode until Romoa’s payment partner is live.
+      </T>
+    </View>
+  );
+}
+
+function Safety() {
+  const { current } = useTrips();
+  const dest = useAsync(() => (current ? api.destination(current.destination.slug) : Promise.resolve(null)), [current?.destination.slug]);
+  return (
+    <View style={{ paddingHorizontal: 24, gap: 10 }}>
+      <PressableScale onPress={() => router.push({ pathname: '/safety', params: current ? { place: current.destination.slug } : {} })} style={styles.sosCard}>
+        <View style={styles.sosBadge}>
+          <T size={14} weight="700" color={C.white}>
+            SOS
+          </T>
+        </View>
+        <View style={{ flex: 1 }}>
+          <T size={15} weight="700" color={C.redDark}>
+            Open SOS
+          </T>
+          <T size={13} color="#7F1D1D">
+            Hold for 3 seconds to call local help · share your location
+          </T>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={C.redDark} />
+      </PressableScale>
+      {dest.data ? (
+        <View style={styles.paneCard}>
+          <T size={15} weight="700">
+            Emergency numbers in {dest.data.name}
+          </T>
+          {dest.data.emergency.map((e) => (
+            <View key={e.label} style={styles.between}>
+              <T color={C.muted}>{e.label}</T>
+              <T weight="700">{e.number}</T>
+            </View>
+          ))}
+        </View>
+      ) : null}
+      <View style={styles.paneCard}>
+        <T size={15} weight="700">
+          Coming soon
+        </T>
+        <T size={13} color={C.muted}>
+          Emergency contacts who get an alert with your location, and “I arrived safely” check-ins.
+        </T>
+      </View>
+    </View>
+  );
+}
+
+function Settings() {
+  const { signOut } = useAuth();
+  const toast = useToast();
+  const soon = (what: string) => toast(`${what} is coming soon.`, 'info');
+  const rows: { label: string; value?: string; onPress: () => void; danger?: boolean }[] = [
+    { label: 'Travel style & budget', value: 'Edit', onPress: () => router.push('/needs') },
+    { label: 'Trip reminders', value: 'On', onPress: () => soon('Changing reminders') },
+    { label: 'Currency', value: 'USD', onPress: () => soon('Choosing a currency') },
+    { label: 'Language', value: 'English', onPress: () => soon('More languages') },
+    { label: 'List your business', value: 'Free ›', onPress: () => soon('The business dashboard') },
+    {
+      label: 'Log out',
+      danger: true,
+      onPress: () =>
+        Alert.alert('Log out of Romoa?', undefined, [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Log out', style: 'destructive', onPress: () => signOut() },
+        ]),
+    },
+  ];
+  return (
+    <View style={[styles.paneCard, { marginHorizontal: 24, paddingVertical: 4 }]}>
+      {rows.map((r, i) => (
+        <PressableScale key={r.label} onPress={r.onPress} style={[styles.setting, i < rows.length - 1 ? styles.settingLine : null]}>
+          <T size={15} weight="600" color={r.danger ? C.redDark : C.ink} style={{ flex: 1 }}>
+            {r.label}
+          </T>
+          {r.value ? (
+            <T size={14} color={C.muted}>
+              {r.value}
+            </T>
+          ) : null}
+        </PressableScale>
+      ))}
+    </View>
+  );
+}
+
+// ---------- the screen ----------
+
+export default function Profile() {
+  const { user } = useAuth();
+  const { refresh } = useTrips();
+  const insets = useSafeAreaInsets();
+  const [pane, setPane] = useState<Pane>('plans');
+  const [refreshing, setRefreshing] = useState(false);
+  if (!user) return null;
+  const first = user.full_name.split(' ')[0] ?? '';
+  const style = [...user.needs.map((n) => needInfo(n).label), ...user.interests.map((i) => INTEREST_LABEL[i] ?? i), user.budget ? BUDGET[user.budget] : null].filter(Boolean) as string[];
+
+  return (
+    <ScrollView
+      style={{ flex: 1, backgroundColor: C.page }}
+      contentContainerStyle={{ paddingTop: insets.top + 16, paddingBottom: insets.bottom + 130, gap: 20 }}
+      showsVerticalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          tintColor={C.primary}
+          onRefresh={async () => {
+            setRefreshing(true);
+            await refresh();
+            setRefreshing(false);
+          }}
+        />
+      }
+    >
+      <FadeIn style={[styles.head, { paddingHorizontal: 24 }]}>
+        <LinearGradient colors={[C.primary, '#38BDF8']} start={{ x: 0.2, y: 0 }} end={{ x: 0.8, y: 1 }} style={styles.avatar}>
+          <T size={24} weight="700" color={C.white}>
+            {first.slice(0, 1).toUpperCase() || 'R'}
+          </T>
+        </LinearGradient>
+        <View style={{ flex: 1, gap: 1 }}>
+          <T size={20} weight="700" lines={1}>
+            {user.full_name}
+          </T>
+          <T size={13} color={C.muted} lines={1}>
+            {maskEmail(user.email)} · {user.role === 'business' ? 'Business' : 'Traveller'}
+          </T>
+          <PressableScale onPress={() => router.push('/edit-profile')} accessibilityRole="link" style={{ alignSelf: 'flex-start', minHeight: 28, justifyContent: 'center' }}>
+            <T size={13} weight="700" color={C.primary}>
+              Edit profile
+            </T>
+          </PressableScale>
+        </View>
+      </FadeIn>
+
+      <FadeIn index={1} style={{ paddingHorizontal: 24 }}>
+        <Segmented
+          value={pane}
+          onChange={(p) => {
+            smooth(200);
+            setPane(p);
+          }}
+          options={[
+            { key: 'plans', label: 'Plans', icon: 'map-outline' },
+            { key: 'bookings', label: 'Bookings', icon: 'receipt-outline' },
+            { key: 'safety', label: 'Safety', icon: 'shield-outline' },
+            { key: 'settings', label: 'More', icon: 'settings-outline' },
+          ]}
+        />
+      </FadeIn>
+
+      <FadeIn key={pane}>
+        {pane === 'plans' ? <Planner /> : pane === 'bookings' ? <Bookings /> : pane === 'safety' ? <Safety /> : <Settings />}
+      </FadeIn>
+
+      <FadeIn index={2} style={{ paddingHorizontal: 24, gap: 10 }}>
+        <PressableScale onPress={() => router.push('/needs')} scaleTo={0.98} style={styles.fitCard}>
+          <View style={styles.between}>
+            <T size={15} weight="700" color="#1E3A8A">
+              Fit For Me
+            </T>
+            <T size={13} weight="700" color={C.primary}>
+              Edit ›
+            </T>
+          </View>
+          <View style={styles.tags}>
+            {style.length ? (
+              style.map((s) => (
+                <View key={s} style={styles.tag}>
+                  <T size={12} weight="700" color="#1E3A8A">
+                    {s}
+                  </T>
+                </View>
+              ))
+            ) : (
+              <T size={13} color={C.muted}>
+                Tell Romoa what matters to you to see how well each place fits.
+              </T>
+            )}
+          </View>
+          <T size={12} color={C.muted}>
+            Used only to score places for you. Never sold.
+          </T>
+        </PressableScale>
+      </FadeIn>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  pad: { paddingHorizontal: 20, gap: 18 },
-  me: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16 },
-  avatar: { width: 56, height: 56, borderRadius: 28, backgroundColor: C.blueDark, alignItems: 'center', justifyContent: 'center' },
-  need: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 14, gap: 12 },
-  line: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.line },
-  switch: { width: 50, height: 30, borderRadius: 15, backgroundColor: '#CBD5E1', padding: 3, justifyContent: 'center' },
-  switchOn: { backgroundColor: C.blue },
-  knob: { width: 24, height: 24, borderRadius: 12, backgroundColor: C.white },
-  knobOn: { alignSelf: 'flex-end' },
-  style: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, borderRadius: 18, backgroundColor: C.white, borderWidth: 1, borderColor: C.line },
+  between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  head: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  avatar: { width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center' },
+  newTrip: { height: 36, paddingHorizontal: 14, borderRadius: 18, borderWidth: 1.5, borderStyle: 'dashed', borderColor: '#94A3B8', backgroundColor: C.white, justifyContent: 'center' },
+  track: { height: 8, borderRadius: 4, backgroundColor: '#E2E8F0', overflow: 'hidden' },
+  fill: { height: 8, borderRadius: 4, backgroundColor: C.primary },
+  stepDot: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  stepLine: { flex: 1, width: 2, backgroundColor: C.edge, marginTop: 4 },
+  stayCard: { borderRadius: 20, backgroundColor: C.white, borderWidth: 2, overflow: 'hidden' },
+  banner: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 10 },
+  stayTile: { width: 52, height: 52, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  pay: { height: 46, borderRadius: 14, backgroundColor: C.primary, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  noStay: { padding: 14, borderRadius: 18, borderWidth: 2, borderStyle: 'dashed', borderColor: '#93C5FD', backgroundColor: C.soft, gap: 2 },
+  checklist: { borderRadius: 20, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, paddingHorizontal: 12, paddingBottom: 4 },
+  check: { minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: 10, borderTopWidth: 1, borderTopColor: '#F1F5F9' },
+  box: { width: 22, height: 22, borderRadius: 7, borderWidth: 2, borderColor: C.edge, alignItems: 'center', justifyContent: 'center' },
+  boxOn: { backgroundColor: C.green, borderColor: C.green },
+  ai: { borderRadius: 22, padding: 14, gap: 10 },
+  aiDay: { height: 30, paddingHorizontal: 10, borderRadius: 10, backgroundColor: 'rgba(255,255,255,0.12)', justifyContent: 'center' },
+  aiInput: { minHeight: 64, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.1)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)', color: C.white, fontSize: 14, padding: 10, textAlignVertical: 'top' },
+  aiChip: { height: 30, paddingHorizontal: 10, borderRadius: 15, borderWidth: 1, borderColor: 'rgba(255,255,255,0.25)', justifyContent: 'center' },
+  aiBtn: { height: 46, borderRadius: 14, backgroundColor: '#FDE68A', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  item: { padding: 12, borderRadius: 16, backgroundColor: C.white, borderWidth: 1, borderColor: C.line },
+  kindDot: { width: 8, height: 8, borderRadius: 4 },
+  pencil: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center' },
+  input: { height: 42, borderRadius: 12, borderWidth: 1, borderColor: C.edge, backgroundColor: C.white, paddingHorizontal: 10, fontSize: 14, color: C.ink },
+  smallBtn: { height: 40, borderRadius: 12, borderWidth: 1.5, borderColor: C.edge, alignItems: 'center', justifyContent: 'center', backgroundColor: C.white },
+  addRow: { height: 40, borderRadius: 12, borderWidth: 1.5, borderStyle: 'dashed', borderColor: '#93C5FD', alignItems: 'center', justifyContent: 'center' },
+  addPanel: { padding: 12, borderRadius: 18, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: C.line, gap: 8 },
+  idea: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10, borderRadius: 14, backgroundColor: C.white, borderWidth: 1, borderColor: C.line },
+  cost: { padding: 16, borderRadius: 20, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, gap: 8 },
+  rule: { height: 1, backgroundColor: C.line, marginVertical: 2 },
+  emptyTrip: { alignItems: 'center', gap: 8, padding: 22, borderRadius: 24, backgroundColor: C.white, borderWidth: 1, borderColor: C.line },
+  emptyIcon: { width: 60, height: 60, borderRadius: 30, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },
+  emptyBtn: { marginTop: 6, height: 48, paddingHorizontal: 24, borderRadius: 16, backgroundColor: C.primary, justifyContent: 'center' },
+  paneCard: { padding: 14, borderRadius: 20, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, gap: 8 },
+  booking: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 20, backgroundColor: C.white, borderWidth: 1, borderColor: C.line },
+  status: { alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, marginTop: 2 },
+  payTag: { height: 32, paddingHorizontal: 12, borderRadius: 10, backgroundColor: C.primary, justifyContent: 'center' },
+  sosCard: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 20, backgroundColor: C.redSoft, borderWidth: 1, borderColor: '#FECACA' },
+  sosBadge: { width: 48, height: 48, borderRadius: 24, backgroundColor: C.red, alignItems: 'center', justifyContent: 'center' },
+  setting: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  settingLine: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.line },
+  fitCard: { padding: 14, borderRadius: 20, backgroundColor: C.soft, borderWidth: 1, borderColor: C.softLine, gap: 10 },
+  tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  tag: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10, backgroundColor: C.white },
 });

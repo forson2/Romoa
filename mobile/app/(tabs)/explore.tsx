@@ -1,184 +1,400 @@
 import { Ionicons } from '@expo/vector-icons';
-import * as Location from 'expo-location';
-import { router, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, Linking, Pressable, StyleSheet, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { router } from 'expo-router';
+import { useEffect, useMemo, useState } from 'react';
+import { RefreshControl, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { api, errorMessage } from '../../src/api';
+import { api } from '../../src/api';
 import { useAuth } from '../../src/auth';
-import { StayRow } from '../../src/StayRow';
-import type { StayCard } from '../../src/types';
-import { Button, C, Empty, ErrorState, FadeIn, H1, Loading, PressableScale, Scene, Screen, T, shadow, tap } from '../../src/ui';
+import { money } from '../../src/format';
+import { INTEREST, SectionHead, countLabel, gradientFor, shadowBlue, shadowCard, shadowSoft } from '../../src/kit';
+import type { DestinationCard, Interest, Need } from '../../src/types';
+import { C, Chip, ErrorState, FadeIn, type IconName, PressableScale, Skeleton, T, smooth } from '../../src/ui';
 import { useAsync } from '../../src/useAsync';
 
-type Mode = 'places' | 'nearby';
-type Nearby =
-  | { state: 'idle' }
-  | { state: 'locating' }
-  | { state: 'denied' }
-  | { state: 'error'; message: string }
-  | { state: 'done'; stays: StayCard[] };
+const NEED_CHIPS: { key: Need; label: string }[] = [
+  { key: 'kids', label: 'Kids' },
+  { key: 'halal', label: 'Halal food' },
+  { key: 'stepfree', label: 'Step-free' },
+  { key: 'solo', label: 'Solo woman' },
+  { key: 'quiet', label: 'Quiet & calm' },
+  { key: 'vegan', label: 'Vegan' },
+];
+const NEED_NAME = Object.fromEntries(NEED_CHIPS.map((n) => [n.key, n.label])) as Record<Need, string>;
 
-const KM_OPTIONS = [5, 15, 50];
+const MOODS: { key: Interest | 'photo'; label: string; sub?: string; icon: IconName; tile: string; ink: string }[] = [
+  ...(['beach', 'nature', 'culture', 'spa', 'adventure'] as Interest[]).map((k) => ({ key: k, ...INTEREST[k] })),
+  { key: 'photo', label: 'Photo spots', sub: 'Best views by time', icon: 'camera-outline', tile: '#FFEDD5', ink: '#C2410C' },
+];
+
+const MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][
+  new Date().getMonth()
+];
+
+function DestinationBig({ d, rank, picked }: { d: DestinationCard; rank: number; picked: Need[] }) {
+  const g = gradientFor(d.slug, rank - 1);
+  const fit =
+    d.fit_count != null && d.fit_count > 0
+      ? `${d.fit_count} ${d.fit_count === 1 ? 'stay fits' : 'stays fit'} you`
+      : `${d.stay_count} ${d.stay_count === 1 ? 'stay' : 'stays'}`;
+  const meets = picked.length ? `✓ ${picked.map((p) => NEED_NAME[p] ?? p).join(' · ✓ ')}` : 'Pick your needs above to see how each place fits';
+  const good = d.interests[0] ? INTEREST[d.interests[0]].label.split(' ')[0] : '—';
+  return (
+    <PressableScale
+      onPress={() => router.push(`/destination/${d.slug}`)}
+      scaleTo={0.98}
+      accessibilityRole="button"
+      accessibilityLabel={`${d.name}, ${d.country}. ${fit}`}
+      style={[styles.big, shadowCard]}
+    >
+      <LinearGradient colors={g} start={{ x: 0.2, y: 0 }} end={{ x: 0.8, y: 1 }} style={styles.bigHero}>
+        <View style={styles.bigCircle} />
+        <View style={styles.between}>
+          <View style={styles.glassTag}>
+            <Ionicons name="trending-up" size={13} color={C.white} />
+            <T size={12} weight="700" color={C.white}>
+              #{rank} trending
+            </T>
+          </View>
+          {d.best_months ? (
+            <View style={styles.glassTag}>
+              <Ionicons name="sunny" size={13} color={C.white} />
+              <T size={12} weight="700" color={C.white}>
+                Best {d.best_months}
+              </T>
+            </View>
+          ) : null}
+        </View>
+        <View style={{ gap: 2 }}>
+          <T size={26} weight="700" color={C.white} style={{ letterSpacing: -0.6, lineHeight: 30 }}>
+            {d.name}
+          </T>
+          <T size={14} weight="500" color="rgba(255,255,255,0.92)">
+            {d.country}
+            {d.tagline ? ` · ${d.tagline}` : ''}
+          </T>
+        </View>
+      </LinearGradient>
+      <View style={styles.bigBody}>
+        <View style={styles.between}>
+          <View style={styles.fitPill}>
+            <T size={12} weight="700" color={C.amberInk}>
+              {fit}
+            </T>
+          </View>
+          {d.from_price_cents != null && d.currency ? (
+            <T size={13} color={C.muted}>
+              From{' '}
+              <T size={15} weight="700">
+                {money(d.from_price_cents, d.currency)}
+              </T>{' '}
+              / night
+            </T>
+          ) : null}
+        </View>
+        <T size={13} weight="600" color={picked.length ? '#1E3A8A' : C.muted}>
+          {meets}
+        </T>
+        <View style={styles.factRow}>
+          <View style={styles.fact}>
+            <T size={11} weight="600" color={C.faint}>
+              Good for
+            </T>
+            <T size={13} weight="700">
+              {good}
+            </T>
+          </View>
+          <View style={styles.fact}>
+            <T size={11} weight="600" color={C.faint}>
+              Stays
+            </T>
+            <T size={13} weight="700">
+              {d.stay_count}
+            </T>
+          </View>
+          <View style={[styles.fact, { flexDirection: 'row', alignItems: 'center', gap: 10 }]}>
+            <View style={styles.count}>
+              <Ionicons name={d.liked ? 'heart' : 'heart-outline'} size={14} color={C.red} />
+              <T size={12} weight="700" color={C.muted}>
+                {countLabel(d.like_count)}
+              </T>
+            </View>
+            <View style={styles.count}>
+              <Ionicons name="chatbubble-outline" size={13} color={C.muted} />
+              <T size={12} weight="700" color={C.muted}>
+                {countLabel(d.comment_count)}
+              </T>
+            </View>
+          </View>
+        </View>
+      </View>
+    </PressableScale>
+  );
+}
 
 export default function Explore() {
-  const params = useLocalSearchParams<{ mode?: string }>();
-  const { needs } = useAuth();
-  const [mode, setMode] = useState<Mode>(params.mode === 'nearby' ? 'nearby' : 'places');
-  const [km, setKm] = useState(15);
-  const [nearby, setNearby] = useState<Nearby>({ state: 'idle' });
-  const slide = useRef(new Animated.Value(mode === 'nearby' ? 1 : 0)).current;
-  const [segWidth, setSegWidth] = useState(0);
+  const { user } = useAuth();
+  const insets = useSafeAreaInsets();
+  const places = useAsync(() => api.destinations(), [user?.id, user?.needs.join(',')]);
+  const [query, setQuery] = useState('');
+  const [picked, setPicked] = useState<Need[]>(() => (user?.needs ?? []).filter((n) => n in NEED_NAME));
 
-  const places = useAsync(() => api.destinations(), []);
-
+  // Follow changes made on the "What matters to you" screen.
   useEffect(() => {
-    if (params.mode === 'nearby') setMode('nearby');
-  }, [params.mode]);
+    setPicked((user?.needs ?? []).filter((n) => n in NEED_NAME));
+  }, [user?.needs.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => {
-    Animated.spring(slide, { toValue: mode === 'nearby' ? 1 : 0, useNativeDriver: true, speed: 18, bounciness: 6 }).start();
-  }, [mode, slide]);
+  const all = places.data ?? [];
+  const shown = useMemo(() => all.filter((d) => picked.every((p) => d.needs_available.includes(p))), [all, picked]);
+  const matches = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+    return all.filter((d) => `${d.name} ${d.country} ${d.city} ${d.tagline}`.toLowerCase().includes(q)).slice(0, 6);
+  }, [query, all]);
 
-  const findNearby = useCallback(async () => {
-    setNearby({ state: 'locating' });
-    try {
-      const perm = await Location.requestForegroundPermissionsAsync();
-      if (perm.status !== 'granted') {
-        setNearby({ state: 'denied' });
-        return;
-      }
-      const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-      const stays = await api.nearby(pos.coords.latitude, pos.coords.longitude, km, needs);
-      setNearby({ state: 'done', stays });
-    } catch (e) {
-      setNearby({ state: 'error', message: errorMessage(e) });
-    }
-  }, [km, needs]);
+  const moodSub = (k: Interest | 'photo') => {
+    if (k === 'photo') return 'Best views by time';
+    const names = all.filter((d) => d.interests.includes(k)).map((d) => d.name);
+    return names.length ? names.slice(0, 2).join(', ') : INTEREST[k].sub;
+  };
 
-  useEffect(() => {
-    if (mode === 'nearby') findNearby();
-  }, [mode, findNearby]);
-
-  const half = segWidth > 0 ? (segWidth - 8) / 2 : 0;
+  const toggle = (n: Need) => {
+    smooth();
+    setPicked((p) => (p.includes(n) ? p.filter((x) => x !== n) : [...p, n]));
+  };
 
   return (
-    <Screen refreshing={places.refreshing} onRefresh={mode === 'places' ? () => places.reload(true) : findNearby}>
-      <View style={styles.pad}>
-        <FadeIn>
-          <H1>Explore</H1>
-          <T color={C.muted} style={{ marginTop: 4 }}>
-            Find a place, or stays close to where you are.
-          </T>
-        </FadeIn>
-
-        <FadeIn index={1}>
-          <View style={styles.seg} onLayout={(e) => setSegWidth(e.nativeEvent.layout.width)} accessibilityRole="tablist">
-            {half > 0 ? (
-              <Animated.View
-                style={[styles.segThumb, { width: half, transform: [{ translateX: Animated.multiply(slide, half) }] }]}
-              />
+    <ScrollView
+      style={{ flex: 1, backgroundColor: C.page }}
+      contentContainerStyle={{ paddingTop: insets.top + 16, paddingBottom: insets.bottom + 130, gap: 24 }}
+      showsVerticalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
+      refreshControl={<RefreshControl refreshing={places.refreshing} tintColor={C.primary} onRefresh={() => places.reload(true)} />}
+    >
+      <FadeIn style={{ paddingHorizontal: 24, gap: 14 }}>
+        <T size={28} weight="700" style={{ letterSpacing: -0.8, lineHeight: 34 }}>
+          Explore
+        </T>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <View style={[styles.search, shadowSoft]}>
+            <Ionicons name="search" size={18} color={C.faint} />
+            <TextInput
+              value={query}
+              onChangeText={(t) => {
+                smooth(180);
+                setQuery(t);
+              }}
+              placeholder="Search city or country"
+              placeholderTextColor={C.faint}
+              accessibilityLabel="Search city or country"
+              returnKeyType="search"
+              onSubmitEditing={() => matches[0] && router.push(`/destination/${matches[0].slug}`)}
+              style={styles.searchInput}
+            />
+            {query ? (
+              <PressableScale onPress={() => setQuery('')} accessibilityLabel="Clear search" style={styles.clear}>
+                <Ionicons name="close" size={14} color={C.muted} />
+              </PressableScale>
             ) : null}
-            {(['places', 'nearby'] as Mode[]).map((m) => (
-              <Pressable
-                key={m}
-                style={styles.segItem}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: mode === m }}
-                onPress={() => {
-                  tap();
-                  setMode(m);
-                }}
+          </View>
+          <PressableScale
+            onPress={() => router.navigate('/map')}
+            accessibilityRole="button"
+            accessibilityLabel="Open the map"
+            style={[styles.mapBtn, shadowBlue]}
+          >
+            <Ionicons name="map" size={18} color={C.white} />
+            <T size={14} weight="700" color={C.white}>
+              Map
+            </T>
+          </PressableScale>
+          <PressableScale
+            onPress={() => router.navigate({ pathname: '/map', params: { near: '1' } })}
+            accessibilityRole="button"
+            accessibilityLabel="Near me"
+            style={styles.nearBtn}
+          >
+            <Ionicons name="navigate" size={19} color="#15803D" />
+          </PressableScale>
+        </View>
+        {matches.length ? (
+          <View style={[styles.results, shadowSoft]}>
+            {matches.map((d, i) => (
+              <PressableScale
+                key={d.slug}
+                onPress={() => router.push(`/destination/${d.slug}`)}
+                style={[styles.resultRow, i < matches.length - 1 ? styles.resultLine : null]}
               >
-                <T weight="600" color={mode === m ? C.white : C.body}>
-                  {m === 'places' ? 'Destinations' : 'Near me'}
+                <Ionicons name="location-outline" size={18} color={C.primary} />
+                <T size={15} weight="600" style={{ flex: 1 }}>
+                  {d.name}
+                  <T size={14} color={C.muted}>
+                    {' '}
+                    · {d.country}
+                  </T>
                 </T>
-              </Pressable>
+                <Ionicons name="chevron-forward" size={16} color={C.slate} />
+              </PressableScale>
             ))}
           </View>
-        </FadeIn>
+        ) : query.trim() && !places.loading ? (
+          <T size={14} color={C.muted}>
+            No destination called “{query.trim()}” yet.
+          </T>
+        ) : null}
+      </FadeIn>
 
-        {mode === 'places' ? (
-          places.loading ? (
-            <Loading />
+      <FadeIn index={1} style={styles.moods}>
+        {MOODS.map((m) => (
+          <PressableScale
+            key={m.key}
+            outerStyle={styles.moodOuter}
+            onPress={() =>
+              m.key === 'photo' ? router.navigate({ pathname: '/map', params: { cat: 'photo' } }) : router.push(`/mood/${m.key}`)
+            }
+            accessibilityRole="button"
+            accessibilityLabel={m.label}
+            style={[styles.mood, { backgroundColor: m.tile }]}
+          >
+            <View style={styles.moodIcon}>
+              <Ionicons name={m.icon} size={20} color={m.ink} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <T size={14} weight="700" color={C.ink} lines={1}>
+                {m.label}
+              </T>
+              <T size={12} color={m.ink} lines={1}>
+                {moodSub(m.key)}
+              </T>
+            </View>
+          </PressableScale>
+        ))}
+      </FadeIn>
+
+      <View style={{ gap: 12 }}>
+        <SectionHead
+          title="Destinations"
+          sub={places.loading ? 'Loading…' : `${shown.length === 1 ? '1 place' : `${shown.length} places`} match your needs`}
+          action="View on map"
+          onAction={() => router.navigate('/map')}
+        />
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 24 }}>
+          {NEED_CHIPS.map((n) => (
+            <Chip key={n.key} label={picked.includes(n.key) ? `✓ ${n.label}` : n.label} on={picked.includes(n.key)} tone="amber" onPress={() => toggle(n.key)} />
+          ))}
+        </ScrollView>
+        <View style={{ paddingHorizontal: 24, gap: 14 }}>
+          {places.loading ? (
+            <>
+              <Skeleton style={{ height: 250, borderRadius: 24 }} />
+              <Skeleton style={{ height: 250, borderRadius: 24 }} />
+            </>
           ) : places.error ? (
             <ErrorState message={places.error.message} onRetry={() => places.reload()} />
-          ) : (
-            (places.data ?? []).map((d, i) => (
-              <FadeIn key={d.slug} index={2 + i}>
-                <PressableScale onPress={() => router.push(`/destination/${d.slug}`)} style={[styles.place, shadow]}>
-                  <Scene seed={d.slug} style={styles.placePic} />
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <T size={18} weight="700">
-                      {d.name}
-                    </T>
-                    <T size={13} color={C.muted}>
-                      {d.country}
-                    </T>
-                    <T size={13} color={C.body} lines={2}>
-                      {d.summary}
-                    </T>
-                  </View>
-                  <Ionicons name="chevron-forward" size={20} color={C.faint} />
-                </PressableScale>
+          ) : shown.length ? (
+            shown.map((d, i) => (
+              <FadeIn key={d.slug} index={i}>
+                <DestinationBig d={d} rank={all.indexOf(d) + 1} picked={picked} />
               </FadeIn>
             ))
-          )
-        ) : (
-          <>
-            <View style={styles.kmRow}>
-              <T size={13} color={C.muted}>
-                Within
-              </T>
-              {KM_OPTIONS.map((k) => (
-                <PressableScale
-                  key={k}
-                  onPress={() => setKm(k)}
-                  accessibilityState={{ selected: km === k }}
-                  style={[styles.km, km === k ? styles.kmOn : null]}
-                >
-                  <T size={13} weight="600" color={km === k ? C.white : C.body}>
-                    {k} km
-                  </T>
-                </PressableScale>
-              ))}
-            </View>
-            {nearby.state === 'locating' || nearby.state === 'idle' ? (
-              <Loading label="Finding stays near you" />
-            ) : nearby.state === 'denied' ? (
-              <Empty
-                icon="location-outline"
-                title="Location is off"
-                body="Allow location access to see stays near you. Romoa only uses it while you search."
-                action={<Button title="Open settings" kind="ghost" onPress={() => Linking.openSettings()} />}
-              />
-            ) : nearby.state === 'error' ? (
-              <ErrorState message={nearby.message} onRetry={findNearby} />
-            ) : nearby.stays.length === 0 ? (
-              <Empty
-                icon="bed-outline"
-                title="No stays nearby yet"
-                body={`Romoa has no verified stays within ${km} km of you. Try a wider distance or pick a destination.`}
-                action={km < 50 ? <Button title="Search 50 km" kind="ghost" onPress={() => setKm(50)} /> : undefined}
-              />
-            ) : (
-              nearby.stays.map((s, i) => <StayRow key={s.id} stay={s} index={i} />)
-            )}
-          </>
-        )}
+          ) : (
+            <FadeIn style={styles.none}>
+              <Ionicons name="funnel-outline" size={22} color={C.amberInk} />
+              <View style={{ flex: 1 }}>
+                <T size={15} weight="700">
+                  No place meets all of these yet
+                </T>
+                <T size={13} color={C.muted}>
+                  Untick one of your needs to see more destinations.
+                </T>
+              </View>
+            </FadeIn>
+          )}
+        </View>
       </View>
-    </Screen>
+
+      {all.length ? (
+        <View style={{ gap: 12 }}>
+          <SectionHead title={`Popular for ${MONTH} trips`} icon="flame" />
+          <View style={{ paddingHorizontal: 24, gap: 8 }}>
+            {all.slice(0, 4).map((d, i) => (
+              <FadeIn key={d.slug} index={i}>
+                <PressableScale onPress={() => router.push(`/destination/${d.slug}`)} accessibilityRole="button" style={styles.popRow}>
+                  <LinearGradient colors={gradientFor(d.slug, i)} style={styles.popTile}>
+                    <T size={14} weight="700" color={C.white}>
+                      #{i + 1}
+                    </T>
+                  </LinearGradient>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <T size={15} weight="700">
+                      {d.name}
+                    </T>
+                    <T size={13} color={C.muted} lines={1}>
+                      {[
+                        d.country,
+                        d.fit_count ? `${d.fit_count} ${d.fit_count === 1 ? 'stay fits' : 'stays fit'} you` : null,
+                        d.from_price_cents != null && d.currency ? `from ${money(d.from_price_cents, d.currency)}` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </T>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color={C.slate} />
+                </PressableScale>
+              </FadeIn>
+            ))}
+          </View>
+        </View>
+      ) : null}
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  pad: { paddingHorizontal: 20, gap: 14 },
-  seg: { flexDirection: 'row', backgroundColor: '#F1F5F9', borderRadius: 999, padding: 4, marginTop: 4 },
-  segThumb: { position: 'absolute', left: 4, top: 4, bottom: 4, borderRadius: 999, backgroundColor: C.blue },
-  segItem: { flex: 1, height: 44, alignItems: 'center', justifyContent: 'center' },
-  place: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 12, borderRadius: 20, backgroundColor: C.white },
-  placePic: { width: 76, height: 76, borderRadius: 16 },
-  kmRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  km: { height: 36, paddingHorizontal: 14, borderRadius: 999, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, justifyContent: 'center' },
-  kmOn: { backgroundColor: C.blue, borderColor: C.blue },
+  between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
+  search: {
+    flex: 1,
+    height: 52,
+    borderRadius: 18,
+    backgroundColor: C.white,
+    borderWidth: 1,
+    borderColor: C.line,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    gap: 8,
+  },
+  searchInput: { flex: 1, fontSize: 15, color: C.ink, paddingVertical: 0 },
+  clear: { width: 26, height: 26, borderRadius: 13, backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center' },
+  mapBtn: { height: 52, paddingHorizontal: 14, borderRadius: 18, backgroundColor: C.primary, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  nearBtn: { width: 52, height: 52, borderRadius: 18, backgroundColor: '#DCFCE7', alignItems: 'center', justifyContent: 'center' },
+  results: { backgroundColor: C.white, borderRadius: 18, borderWidth: 1, borderColor: C.line, overflow: 'hidden' },
+  resultRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, minHeight: 50 },
+  resultLine: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.line },
+  moods: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 24, gap: 10 },
+  moodOuter: { width: '48.4%' },
+  mood: { height: 72, borderRadius: 20, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  moodIcon: { width: 40, height: 40, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.8)', alignItems: 'center', justifyContent: 'center' },
+  big: { borderRadius: 24, backgroundColor: C.white, overflow: 'hidden', borderWidth: 1, borderColor: C.line },
+  bigHero: { height: 150, padding: 16, justifyContent: 'space-between', overflow: 'hidden' },
+  bigCircle: { position: 'absolute', right: -50, top: -40, width: 170, height: 170, borderRadius: 85, backgroundColor: 'rgba(255,255,255,0.18)' },
+  glassTag: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 9, height: 26, borderRadius: 13, backgroundColor: 'rgba(15,23,42,0.28)' },
+  bigBody: { padding: 14, gap: 10 },
+  fitPill: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: 10, backgroundColor: C.amberSoft },
+  factRow: { flexDirection: 'row', gap: 8 },
+  fact: { flex: 1, padding: 9, borderRadius: 12, backgroundColor: '#F8FAFC', gap: 1, justifyContent: 'center' },
+  count: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+  none: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, borderRadius: 20, backgroundColor: C.amberSoft },
+  popRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 10,
+    borderRadius: 18,
+    backgroundColor: C.white,
+    borderWidth: 1,
+    borderColor: C.line,
+  },
+  popTile: { width: 48, height: 48, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
 });
