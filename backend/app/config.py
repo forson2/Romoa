@@ -34,6 +34,8 @@ class Settings(BaseModel):
     smtp_user: str | None = None
     smtp_password: str | None = None
     mail_from: str = "Romoa <no-reply@romoa.app>"
+    # Where uploaded photos are kept, served at /media.
+    media_dir: str = str(Path(__file__).resolve().parent.parent / "media")
 
     @field_validator("cors_origins", mode="before")
     @classmethod
@@ -64,6 +66,7 @@ def get_settings() -> Settings:
         jwt_ttl_minutes=int(os.environ.get("ROMOA_JWT_TTL_MINUTES", 60 * 24 * 7)),
         cors_origins=os.environ.get("ROMOA_CORS_ORIGINS", "http://localhost:3000"),
         allow_test_payments=_env_bool("ROMOA_ALLOW_TEST_PAYMENTS", False),
+        **({"media_dir": os.environ["ROMOA_MEDIA_DIR"]} if os.environ.get("ROMOA_MEDIA_DIR") else {}),
         pool_max_size=int(os.environ.get("ROMOA_POOL_MAX_SIZE", 10)),
         smtp_host=os.environ.get("ROMOA_SMTP_HOST") or None,
         smtp_port=int(os.environ.get("ROMOA_SMTP_PORT", 587)),

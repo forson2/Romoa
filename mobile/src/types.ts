@@ -79,6 +79,10 @@ export interface DestinationCard extends Destination {
   comment_count: number;
   liked: boolean;
   saved: boolean;
+  /** Average traveller rating, 1-5. */
+  rating: number | null;
+  rating_count: number;
+  my_rating: number | null;
 }
 
 export interface DestinationDetail extends DestinationCard {
@@ -170,6 +174,10 @@ export interface PlanItem {
   business_id: string | null;
   place_id: number | null;
   cost_cents: number;
+  done: boolean;
+  memory_note: string;
+  lat: number | null;
+  lng: number | null;
 }
 
 export interface Trip {
@@ -293,4 +301,38 @@ export interface Booking {
 export interface BookingDetail extends Booking {
   extras: { extra_id: string; name: string; price_cents: number }[];
   events: { from_status: BookingStatus | null; to_status: BookingStatus; note: string; at: string }[];
+}
+
+export interface SavedItem {
+  kind: 'destination' | 'stay' | 'service';
+  /** Destination slug, or the stay's / service's id. */
+  id: string;
+  name: string;
+  sub: string;
+  rating: number | null;
+  destination_slug: string | null;
+  business_kind: BusinessKind | null;
+}
+
+export type Mood = '' | 'amazing' | 'happy' | 'calm' | 'tired' | 'mixed';
+export type Visibility = 'me' | 'trip' | 'tip';
+
+export interface MemoryPhoto {
+  id: number;
+  /** A path on the API server, e.g. /media/abc.jpg */
+  url: string;
+  plan_item_id: number | null;
+  is_cover: boolean;
+}
+
+export interface Memory {
+  id: number;
+  trip_id: string;
+  day: number;
+  mood: Mood;
+  story: string;
+  visibility: Visibility;
+  photos: MemoryPhoto[];
+  created_at: string;
+  updated_at: string;
 }

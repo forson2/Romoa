@@ -17,6 +17,9 @@ from ..schemas import (
     MapOut,
     Need,
     PlaceOut,
+    RatingIn,
+    RatingOut,
+    SavedItem,
     SavedOut,
     ServiceCard,
     StayCard,
@@ -57,7 +60,10 @@ SELECT d.slug, d.name, d.country, d.city, d.summary, d.lat, d.lng, d.interests, 
        (SELECT count(*) FROM destination_likes l WHERE l.destination_id = d.id)::int AS like_count,
        (SELECT count(*) FROM destination_comments c WHERE c.destination_id = d.id)::int AS comment_count,
        EXISTS (SELECT 1 FROM destination_likes l WHERE l.destination_id = d.id AND l.user_id = %(uid)s) AS liked,
-       EXISTS (SELECT 1 FROM saved_destinations s WHERE s.destination_id = d.id AND s.user_id = %(uid)s) AS saved
+       EXISTS (SELECT 1 FROM saved_destinations s WHERE s.destination_id = d.id AND s.user_id = %(uid)s) AS saved,
+       (SELECT round(avg(r.rating)::numeric, 1)::float8 FROM destination_ratings r WHERE r.destination_id = d.id) AS rating,
+       (SELECT count(*) FROM destination_ratings r WHERE r.destination_id = d.id)::int AS rating_count,
+       (SELECT r.rating FROM destination_ratings r WHERE r.destination_id = d.id AND r.user_id = %(uid)s)::int AS my_rating
 FROM destinations d
 LEFT JOIN businesses b ON b.destination_id = d.id AND romoa_is_stay(b.kind)
 WHERE %(slug)s::text IS NULL OR d.slug = %(slug)s
@@ -177,6 +183,60 @@ def unsave_destination(slug: str, conn: Conn, user: VerifiedUser) -> dict:
     dest_id = _destination_id(conn, slug)
     conn.execute("DELETE FROM saved_destinations WHERE user_id = %s AND destination_id = %s", (user["id"], dest_id))
     return {"saved": False}
+
+
+# ---------- ratings ----------
+def _rating_state(conn: Conn, dest_id: int, user_id) -> dict:
+    return conn.execute(
+        """SELECT (SELECT round(avg(rating)::numeric, 1)::float8 FROM destination_ratings WHERE destination_id = %(d)s) AS rating,
+                  (SELECT count(*) FROM destination_ratings WHERE destination_id = %(d)s)::int AS rating_count,
+                  (SELECT rating FROM destination_ratings WHERE destination_id = %(d)s AND user_id = %(u)s)::int AS my_rating""",
+        {"d": dest_id, "u": user_id},
+    ).fetchone()
+
+
+@router.put("/destinations/{slug}/rating", response_model=RatingOut)
+def rate_destination(slug: str, body: RatingIn, conn: Conn, user: VerifiedUser) -> dict:
+    """Rate a destination from 1 to 5. Rating again changes your rating; it never counts twice."""
+    dest_id = _destination_id(conn, slug)
+    conn.execute(
+        """INSERT INTO destination_ratings (destination_id, user_id, rating) VALUES (%s, %s, %s)
+           ON CONFLICT (destination_id, user_id) WHERE user_id IS NOT NULL
+           DO UPDATE SET rating = EXCLUDED.rating, updated_at = now()""",
+        (dest_id, user["id"], body.rating),
+    )
+    return _rating_state(conn, dest_id, user["id"])
+
+
+@router.delete("/destinations/{slug}/rating", response_model=RatingOut)
+def unrate_destination(slug: str, conn: Conn, user: VerifiedUser) -> dict:
+    dest_id = _destination_id(conn, slug)
+    conn.execute("DELETE FROM destination_ratings WHERE destination_id = %s AND user_id = %s", (dest_id, user["id"]))
+    return _rating_state(conn, dest_id, user["id"])
+
+
+# ---------- what you saved ----------
+@router.get("/me/saved", response_model=list[SavedItem])
+def my_saved(conn: Conn, user: VerifiedUser) -> list[dict]:
+    """Destinations, stays and services you saved, newest first."""
+    return conn.execute(
+        """SELECT kind, id, name, sub, rating, destination_slug, business_kind FROM (
+             SELECT 'destination' AS kind, d.slug AS id, d.name, d.country AS sub,
+                    (SELECT round(avg(r.rating)::numeric, 1)::float8 FROM destination_ratings r WHERE r.destination_id = d.id) AS rating,
+                    d.slug AS destination_slug, NULL::business_kind AS business_kind, s.created_at
+             FROM saved_destinations s JOIN destinations d ON d.id = s.destination_id
+             WHERE s.user_id = %(u)s
+             UNION ALL
+             SELECT CASE WHEN romoa_is_stay(b.kind) THEN 'stay' ELSE 'service' END, b.id::text, b.name,
+                    coalesce(d.name, '') AS sub,
+                    (SELECT round(avg(v.rating)::numeric, 1)::float8 FROM reviews v WHERE v.business_id = b.id),
+                    d.slug, b.kind, s.created_at
+             FROM saved_businesses s JOIN businesses b ON b.id = s.business_id
+             LEFT JOIN destinations d ON d.id = b.destination_id
+             WHERE s.user_id = %(u)s AND b.status = 'verified'
+           ) x ORDER BY created_at DESC LIMIT 50""",
+        {"u": user["id"]},
+    ).fetchall()
 
 
 # ---------- comments ----------

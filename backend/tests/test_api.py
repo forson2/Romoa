@@ -392,3 +392,53 @@ def test_trip_plan(client, amina):
     assert any(t["id"] == tid for t in client.get("/trips", headers=amina).json())
     assert client.delete(f"/trips/{tid}", headers=amina).status_code == 204
     assert client.get(f"/trips/{tid}", headers=amina).status_code == 404
+
+
+def test_ratings_and_saved(client, amina):
+    kyoto = client.get("/destinations/kyoto", headers=amina).json()
+    assert kyoto["rating"] is not None and kyoto["rating_count"] > 0 and kyoto["my_rating"] is None
+    r = client.put("/destinations/kyoto/rating", json={"rating": 2}, headers=amina).json()
+    assert r["my_rating"] == 2 and r["rating_count"] == kyoto["rating_count"] + 1
+    r = client.put("/destinations/kyoto/rating", json={"rating": 5}, headers=amina).json()
+    assert r["my_rating"] == 5 and r["rating_count"] == kyoto["rating_count"] + 1  # changed, not counted twice
+    assert client.put("/destinations/kyoto/rating", json={"rating": 6}, headers=amina).status_code == 422
+    assert client.delete("/destinations/kyoto/rating", headers=amina).json()["my_rating"] is None
+
+    client.put("/destinations/lisbon/save", headers=amina)
+    saved = client.get("/me/saved", headers=amina).json()
+    assert saved[0]["kind"] == "destination" and saved[0]["id"] == "lisbon"
+    client.delete("/destinations/lisbon/save", headers=amina)
+
+
+def test_done_and_memories(client, amina):
+    trip = client.post(
+        "/trips", json={"destination_slug": "mombasa", "start_date": str(TODAY), "end_date": str(TODAY)}, headers=amina
+    ).json()
+    tid = trip["id"]
+    trip = client.post(f"/trips/{tid}/items", json={"day": 0, "at": "18:00", "title": "Sunset"}, headers=amina).json()
+    item = trip["items"][0]
+    assert item["done"] is False
+    trip = client.patch(f"/trips/{tid}/items/{item['id']}", json={"done": True, "memory_note": "Pink sky"}, headers=amina).json()
+    assert trip["items"][0]["done"] is True and trip["items"][0]["memory_note"] == "Pink sky"
+
+    jpeg = "/9j/4AAQSkZJRgABAQ" + "A" * 42  # base64 that starts like a JPEG
+    photo = client.post("/photos", json={"content_type": "image/jpeg", "data": jpeg}, headers=amina)
+    assert photo.status_code == 201
+    photo = photo.json()
+    assert photo["url"].startswith("/media/")
+    assert client.post("/photos", json={"content_type": "image/png", "data": jpeg}, headers=amina).status_code == 422
+
+    body = {
+        "mood": "amazing",
+        "story": "Best day",
+        "photo_ids": [photo["id"]],
+        "cover_photo_id": photo["id"],
+        "moment_photos": {str(photo["id"]): item["id"]},
+    }
+    memory = client.put(f"/trips/{tid}/memories/0", json=body, headers=amina).json()
+    assert memory["mood"] == "amazing" and memory["photos"][0]["is_cover"] and memory["photos"][0]["plan_item_id"] == item["id"]
+    assert client.get(photo["url"]).status_code == 200
+    assert len(client.get(f"/trips/{tid}/memories", headers=amina).json()) == 1
+    assert client.put(f"/trips/{tid}/memories/5", json={}, headers=amina).status_code == 422
+    assert client.delete(f"/trips/{tid}/memories/0", headers=amina).status_code == 204
+    client.delete(f"/trips/{tid}", headers=amina)

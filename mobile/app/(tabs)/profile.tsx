@@ -10,7 +10,7 @@ import { useAuth } from '../../src/auth';
 import { STATUS, hhmm, money, needInfo, shortDate } from '../../src/format';
 import { SPOT, type SpotKind, daysUntil, shadowSoft } from '../../src/kit';
 import { dayTitle } from '../../src/plan';
-import { tripLabel, useTrips } from '../../src/trips';
+import { checklist, tripLabel, useTrips } from '../../src/trips';
 import type { CheckKey, PlaceKind, PlanItem, TripDetail } from '../../src/types';
 import { C, Chip, ErrorState, FadeIn, PressableScale, Segmented, Skeleton, T, haptic, smooth, useToast } from '../../src/ui';
 import { useAsync } from '../../src/useAsync';
@@ -397,19 +397,7 @@ function Planner() {
   const stay = live[0] ?? null;
   const paid = live.some((b) => ['held', 'checked_in', 'completed'].includes(b.status));
 
-  const checks = useMemo(() => {
-    if (!trip) return [];
-    const kids = trip.kids > 0 || user?.needs.includes('kids');
-    const defs: [CheckKey, string][] = [
-      ['paid', stay ? 'Pay for your stay' : 'Book and pay for a stay'],
-      ['guide', `Read the ${trip.destination.name} guide`],
-      ['contact', 'Add an emergency contact for SOS'],
-      ['invite', 'Invite your travel partner'],
-      ['pack', kids ? 'Pack kids items: sun hats, swim nappies' : 'Pack: adapter, sun cream, copies of your ID'],
-      ['offline', 'Save the map for offline use'],
-    ];
-    return defs.map(([key, label]) => ({ key, label, on: key === 'paid' ? paid : trip.checks.includes(key) }));
-  }, [trip, stay, paid, user?.needs]);
+  const checks = useMemo(() => (trip ? checklist(trip, !!user?.needs.includes('kids')) : []), [trip, user?.needs]);
   const done = checks.filter((c) => c.on).length;
   const pct = checks.length ? Math.round((done / checks.length) * 100) : 0;
 
@@ -698,6 +686,21 @@ function Planner() {
               </T>
             </View>
           </View>
+
+          <PressableScale onPress={() => router.push({ pathname: '/memories', params: { trip: trip.id } })} scaleTo={0.98} style={styles.memories}>
+            <LinearGradient colors={['#FDBA74', '#F472B6', '#7C3AED']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.memoriesArt}>
+              <Ionicons name="images" size={22} color={C.white} />
+            </LinearGradient>
+            <View style={{ flex: 1 }}>
+              <T size={15} weight="700">
+                Memories
+              </T>
+              <T size={13} color={C.muted}>
+                Photos and stories from each day of this trip
+              </T>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={C.slate} />
+          </PressableScale>
 
           <PressableScale onPress={confirmDelete} style={{ alignSelf: 'center', padding: 10 }}>
             <T size={13} weight="700" color={C.redDark}>
@@ -1003,6 +1006,8 @@ const styles = StyleSheet.create({
   addRow: { height: 40, borderRadius: 12, borderWidth: 1.5, borderStyle: 'dashed', borderColor: '#93C5FD', alignItems: 'center', justifyContent: 'center' },
   addPanel: { padding: 12, borderRadius: 18, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: C.line, gap: 8 },
   idea: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10, borderRadius: 14, backgroundColor: C.white, borderWidth: 1, borderColor: C.line },
+  memories: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 20, backgroundColor: C.white, borderWidth: 1, borderColor: C.line },
+  memoriesArt: { width: 48, height: 48, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   cost: { padding: 16, borderRadius: 20, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, gap: 8 },
   rule: { height: 1, backgroundColor: C.line, marginVertical: 2 },
   emptyTrip: { alignItems: 'center', gap: 8, padding: 22, borderRadius: 24, backgroundColor: C.white, borderWidth: 1, borderColor: C.line },

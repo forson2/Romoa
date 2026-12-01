@@ -140,6 +140,9 @@ class DestinationCard(DestinationOut):
     comment_count: int
     liked: bool
     saved: bool
+    rating: float | None = Field(description="Average traveller rating, 1-5")
+    rating_count: int
+    my_rating: int | None
 
 
 class DestinationDetail(DestinationCard):
@@ -255,6 +258,26 @@ class LikeOut(BaseModel):
 
 class SavedOut(BaseModel):
     saved: bool
+
+
+class RatingIn(BaseModel):
+    rating: int = Field(ge=1, le=5)
+
+
+class RatingOut(BaseModel):
+    rating: float | None
+    rating_count: int
+    my_rating: int | None
+
+
+class SavedItem(BaseModel):
+    kind: Literal["destination", "stay", "service"]
+    id: str = Field(description="Destination slug, or the stay's / service's id")
+    name: str
+    sub: str
+    rating: float | None
+    destination_slug: str | None
+    business_kind: Kind | None
 
 
 class HelpfulOut(BaseModel):
@@ -554,6 +577,8 @@ class PlanItemUpdate(BaseModel):
     at: time | None = None
     title: Title | None = None
     note: ShortText | None = None
+    done: bool | None = None
+    memory_note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] | None = None
 
 
 class PlanItemOut(Out):
@@ -566,6 +591,10 @@ class PlanItemOut(Out):
     business_id: UUID | None
     place_id: int | None
     cost_cents: int
+    done: bool
+    memory_note: str
+    lat: float | None = Field(description="Where it is, when it's a place, stay or service")
+    lng: float | None
 
 
 class TripDetail(TripOut):
@@ -579,6 +608,44 @@ class TripDetail(TripOut):
 class PlanDayIn(BaseModel):
     day: int = Field(ge=0, le=30)
     prompt: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+
+
+# ---------- memories ----------
+Mood = Literal["", "amazing", "happy", "calm", "tired", "mixed"]
+Visibility = Literal["me", "trip", "tip"]
+
+
+class PhotoUploadIn(BaseModel):
+    content_type: Literal["image/jpeg", "image/png", "image/webp"]
+    data: str = Field(max_length=9_000_000, description="The image, base64-encoded (up to about 6 MB)")
+
+
+class MemoryPhotoOut(BaseModel):
+    id: int
+    url: str = Field(description="Path on this server, e.g. /media/abc.jpg")
+    plan_item_id: int | None
+    is_cover: bool
+
+
+class MemoryIn(BaseModel):
+    mood: Mood = ""
+    story: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] = ""
+    visibility: Visibility = "me"
+    photo_ids: list[int] = Field(default_factory=list, max_length=12, description="Photos in order; others are removed")
+    cover_photo_id: int | None = None
+    moment_photos: dict[int, int] = Field(default_factory=dict, description="photo id -> plan item id it belongs to")
+
+
+class MemoryOut(BaseModel):
+    id: int
+    trip_id: UUID
+    day: int
+    mood: Mood
+    story: str
+    visibility: Visibility
+    photos: list[MemoryPhotoOut]
+    created_at: datetime
+    updated_at: datetime
 
 
 # ---------- admin ----------

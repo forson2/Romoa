@@ -18,7 +18,9 @@ _TRIP_COLS = """t.id, t.start_date, t.end_date, t.day_count, t.adults, t.kids, t
   json_build_object('slug', d.slug, 'name', d.name, 'country', d.country, 'lat', d.lat, 'lng', d.lng) AS destination,
   (SELECT count(*) FROM plan_items p WHERE p.trip_id = t.id)::int AS item_count"""
 _TRIP_FROM = "FROM trips t JOIN destinations d ON d.id = t.destination_id"
-_ITEM_COLS = "id, day, at, title, note, kind, business_id, place_id, cost_cents"
+_ITEM_COLS = """p.id, p.day, p.at, p.title, p.note, p.kind, p.business_id, p.place_id, p.cost_cents,
+  (p.done_at IS NOT NULL) AS done, p.memory_note, coalesce(b.lat, pl.lat) AS lat, coalesce(b.lng, pl.lng) AS lng"""
+_ITEM_FROM = "FROM plan_items p LEFT JOIN businesses b ON b.id = p.business_id LEFT JOIN places pl ON pl.id = p.place_id"
 
 
 def _own(conn: Connection, trip_id: UUID, user: dict) -> dict:
@@ -30,7 +32,7 @@ def _own(conn: Connection, trip_id: UUID, user: dict) -> dict:
 
 def trip_detail(conn: Connection, trip_id: UUID, user: dict) -> dict:
     trip = conn.execute(f"SELECT {_TRIP_COLS}, t.destination_id {_TRIP_FROM} WHERE t.id = %s", (trip_id,)).fetchone()
-    trip["items"] = conn.execute(f"SELECT {_ITEM_COLS} FROM plan_items WHERE trip_id = %s ORDER BY day, at, id", (trip_id,)).fetchall()
+    trip["items"] = conn.execute(f"SELECT {_ITEM_COLS} {_ITEM_FROM} WHERE p.trip_id = %s ORDER BY p.day, p.at, p.id", (trip_id,)).fetchall()
     # Stays you booked in this destination that overlap the trip (or any, for a trip with no dates yet).
     trip["bookings"] = conn.execute(
         f"""SELECT {BOOKING_COLS} {BOOKING_FROM}
@@ -164,9 +166,12 @@ def update_item(trip_id: UUID, item_id: int, body: PlanItemUpdate, conn: Conn, u
     fields = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None}
     if "day" in fields:
         _check_day(trip, fields["day"])
-    if fields:
-        sets = ", ".join(f"{k} = %({k})s" for k in fields)
-        conn.execute(f"UPDATE plan_items SET {sets} WHERE id = %(id)s", {**fields, "id": item_id})
+    done = fields.pop("done", None)
+    sets = [f"{k} = %({k})s" for k in fields]
+    if done is not None:
+        sets.append("done_at = CASE WHEN %(done)s THEN coalesce(done_at, now()) END")
+    if sets:
+        conn.execute(f"UPDATE plan_items SET {', '.join(sets)} WHERE id = %(id)s", {**fields, "done": done, "id": item_id})
     return trip_detail(conn, trip_id, user)
 
 

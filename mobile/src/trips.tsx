@@ -3,7 +3,7 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useM
 
 import { ApiError, api } from './api';
 import { useAuth } from './auth';
-import type { Trip, TripDetail } from './types';
+import type { CheckKey, Trip, TripDetail } from './types';
 import { smooth } from './ui';
 
 interface TripsState {
@@ -154,4 +154,37 @@ export function tripLabel(t: Trip): string {
   if (!t.start_date) return `${t.destination.name} · idea`;
   const m = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(t.start_date.slice(5, 7)) - 1];
   return `${t.destination.name} · ${m}`;
+}
+
+export interface CheckItem {
+  key: CheckKey;
+  label: string;
+  on: boolean;
+}
+
+/** The "before you go" checklist for a trip. Paying is ticked by the booking itself. */
+export function checklist(trip: TripDetail, kidsInNeeds: boolean): CheckItem[] {
+  const live = trip.bookings.filter((b) => !['cancelled', 'refunded', 'expired'].includes(b.status));
+  const paid = live.some((b) => ['held', 'checked_in', 'completed'].includes(b.status));
+  const kids = trip.kids > 0 || kidsInNeeds;
+  const defs: [CheckKey, string][] = [
+    ['paid', live.length ? 'Pay for your stay' : 'Book and pay for a stay'],
+    ['guide', `Read the ${trip.destination.name} guide`],
+    ['contact', 'Add an emergency contact for SOS'],
+    ['invite', 'Invite your travel partner'],
+    ['pack', kids ? 'Pack kids items: sun hats, swim nappies' : 'Pack: adapter, sun cream, copies of your ID'],
+    ['offline', `Save the ${trip.destination.name} map for offline use`],
+  ];
+  return defs.map(([key, label]) => ({ key, label, on: key === 'paid' ? paid : trip.checks.includes(key) }));
+}
+
+/** Which day of the trip today is (0-based), or null when the trip isn't on. */
+export function todayIndex(trip: { start_date: string | null; day_count: number }): number | null {
+  if (!trip.start_date) return null;
+  const [y, m, d] = trip.start_date.split('-').map(Number);
+  const start = new Date(y, m - 1, d);
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const i = Math.round((today.getTime() - start.getTime()) / 86_400_000);
+  return i >= 0 && i < trip.day_count ? i : null;
 }

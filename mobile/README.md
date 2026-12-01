@@ -6,7 +6,8 @@ React Native + Expo + TypeScript. One codebase for Android and iPhone, connected
 
 | Tab / screen | What you can do |
 |---|---|
-| **Home** | Greeting, search, your next trip, trending destinations, your plan for each day, places near your stay |
+| **Home** | Before a trip: countdown and checklist. During it: "Today" with what's now and next. Trending places with ratings, your plan with checkboxes and weather, rate a past trip, saved places, what's near your stay (or near you) |
+| **Memories** | When a day is done: photos, a few words, your mood and notes on each moment; then a day-by-day timeline of the trip |
 | **Explore** | Search, moods (beaches, nature, culture, spa, adventure, photo spots), destinations filtered by your needs, popular this month |
 | **Mood** | Destinations for one mood, best fit first, with each place's top spot |
 | **Destination** | Like and save, why it fits you, key facts, things to do, stays that fit, services, travellers' tips with "helpful" votes, plan a trip here |

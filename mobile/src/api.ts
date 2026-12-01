@@ -7,11 +7,15 @@ import type {
   DestinationCard,
   DestinationDetail,
   MapData,
+  Memory,
+  MemoryPhoto,
+  Mood,
   Need,
   Place,
   PlanKind,
   Reviews,
   RoomAvailability,
+  SavedItem,
   ServiceCard,
   StayCard,
   StayDetail,
@@ -20,6 +24,7 @@ import type {
   Trip,
   TripDetail,
   User,
+  Visibility,
 } from './types';
 
 export const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8000').replace(/\/+$/, '');
@@ -56,7 +61,9 @@ function queryString(query?: Query): string {
 
 async function request<T>(method: string, path: string, body?: unknown, query?: Query): Promise<T> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 15000);
+  const payload = body !== undefined ? JSON.stringify(body) : undefined;
+  // Photos take longer to send than ordinary requests.
+  const timer = setTimeout(() => controller.abort(), payload && payload.length > 200_000 ? 90_000 : 15_000);
   let res: Response;
   try {
     res = await fetch(`${API_URL}${path}${queryString(query)}`, {
@@ -66,7 +73,7 @@ async function request<T>(method: string, path: string, body?: unknown, query?: 
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
         ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
       },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body: payload,
       signal: controller.signal,
     });
   } catch {
@@ -119,6 +126,13 @@ export const api = {
   comments: (slug: string) => request<Comment[]>('GET', `/destinations/${encodeURIComponent(slug)}/comments`),
   addComment: (slug: string, body: string, traveller_type: TravellerType) =>
     request<Comment>('POST', `/destinations/${encodeURIComponent(slug)}/comments`, { body, traveller_type }),
+  rate: (slug: string, rating: number | null) =>
+    request<{ rating: number | null; rating_count: number; my_rating: number | null }>(
+      rating == null ? 'DELETE' : 'PUT',
+      `/destinations/${encodeURIComponent(slug)}/rating`,
+      rating == null ? undefined : { rating },
+    ),
+  saved: () => request<SavedItem[]>('GET', '/me/saved'),
   deleteComment: (id: number) => request<void>('DELETE', `/comments/${id}`),
   helpful: (id: number, on: boolean) =>
     request<{ helpful: boolean; helpful_count: number }>(on ? 'PUT' : 'DELETE', `/comments/${id}/helpful`),
@@ -168,12 +182,29 @@ export const api = {
     tripId: string,
     body: { day: number; at: string; title: string; note?: string; kind?: PlanKind; business_id?: string | null; place_id?: number | null },
   ) => request<TripDetail>('POST', `/trips/${encodeURIComponent(tripId)}/items`, body),
-  updatePlanItem: (tripId: string, itemId: number, body: Partial<{ day: number; at: string; title: string; note: string }>) =>
+  updatePlanItem: (
+    tripId: string,
+    itemId: number,
+    body: Partial<{ day: number; at: string; title: string; note: string; done: boolean; memory_note: string }>,
+  ) =>
     request<TripDetail>('PATCH', `/trips/${encodeURIComponent(tripId)}/items/${itemId}`, body),
   deletePlanItem: (tripId: string, itemId: number) => request<TripDetail>('DELETE', `/trips/${encodeURIComponent(tripId)}/items/${itemId}`),
   planDay: (tripId: string, day: number, prompt: string) =>
     request<TripDetail>('POST', `/trips/${encodeURIComponent(tripId)}/plan-day`, { day, prompt }),
+
+  uploadPhoto: (data: string, content_type: 'image/jpeg' | 'image/png' | 'image/webp') =>
+    request<MemoryPhoto>('POST', '/photos', { data, content_type }),
+  memories: (tripId: string) => request<Memory[]>('GET', `/trips/${encodeURIComponent(tripId)}/memories`),
+  saveMemory: (
+    tripId: string,
+    day: number,
+    body: { mood: Mood; story: string; visibility: Visibility; photo_ids: number[]; cover_photo_id: number | null; moment_photos: Record<number, number> },
+  ) => request<Memory>('PUT', `/trips/${encodeURIComponent(tripId)}/memories/${day}`, body),
+  deleteMemory: (tripId: string, day: number) => request<void>('DELETE', `/trips/${encodeURIComponent(tripId)}/memories/${day}`),
 };
+
+/** Full address of a photo the API stores (its url is a path like /media/abc.jpg). */
+export const mediaUrl = (path: string) => (/^https?:\/\//.test(path) ? path : `${API_URL}${path}`);
 
 export function errorMessage(e: unknown): string {
   if (e instanceof ApiError) return e.message;

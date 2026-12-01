@@ -436,6 +436,9 @@ REVIEWS = [
     ("Alfama Food Walk", "Sofia", "couple", 5, "Every stop had something vegan. Loved it.", 17),
 ]
 
+# Starting ratings per destination: (5 stars, 4 stars, 3 stars). Travellers' own ratings add to these.
+RATINGS = {"mombasa": (14, 5, 1), "zanzibar": (11, 6, 1), "kyoto": (18, 2, 0), "lisbon": (10, 6, 1)}
+
 # (destination, author, traveller type, text, days ago)
 COMMENTS = [
     ("mombasa", "Fatma", "family", "Go to Nyali beach early. The water is calm and shallow for little ones before 10.", 3),
@@ -526,6 +529,16 @@ def seed(url: str) -> None:
                     (author, who, text, ago, dest),
                 )
             print("Loaded sample reviews and comments.")
+
+        if not conn.execute("SELECT 1 FROM destination_ratings LIMIT 1").fetchone():
+            for slug, counts in RATINGS.items():
+                for stars, n in zip((5, 4, 3), counts, strict=True):
+                    conn.execute(
+                        """INSERT INTO destination_ratings (destination_id, rating)
+                           SELECT d.id, %s FROM destinations d, generate_series(1, %s) WHERE d.slug = %s""",
+                        (stars, n, slug),
+                    )
+            print("Loaded starting ratings.")
     print(f"Sample data ready. Demo sign-ins use the password {DEMO_PASSWORD!r}:")
     print("  traveller  amina@demo.romoa.app")
     print("  business   hosts@demo.romoa.app")

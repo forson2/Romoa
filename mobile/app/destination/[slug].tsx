@@ -52,6 +52,7 @@ export default function DestinationScreen() {
   const [draft, setDraft] = useState('');
   const [posting, setPosting] = useState(false);
   const [comments, setComments] = useState<Comment[] | null>(null);
+  const [rated, setRated] = useState<{ rating: number | null; rating_count: number; my_rating: number | null } | null>(null);
   const heart = useRef(new Animated.Value(1)).current;
 
   const services = useMemo(() => {
@@ -97,6 +98,20 @@ export default function DestinationScreen() {
       setLiked({ on: r.liked, count: r.like_count });
     } catch (e) {
       setLiked({ on: !on, count: likeCount });
+      toast(errorMessage(e), 'error');
+    }
+  };
+
+  const rating = rated ?? { rating: d.rating, rating_count: d.rating_count, my_rating: d.my_rating };
+  const rate = async (n: number) => {
+    haptic.firm();
+    const before = rated;
+    setRated({ ...rating, my_rating: n });
+    try {
+      setRated(await api.rate(d.slug, n));
+      toast(`You rated ${d.name} ${n} ${n === 1 ? 'star' : 'stars'}. Thank you!`);
+    } catch (e) {
+      setRated(before);
       toast(errorMessage(e), 'error');
     }
   };
@@ -197,6 +212,29 @@ export default function DestinationScreen() {
                 · {countLabel(allComments.length)} comments
               </T>
             </PressableScale>
+            <View style={styles.rateRow}>
+              <View style={{ flex: 1 }}>
+                <T size={15} weight="700">
+                  {rating.rating != null ? `★ ${rating.rating.toFixed(1)}` : 'No ratings yet'}
+                  <T size={13} color={C.muted}>
+                    {' '}
+                    · {rating.rating_count} {rating.rating_count === 1 ? 'rating' : 'ratings'}
+                  </T>
+                </T>
+                <T size={12} color={C.muted}>
+                  {rating.my_rating ? 'Your rating · tap to change' : 'Been here? Rate it'}
+                </T>
+              </View>
+              <View style={{ flexDirection: 'row', gap: 2 }} accessibilityRole="radiogroup" accessibilityLabel={`Rate ${d.name}`}>
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <PressableScale key={n} haptic={false} onPress={() => rate(n)} accessibilityRole="radio" accessibilityState={{ checked: rating.my_rating === n }} accessibilityLabel={`${n} stars`} style={styles.starBtn}>
+                    <T size={24} color={(rating.my_rating ?? 0) >= n ? '#F59E0B' : '#CBD5E1'} style={{ lineHeight: 28 }}>
+                      ★
+                    </T>
+                  </PressableScale>
+                ))}
+              </View>
+            </View>
           </FadeIn>
 
           {wanted.length ? (
@@ -503,6 +541,8 @@ const styles = StyleSheet.create({
   sheet: { marginTop: -30, borderTopLeftRadius: 30, borderTopRightRadius: 30, backgroundColor: C.page, padding: 20, paddingTop: 22, gap: 24 },
   between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   likeRow: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', minHeight: 40, paddingHorizontal: 12, borderRadius: 20, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, marginTop: 4 },
+  rateRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6, padding: 12, borderRadius: 18, backgroundColor: C.white, borderWidth: 1, borderColor: C.line },
+  starBtn: { width: 34, height: 40, alignItems: 'center', justifyContent: 'center' },
   fitBox: { padding: 14, borderRadius: 20, backgroundColor: C.soft, borderWidth: 1, borderColor: C.softLine, gap: 10 },
   amber: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 9, backgroundColor: C.amberSoft },
   fitGrid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 8 },

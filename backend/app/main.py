@@ -12,12 +12,13 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import db
 from .config import get_settings
 from .errors import error_body, psycopg_error_handler
-from .routers import admin, auth, bookings, business, destinations, stays, trips
+from .routers import admin, auth, bookings, business, destinations, memories, stays, trips
 
 logging.basicConfig(level=logging.INFO)
 
@@ -69,9 +70,11 @@ def create_app() -> FastAPI:
     app.add_exception_handler(RequestValidationError, validation_error_handler)
     app.add_exception_handler(psycopg.Error, psycopg_error_handler)
 
-    for module in (auth, destinations, stays, bookings, business, admin, trips):
+    for module in (auth, destinations, stays, bookings, business, admin, trips, memories):
         app.include_router(module.router)
     app.include_router(stays.services_router)
+    # Uploaded memory photos. Names are long and random, so they can't be guessed.
+    app.mount("/media", StaticFiles(directory=memories.media_dir()), name="media")
 
     @app.get("/health", tags=["system"])
     def health() -> dict:
