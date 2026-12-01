@@ -1,5 +1,4 @@
 import { Ionicons } from '@expo/vector-icons';
-import * as Haptics from 'expo-haptics';
 import * as Location from 'expo-location';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
@@ -52,7 +51,7 @@ export default function Safety() {
   }, [pulse]);
 
   const sosDone = () => {
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => undefined);
+    haptic.warning();
     const first = place.data?.emergency[0];
     if (!first) {
       Alert.alert('No local number yet', 'Choose where you are above to see local emergency numbers.');

@@ -66,20 +66,26 @@ export const shadowLg: ViewStyle = Platform.select<ViewStyle>({
 export type IconName = ComponentProps<typeof Ionicons>['name'];
 
 // ---------- touch feedback ----------
-// A short, light buzz on every tap; firmer ones for things that matter.
-const buzz = (p: Promise<void>) => {
-  p.catch(() => undefined);
+// How much the phone vibrates:
+//   'off'       never
+//   'important' only when something happens: adding to a plan, saving, booking, success, errors, SOS
+//   'all'       also a light buzz on every button and chip
+const FEEL = 'important' as 'off' | 'important' | 'all';
+
+const buzz = (p: () => Promise<void>, level: 'light' | 'strong') => {
+  if (FEEL === 'off' || (FEEL === 'important' && level === 'light')) return;
+  p().catch(() => undefined);
 };
 export const haptic = {
   /** Every button and chip. */
-  tap: () => buzz(Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)),
+  tap: () => buzz(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light), 'light'),
   /** Switching a tab or a toggle. */
-  select: () => buzz(Haptics.selectionAsync()),
+  select: () => buzz(() => Haptics.selectionAsync(), 'light'),
   /** Adding something, saving, booking. */
-  firm: () => buzz(Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)),
-  success: () => buzz(Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)),
-  warning: () => buzz(Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning)),
-  error: () => buzz(Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error)),
+  firm: () => buzz(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium), 'strong'),
+  success: () => buzz(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success), 'strong'),
+  warning: () => buzz(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning), 'strong'),
+  error: () => buzz(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error), 'strong'),
 };
 export const tap = haptic.tap;
 

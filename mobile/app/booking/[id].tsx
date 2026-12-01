@@ -1,5 +1,4 @@
 import { Ionicons } from '@expo/vector-icons';
-import * as Haptics from 'expo-haptics';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Animated, Easing, StyleSheet, View } from 'react-native';
@@ -8,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api, errorMessage } from '../../src/api';
 import { STATUS, money, shortDate } from '../../src/format';
 import type { BookingDetail } from '../../src/types';
-import { Button, C, Card, ErrorState, FadeIn, H1, H3, Loading, RoundButton, Row, Screen, T } from '../../src/ui';
+import { Button, C, Card, ErrorState, FadeIn, H1, H3, Loading, RoundButton, Row, Screen, T, haptic } from '../../src/ui';
 import { useAsync } from '../../src/useAsync';
 
 const CONFETTI = ['#2563EB', '#38BDF8', '#F59E0B', '#15803D', '#F472B6'];
@@ -19,7 +18,7 @@ function Celebrate() {
   const spots = useRef(fall.map(() => ({ x: Math.random() * 340 - 170, delay: Math.random() * 400, spin: Math.random() > 0.5 ? 1 : -1 }))).current;
 
   useEffect(() => {
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+    haptic.success();
     Animated.spring(pop, { toValue: 1, useNativeDriver: true, speed: 10, bounciness: 14 }).start();
     Animated.parallel(
       fall.map((v, i) =>
