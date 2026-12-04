@@ -1,0 +1,480 @@
+"""End-to-end API tests. They need the packages in requirements-dev.txt and an empty test database:
+
+    ROMOA_TEST_DATABASE_URL=postgresql://romoa:romoa@localhost:5432/romoa_test pytest
+
+The test database is wiped and rebuilt at the start of the run.
+"""
+
+from __future__ import annotations
+
+import os
+from datetime import date, timedelta
+
+import pytest
+
+pytest.importorskip("fastapi")
+pytest.importorskip("httpx")
+psycopg = pytest.importorskip("psycopg")
+pytest.importorskip("psycopg_pool")
+
+TEST_DB = os.environ.get("ROMOA_TEST_DATABASE_URL")
+if not TEST_DB:
+    pytest.skip("Set ROMOA_TEST_DATABASE_URL to run the API tests.", allow_module_level=True)
+
+os.environ["ROMOA_DATABASE_URL"] = TEST_DB
+os.environ.setdefault("ROMOA_JWT_SECRET", "test-secret-that-is-long-enough-1234567890")
+os.environ["ROMOA_ALLOW_TEST_PAYMENTS"] = "true"
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app.migrate import migrate  # noqa: E402
+from app.security import hash_password  # noqa: E402
+from app.seed import seed  # noqa: E402
+
+TODAY = date.today()
+
+
+@pytest.fixture(scope="session")
+def client():
+    with psycopg.connect(TEST_DB, autocommit=True) as conn:
+        conn.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public;")
+    migrate(TEST_DB)
+    seed(TEST_DB)
+    with psycopg.connect(TEST_DB) as conn:
+        conn.execute(
+            "INSERT INTO users (email, full_name, password_hash, role) VALUES ('boss@test.io', 'Boss', %s, 'admin')",
+            (hash_password("admin-password"),),
+        )
+    from app.main import app
+
+    with TestClient(app) as c:
+        yield c
+
+
+def signin(client, email, password):
+    r = client.post("/auth/login", json={"email": email, "password": password})
+    assert r.status_code == 200, r.text
+    return {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+
+@pytest.fixture(scope="session")
+def amina(client):
+    return signin(client, "amina@demo.romoa.app", "romoa-demo-2026")
+
+
+@pytest.fixture(scope="session")
+def admin(client):
+    return signin(client, "boss@test.io", "admin-password")
+
+
+def test_health(client):
+    assert client.get("/health").json() == {"status": "ok"}
+
+
+def test_register_login_and_profile(client):
+    r = client.post("/auth/register", json={"email": "New@Test.io", "password": "pass-1234", "full_name": "New"})
+    assert r.status_code == 201
+    assert r.json()["user"]["email"] == "new@test.io"
+    assert (
+        client.post("/auth/register", json={"email": "new@test.io", "password": "pass-1234", "full_name": "X"}).json()["error"]["code"]
+        == "email_taken"
+    )
+    assert client.post("/auth/login", json={"email": "new@test.io", "password": "nope"}).status_code == 401
+    h = signin(client, "new@test.io", "pass-1234")
+    me = client.patch("/me", json={"needs": ["vegan", "quiet", "vegan"]}, headers=h).json()
+    assert me["needs"] == ["vegan", "quiet"]
+    assert client.get("/me").json()["error"]["code"] == "not_signed_in"
+    assert client.get("/me", headers={"Authorization": "Bearer junk"}).status_code == 401
+
+
+def test_email_verification(client, monkeypatch):
+    sent: list[str] = []
+    monkeypatch.setattr("app.routers.auth.send_code", lambda to, name, code: sent.append(code))
+    r = client.post("/auth/register", json={"email": "verify@test.io", "password": "pass-1234", "full_name": "Vera Test"})
+    assert r.status_code == 201 and r.json()["user"]["email_verified"] is False
+    h = {"Authorization": f"Bearer {r.json()['access_token']}"}
+    assert len(sent) == 1 and len(sent[0]) == 6
+
+    # Booking waits for a verified email.
+    stay = _kaede(client)
+    room = stay["rooms"][0]
+    booking = {
+        "room_id": room["id"],
+        "check_in": str(TODAY + timedelta(days=20)),
+        "check_out": str(TODAY + timedelta(days=21)),
+        "guests": 1,
+    }
+    assert client.post("/bookings", json=booking, headers=h).json()["error"]["code"] == "email_not_verified"
+
+    wrong = "000000" if sent[0] != "000000" else "111111"
+    r = client.post("/auth/verify-email", json={"code": wrong}, headers=h)
+    assert r.status_code == 400 and r.json()["error"]["code"] == "wrong_code"
+    assert client.post("/auth/resend-code", headers=h).json()["error"]["code"] == "resend_too_soon"
+
+    # Fix a typo in the email: a new code goes to the new address and the old one stops working.
+    r = client.post("/auth/change-email", json={"email": "Vera@Test.io"}, headers=h)
+    assert r.status_code == 200 and r.json()["email"] == "vera@test.io"
+    assert len(sent) == 2
+    if sent[0] != sent[1]:
+        assert client.post("/auth/verify-email", json={"code": sent[0]}, headers=h).json()["error"]["code"] == "wrong_code"
+    r = client.post("/auth/verify-email", json={"code": sent[1]}, headers=h)
+    assert r.status_code == 200 and r.json()["email_verified"] is True
+    assert client.post("/auth/verify-email", json={"code": sent[1]}, headers=h).json()["error"]["code"] == "already_verified"
+    assert client.post("/bookings", json=booking, headers=h).status_code == 201
+
+
+def test_too_many_wrong_codes(client, monkeypatch):
+    sent: list[str] = []
+    monkeypatch.setattr("app.routers.auth.send_code", lambda to, name, code: sent.append(code))
+    r = client.post("/auth/register", json={"email": "tries@test.io", "password": "pass-1234", "full_name": "Tries"})
+    h = {"Authorization": f"Bearer {r.json()['access_token']}"}
+    wrong = "000000" if sent[0] != "000000" else "111111"
+    for _ in range(5):
+        assert client.post("/auth/verify-email", json={"code": wrong}, headers=h).json()["error"]["code"] == "wrong_code"
+    r = client.post("/auth/verify-email", json={"code": sent[0]}, headers=h)
+    assert r.status_code == 429 and r.json()["error"]["code"] == "too_many_attempts"
+
+
+def test_onboarding_profile(client):
+    r = client.post(
+        "/auth/register", json={"email": "biz@test.io", "password": "pass-1234", "full_name": "Biz Owner", "account": "business"}
+    )
+    h = {"Authorization": f"Bearer {r.json()['access_token']}"}
+    me = client.patch(
+        "/me", headers=h, json={"business_name": "Coral Bay", "business_kind": "lodge", "city": "Mombasa", "phone": "+254 700 000000"}
+    ).json()
+    assert (me["business_name"], me["business_kind"], me["city"]) == ("Coral Bay", "lodge", "Mombasa")
+    me = client.patch("/me", headers=h, json={"interests": ["beach", "spa"], "budget": "mid", "needs": ["gluten", "pets"]}).json()
+    assert me["interests"] == ["beach", "spa"] and me["budget"] == "mid" and me["needs"] == ["gluten", "pets"]
+
+
+def test_validation_errors_have_one_shape(client):
+    r = client.post("/auth/register", json={"email": "bad", "password": "x", "full_name": ""})
+    assert r.status_code == 422
+    body = r.json()["error"]
+    assert body["code"] == "invalid_input"
+    assert {f["field"] for f in body["fields"]} >= {"email", "password", "full_name"}
+
+
+def test_destinations_and_fit_ranking(client, amina):
+    slugs = [d["slug"] for d in client.get("/destinations").json()]
+    assert sorted(slugs) == ["kyoto", "lisbon", "mombasa", "zanzibar"]  # trending order varies with bookings
+    detail = client.get("/destinations/kyoto").json()
+    assert detail["emergency"][0] == {"label": "Police", "number": "110"}
+    assert client.get("/destinations/atlantis").status_code == 404
+
+    stays = client.get("/destinations/kyoto/stays", headers=amina).json()  # Amina needs kids + halal
+    assert [s["name"] for s in stays] == ["Kaede House", "Gion Garden Inn"]
+    assert [s["fit"] for s in stays] == [100, 55]
+    anon = client.get("/destinations/kyoto/stays").json()
+    assert all(s["fit"] is None for s in anon)
+    vegan = client.get("/destinations/kyoto/stays?needs=vegan").json()
+    assert vegan[0]["name"] == "Gion Garden Inn"
+
+
+def test_nearby(client):
+    near = client.get("/stays/nearby", params={"lat": -4.05, "lng": 39.70, "km": 10}).json()
+    assert {s["name"] for s in near} == {"Nyali Shore Hotel", "Old Town Courtyard"}
+    assert all(s["distance_km"] is not None for s in near)
+    assert client.get("/stays/nearby", params={"lat": 0, "lng": 0, "km": 99}).status_code == 422
+
+
+def _kaede(client, headers=None):
+    stay = client.get("/destinations/kyoto/stays").json()[0]
+    return client.get(f"/stays/{stay['id']}", headers=headers or {}).json()
+
+
+def test_stay_detail_and_availability(client, amina):
+    stay = _kaede(client, amina)
+    assert stay["fit"] == 100
+    assert stay["fit_items"] == [{"need": "kids", "met": True}, {"need": "halal", "met": True}]
+    assert len(stay["rooms"]) == 2 and len(stay["extras"]) == 2
+    ci, co = TODAY + timedelta(days=30), TODAY + timedelta(days=33)
+    av = client.get(f"/stays/{stay['id']}/availability", params={"check_in": ci, "check_out": co}).json()
+    family = next(r for r in av if r["name"] == "Family garden room")
+    assert family["free"] == 3 and family["nights"] == 3 and family["stay_cents"] == 55500
+
+
+def test_booking_flow_pay_and_cancel(client, amina):
+    stay = _kaede(client)
+    room = next(r for r in stay["rooms"] if r["name"] == "Family garden room")
+    spa = next(e for e in stay["extras"] if e["name"] == "Spa & massage")
+    body = {
+        "room_id": room["id"],
+        "check_in": str(TODAY + timedelta(days=20)),
+        "check_out": str(TODAY + timedelta(days=23)),
+        "guests": 3,
+        "extras": [spa["id"]],
+    }
+    r = client.post("/bookings", json=body, headers=amina)
+    assert r.status_code == 201, r.text
+    bk = r.json()
+    assert bk["status"] == "pending_payment"
+    assert bk["total_cents"] == 18500 * 3 + 6000
+    assert bk["extras"][0]["name"] == "Spa & massage"
+
+    paid = client.post(f"/bookings/{bk['id']}/pay-test", headers=amina).json()
+    assert paid["status"] == "held"
+    assert [e["to_status"] for e in paid["events"]] == ["pending_payment", "held"]
+
+    cancelled = client.post(f"/bookings/{bk['id']}/cancel", headers=amina).json()
+    assert cancelled["status"] == "cancelled"
+    assert cancelled["refund_cents"] == cancelled["total_cents"]  # 20 days ahead: full refund
+    again = client.post(f"/bookings/{bk['id']}/cancel", headers=amina)
+    assert again.status_code == 409 and again.json()["error"]["code"] == "invalid_state"
+    assert any(b["id"] == bk["id"] for b in client.get("/bookings", headers=amina).json())
+
+
+def test_booking_rules_reach_the_api(client, amina):
+    stay = _kaede(client)
+    room = next(r for r in stay["rooms"] if r["name"] == "Tatami double")
+    base = {"room_id": room["id"], "check_in": str(TODAY + timedelta(days=5)), "check_out": str(TODAY + timedelta(days=6))}
+    r = client.post("/bookings", json={**base, "guests": 3}, headers=amina)
+    assert r.status_code == 422 and r.json()["error"]["code"] == "too_many_guests"
+    r = client.post("/bookings", json={**base, "guests": 1}, headers=amina)
+    assert r.status_code == 201
+    other = client.post("/auth/register", json={"email": "other@test.io", "password": "pass-1234", "full_name": "O"}).json()
+    oh = {"Authorization": f"Bearer {other['access_token']}"}
+    assert client.get(f"/bookings/{r.json()['id']}", headers=oh).status_code == 404  # cannot see someone else's
+    assert client.post("/bookings", json={**base, "guests": 1}).status_code == 401
+
+
+def test_business_listing_to_booking(client, admin, amina):
+    reg = client.post(
+        "/auth/register", json={"email": "host@test.io", "password": "pass-1234", "full_name": "Host", "account": "business"}
+    ).json()
+    h = {"Authorization": f"Bearer {reg['access_token']}"}
+    assert client.post("/business/listings", json={"kind": "hotel", "name": "X"}, headers=amina).status_code == 403
+
+    listing = client.post(
+        "/business/listings", json={"kind": "hotel", "name": "Paje Palms", "destination_slug": "zanzibar"}, headers=h
+    ).json()
+    lid = listing["id"]
+    assert listing["status"] == "draft"
+    r = client.post(f"/business/listings/{lid}/submit", headers=h)
+    assert r.status_code == 422 and r.json()["error"]["code"] == "listing_incomplete"
+
+    client.patch(
+        f"/business/listings/{lid}",
+        headers=h,
+        json={
+            "about": "Palm-shaded rooms right on the beach.",
+            "lat": -6.27,
+            "lng": 39.53,
+            "needs_supported": ["kids", "halal"],
+            "cancellation": "free_7_days",
+        },
+    )
+    client.post(f"/business/listings/{lid}/photos", json={"url": "https://cdn.example/p.jpg"}, headers=h)
+    room = client.post(f"/business/listings/{lid}/rooms", headers=h, json={"name": "Palm room", "sleeps": 3, "price_cents": 8000}).json()
+    client.post(f"/business/listings/{lid}/extras", json={"name": "Breakfast", "price_cents": 1000}, headers=h)
+    assert client.get(f"/stays/{lid}").status_code == 404  # not public yet
+    assert client.get(f"/stays/{lid}", headers=h).status_code == 200  # the owner can preview
+
+    assert client.post(f"/business/listings/{lid}/submit", headers=h).json()["status"] == "pending_review"
+    queue = client.get("/admin/listings", headers=admin).json()
+    assert any(item["id"] == lid for item in queue)
+    assert client.get("/admin/listings", headers=h).status_code == 403
+    verified = client.post(f"/admin/listings/{lid}/verify", json={"needs_checked": True}, headers=admin).json()
+    assert verified["status"] == "verified" and verified["needs_verified"] is True
+
+    bk = client.post(
+        "/bookings",
+        headers=amina,
+        json={"room_id": room["id"], "check_in": str(TODAY), "check_out": str(TODAY + timedelta(days=2)), "guests": 2},
+    ).json()
+    client.post(f"/bookings/{bk['id']}/pay-test", headers=amina)
+    guests = client.get("/business/bookings", headers=h).json()
+    assert guests[0]["guest_name"] == "Amina"
+    assert client.post(f"/business/bookings/{bk['id']}/check-in", headers=h).json()["status"] == "checked_in"
+    r = client.post(f"/business/bookings/{bk['id']}/complete", headers=h)
+    assert r.status_code == 409 and r.json()["error"]["code"] == "too_early"
+
+    refunded = client.post(f"/admin/bookings/{bk['id']}/refund", json={"note": "Test"}, headers=admin).json()
+    assert refunded["status"] == "refunded" and refunded["payout_cents"] == 0
+
+
+def test_admin_fee_setting(client, admin):
+    assert client.get("/admin/settings/fee", headers=admin).json() == {"bps": 1000, "percent": 10.0}
+    assert client.put("/admin/settings/fee", json={"bps": 1200}, headers=admin).json()["percent"] == 12.0
+    assert client.put("/admin/settings/fee", json={"bps": 5000}, headers=admin).status_code == 422
+    client.put("/admin/settings/fee", json={"bps": 1000}, headers=admin)
+    assert client.post("/admin/jobs/expire-pending", headers=admin).json()["expired"] >= 0
+
+
+def test_destination_cards_for_home(client):
+    rows = client.get("/destinations").json()
+    assert {r["slug"] for r in rows} >= {"mombasa", "zanzibar", "kyoto", "lisbon"}
+    mombasa = next(r for r in rows if r["slug"] == "mombasa")
+    assert "beach" in mombasa["interests"] and mombasa["stay_count"] == 2 and mombasa["fit_count"] is None
+    rows = client.get("/destinations", params={"needs": ["kids", "halal"]}).json()
+    assert next(r for r in rows if r["slug"] == "mombasa")["fit_count"] == 1  # Nyali Shore meets both
+
+
+def test_explore_map_services_and_reviews(client):
+    mombasa = client.get("/destinations/mombasa").json()
+    assert mombasa["tagline"] == "Beaches & Old Town" and mombasa["comment_count"] >= 3
+    assert "kids" in mombasa["needs_available"] and mombasa["from_price_cents"] > 0
+
+    m = client.get("/destinations/mombasa/map", params={"lat": -4.0435, "lng": 39.7137}).json()
+    assert len(m["stays"]) == 2 and len(m["services"]) >= 5 and len(m["places"]) >= 4
+    assert m["stays"][0]["distance_km"] is not None
+    assert {p["kind"] for p in m["places"]} == {"photo", "quiet", "todo"}
+
+    spa = next(s for s in m["services"] if s["kind"] == "spa")
+    assert spa["from_price_cents"] == 3000 and spa["review_count"] == 2
+    page = client.get(f"/services/{spa['id']}").json()
+    assert page["tagline"] and page["extras"] and page["rooms"] == []
+    assert client.get(f"/stays/{spa['id']}").status_code == 404  # a service is not a stay
+
+    stay = m["stays"][0]
+    reviews = client.get(f"/stays/{stay['id']}/reviews", params={"type": "family"}).json()
+    assert reviews["count"] >= 1 and all(r["traveller_type"] == "family" for r in reviews["items"])
+
+
+def test_likes_saves_and_comments(client, amina):
+    assert client.put("/destinations/zanzibar/like").status_code == 401
+    assert client.put("/destinations/zanzibar/like", headers=amina).json() == {"liked": True, "like_count": 1}
+    assert client.put("/destinations/zanzibar/like", headers=amina).json()["like_count"] == 1  # once per person
+    assert client.get("/destinations/zanzibar", headers=amina).json()["liked"] is True
+    assert client.delete("/destinations/zanzibar/like", headers=amina).json() == {"liked": False, "like_count": 0}
+
+    assert client.put("/destinations/zanzibar/save", headers=amina).json() == {"saved": True}
+    assert client.get("/destinations/zanzibar", headers=amina).json()["saved"] is True
+
+    c = client.post(
+        "/destinations/zanzibar/comments", json={"body": "  Bring cash for the market. ", "traveller_type": "family"}, headers=amina
+    )
+    assert c.status_code == 201
+    comment = c.json()
+    assert comment["body"] == "Bring cash for the market." and comment["mine"] is True and comment["author_name"] == "Amina"
+    assert client.put(f"/comments/{comment['id']}/helpful", headers=amina).json() == {"helpful": True, "helpful_count": 1}
+    first = client.get("/destinations/zanzibar/comments", headers=amina).json()[0]
+    assert first["id"] == comment["id"] and first["helpful"] is True
+    assert client.post("/destinations/zanzibar/comments", json={"body": "   "}, headers=amina).status_code == 422
+    assert client.delete(f"/comments/{comment['id']}", headers=amina).status_code == 204
+
+
+def test_trip_plan(client, amina):
+    start = TODAY + timedelta(days=20)
+    r = client.post(
+        "/trips",
+        json={"destination_slug": "mombasa", "start_date": str(start), "end_date": str(start + timedelta(days=3)), "kids": 2},
+        headers=amina,
+    )
+    assert r.status_code == 201
+    trip = r.json()
+    assert trip["day_count"] == 4 and trip["items"] == [] and trip["destination"]["slug"] == "mombasa"
+    tid = trip["id"]
+
+    spa = next(s for s in client.get("/destinations/mombasa/services").json() if s["kind"] == "spa")
+    trip = client.post(
+        f"/trips/{tid}/items", json={"day": 1, "at": "15:00", "title": "Massage", "business_id": spa["id"]}, headers=amina
+    ).json()
+    assert trip["items"][0]["kind"] == "service" and trip["services_cents"] == spa["from_price_cents"]
+    assert client.post(f"/trips/{tid}/items", json={"day": 4, "at": "10:00", "title": "Too late"}, headers=amina).status_code == 422
+
+    item = trip["items"][0]["id"]
+    trip = client.patch(f"/trips/{tid}/items/{item}", json={"at": "16:00"}, headers=amina).json()
+    assert trip["items"][0]["at"] == "16:00:00"
+
+    trip = client.post(
+        f"/trips/{tid}/plan-day", json={"day": 2, "prompt": "calm beach day, halal lunch, sunset photos"}, headers=amina
+    ).json()
+    day2 = [i for i in trip["items"] if i["day"] == 2]
+    assert any(i["title"] == "Halal lunch nearby" for i in day2) and any(i["kind"] == "photo" for i in day2)
+
+    trip = client.patch(f"/trips/{tid}", json={"checks": ["guide", "pack", "guide"]}, headers=amina).json()
+    assert trip["checks"] == ["guide", "pack"]
+    trip = client.patch(f"/trips/{tid}", json={"start_date": str(start), "end_date": str(start + timedelta(days=1))}, headers=amina).json()
+    assert trip["day_count"] == 2 and all(i["day"] < 2 for i in trip["items"])  # the cut days' plans are gone
+
+    assert any(t["id"] == tid for t in client.get("/trips", headers=amina).json())
+    assert client.delete(f"/trips/{tid}", headers=amina).status_code == 204
+    assert client.get(f"/trips/{tid}", headers=amina).status_code == 404
+
+
+def test_ratings_and_saved(client, amina):
+    kyoto = client.get("/destinations/kyoto", headers=amina).json()
+    assert kyoto["rating"] is not None and kyoto["rating_count"] > 0 and kyoto["my_rating"] is None
+    r = client.put("/destinations/kyoto/rating", json={"rating": 2}, headers=amina).json()
+    assert r["my_rating"] == 2 and r["rating_count"] == kyoto["rating_count"] + 1
+    r = client.put("/destinations/kyoto/rating", json={"rating": 5}, headers=amina).json()
+    assert r["my_rating"] == 5 and r["rating_count"] == kyoto["rating_count"] + 1  # changed, not counted twice
+    assert client.put("/destinations/kyoto/rating", json={"rating": 6}, headers=amina).status_code == 422
+    assert client.delete("/destinations/kyoto/rating", headers=amina).json()["my_rating"] is None
+
+    client.put("/destinations/lisbon/save", headers=amina)
+    saved = client.get("/me/saved", headers=amina).json()
+    assert saved[0]["kind"] == "destination" and saved[0]["id"] == "lisbon"
+    client.delete("/destinations/lisbon/save", headers=amina)
+
+
+def test_done_and_memories(client, amina):
+    trip = client.post(
+        "/trips", json={"destination_slug": "mombasa", "start_date": str(TODAY), "end_date": str(TODAY)}, headers=amina
+    ).json()
+    tid = trip["id"]
+    trip = client.post(f"/trips/{tid}/items", json={"day": 0, "at": "18:00", "title": "Sunset"}, headers=amina).json()
+    item = trip["items"][0]
+    assert item["done"] is False
+    trip = client.patch(f"/trips/{tid}/items/{item['id']}", json={"done": True, "memory_note": "Pink sky"}, headers=amina).json()
+    assert trip["items"][0]["done"] is True and trip["items"][0]["memory_note"] == "Pink sky"
+
+    jpeg = "/9j/4AAQSkZJRgABAQ" + "A" * 42  # base64 that starts like a JPEG
+    photo = client.post("/photos", json={"content_type": "image/jpeg", "data": jpeg}, headers=amina)
+    assert photo.status_code == 201
+    photo = photo.json()
+    assert photo["url"].startswith("/media/")
+    assert client.post("/photos", json={"content_type": "image/png", "data": jpeg}, headers=amina).status_code == 422
+
+    body = {
+        "mood": "amazing",
+        "story": "Best day",
+        "photo_ids": [photo["id"]],
+        "cover_photo_id": photo["id"],
+        "moment_photos": {str(photo["id"]): item["id"]},
+    }
+    memory = client.put(f"/trips/{tid}/memories/0", json=body, headers=amina).json()
+    assert memory["mood"] == "amazing" and memory["photos"][0]["is_cover"] and memory["photos"][0]["plan_item_id"] == item["id"]
+    assert client.get(photo["url"]).status_code == 200
+    assert len(client.get(f"/trips/{tid}/memories", headers=amina).json()) == 1
+    assert client.put(f"/trips/{tid}/memories/5", json={}, headers=amina).status_code == 422
+    assert client.delete(f"/trips/{tid}/memories/0", headers=amina).status_code == 204
+    client.delete(f"/trips/{tid}", headers=amina)
+
+
+def test_local_tips_notifications_and_plan_trip(client, amina):
+    info = client.get("/destinations/mombasa/local").json()
+    assert info["currency"] == "KES" and info["prices"] and info["customs"]
+    r = client.post("/destinations/mombasa/prices", json={"item": "Tuk-tuk to the fort", "amount": 250, "currency": "KES"}, headers=amina)
+    assert r.status_code == 201
+    assert client.get("/destinations/mombasa/local").json()["recent_reports"][0]["item"] == "Tuk-tuk to the fort"
+
+    start = TODAY + timedelta(days=3)
+    trip = client.post(
+        "/trips", json={"destination_slug": "mombasa", "start_date": str(start), "end_date": str(start + timedelta(days=3))}, headers=amina
+    ).json()
+    tid = trip["id"]
+    client.post(f"/trips/{tid}/items", json={"day": 1, "at": "20:00", "title": "My own dinner"}, headers=amina)
+    trip = client.post(f"/trips/{tid}/plan-trip", json={"likes": ["beach", "culture"], "pace": "balanced"}, headers=amina).json()
+    assert all(any(i["day"] == d for i in trip["items"]) for d in range(4))  # every day has something
+    assert any(i["title"] == "My own dinner" and not i["suggested"] for i in trip["items"])  # your own plans stay
+    assert any(i["title"] == "Check out" for i in trip["items"] if i["day"] == 3)
+    again = client.post(f"/trips/{tid}/plan-day", json={"day": 2, "prompt": "spa and rest", "replace": True}, headers=amina).json()
+    assert any(i["kind"] == "service" for i in again["items"] if i["day"] == 2)
+
+    notes = client.get("/me/notifications", headers=amina).json()
+    countdown = next(n for n in notes if n["key"].startswith("countdown:"))
+    assert countdown["unread"] and countdown["link"] == "/profile"
+    assert client.post("/me/notifications/read", json={"keys": [countdown["key"]]}, headers=amina).status_code == 204
+    assert not next(n for n in client.get("/me/notifications", headers=amina).json() if n["key"] == countdown["key"])["unread"]
+    assert (
+        client.put("/me/notification-settings", json={"trip": False, "pay": True, "weather": True, "social": True}, headers=amina).json()[
+            "trip"
+        ]
+        is False
+    )
+    assert not any(n["kind"] == "trip" for n in client.get("/me/notifications", headers=amina).json())
+    client.put("/me/notification-settings", json={"trip": True, "pay": True, "weather": True, "social": True}, headers=amina)
+    client.delete(f"/trips/{tid}", headers=amina)
