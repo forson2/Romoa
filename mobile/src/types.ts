@@ -176,6 +176,8 @@ export interface PlanItem {
   cost_cents: number;
   done: boolean;
   memory_note: string;
+  /** Added by "Plan for me" rather than by you. */
+  suggested: boolean;
   lat: number | null;
   lng: number | null;
 }
@@ -263,6 +265,11 @@ export interface StayDetail {
   rating: number | null;
   review_count: number;
   saved: boolean;
+  min_nights?: number;
+  weekend_pct?: number;
+  season_pct?: number;
+  paused?: boolean;
+  phone?: string;
 }
 
 export interface RoomAvailability {
@@ -296,11 +303,19 @@ export interface Booking {
   payout_cents: number;
   expires_at: string | null;
   created_at: string;
+  /** When the business said yes. Null while a paid booking waits for an answer. */
+  accepted_at?: string | null;
+  answer_by?: string | null;
+  decline_reason?: string;
+  no_show?: boolean;
 }
 
 export interface BookingDetail extends Booking {
   extras: { extra_id: string; name: string; price_cents: number }[];
   events: { from_status: BookingStatus | null; to_status: BookingStatus; note: string; at: string }[];
+  /** Show it at arrival. Only the guest sees it. */
+  checkin_code?: string | null;
+  unread?: number;
 }
 
 export interface SavedItem {
@@ -335,4 +350,181 @@ export interface Memory {
   photos: MemoryPhoto[];
   created_at: string;
   updated_at: string;
+}
+
+export interface PriceRow {
+  item: string;
+  note: string;
+  low: number;
+  high: number;
+}
+
+export interface LocalInfo {
+  slug: string;
+  name: string;
+  lat: number;
+  lng: number;
+  currency: string;
+  /** US dollars for 1 unit of the local currency (approximate). */
+  usd_rate: number;
+  utc_offset: number;
+  prices: { icon: string; title: string; rows: PriceRow[] }[];
+  essentials: { icon: string; tag: string; title: string; body: string }[];
+  customs: { icon: string; tag: string; title: string; body: string }[];
+  hours: { what: string; when: string }[];
+  recent_reports: { item: string; amount: number; currency: string; note: string; created_at: string }[];
+}
+
+export type NotificationKind = 'pay' | 'trip' | 'memory' | 'social' | 'rate' | 'weather';
+
+export interface AppNotification {
+  key: string;
+  kind: NotificationKind;
+  icon: string;
+  title: string;
+  body: string;
+  action: string;
+  /** Screen to open, e.g. /booking/<id> */
+  link: string;
+  at: string;
+  unread: boolean;
+}
+
+export interface NotifyPrefs {
+  trip: boolean;
+  pay: boolean;
+  weather: boolean;
+  social: boolean;
+}
+
+export type Like = 'beach' | 'culture' | 'food' | 'spa' | 'adventure' | 'photo' | 'shopping';
+export type Pace = 'relaxed' | 'balanced' | 'full';
+
+
+// ---------- business side ----------
+export interface BusinessMe {
+  is_owner: boolean;
+  owner_name: string;
+  business_name: string;
+  listings: number;
+}
+
+export interface Listing {
+  id: string;
+  kind: BusinessKind;
+  name: string;
+  status: 'draft' | 'pending_review' | 'verified' | 'suspended';
+  destination_slug: string | null;
+  needs_verified: boolean;
+  created_at: string;
+  paused: boolean;
+  cover: string | null;
+  bookings_month: number;
+}
+
+export interface GuestBooking extends Booking {
+  guest_name: string;
+  guest_phone: string | null;
+  guest_needs: Need[];
+  listing_kind: BusinessKind | null;
+  unread: number;
+  last_message: string;
+  last_message_at: string | null;
+}
+
+export interface ChatMessage {
+  id: number;
+  from_guest: boolean;
+  mine: boolean;
+  body: string;
+  lang: string;
+  created_at: string;
+}
+
+export interface Thread {
+  booking_id: string;
+  guest_name: string;
+  listing_name: string;
+  room_name: string;
+  check_in: string;
+  check_out: string;
+  status: BookingStatus;
+  last_message: string;
+  last_from_guest: boolean;
+  last_at: string;
+  unread: number;
+}
+
+export interface BizReview {
+  id: number;
+  author_name: string;
+  traveller_type: string;
+  rating: number;
+  body: string;
+  created_at: string;
+  reply: string;
+  listing_name: string;
+}
+
+export interface TodayRow {
+  booking_id: string;
+  kind: 'in' | 'out';
+  at: string;
+  guest_name: string;
+  room_name: string;
+  listing_name: string;
+  guests: number;
+  status: BookingStatus;
+  total_cents: number;
+  currency: string;
+}
+
+export interface Dashboard {
+  stats: {
+    bookings_month: number;
+    earned_month_cents: number;
+    currency: string;
+    rating: number | null;
+    review_count: number;
+    answer_rate: number | null;
+    answer_hours: number | null;
+  };
+  fit_needs: { need: Need; travellers: number }[];
+  tip_need: { need: Need; travellers: number } | null;
+  requests: GuestBooking[];
+  today: TodayRow[];
+  latest_review: BizReview | null;
+  reviews_waiting: number;
+}
+
+export interface Payout {
+  method: 'mpesa' | 'bank' | null;
+  masked: string;
+}
+
+export interface Earnings {
+  currency: string;
+  ready_cents: number;
+  next_payout: string | null;
+  waiting_cents: number;
+  waiting_count: number;
+  month_label: string;
+  month_bookings: number;
+  month_gross_cents: number;
+  month_refund_cents: number;
+  month_refunds: { guest_name: string; room_name: string; check_in: string; check_out: string; cents: number; why: string }[];
+  month_fee_cents: number;
+  month_earn_cents: number;
+  fee_percent: number;
+  months: { label: string; cents: number }[];
+  weeks: { label: string; cents: number }[];
+  payouts: { date: string; cents: number; sent: boolean }[];
+  payout: Payout;
+}
+
+export interface TeamMember {
+  id: string;
+  name: string;
+  email: string;
+  is_owner: boolean;
 }

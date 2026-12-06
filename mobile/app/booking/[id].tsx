@@ -139,6 +139,10 @@ export default function BookingScreen() {
   };
 
   const confirmed = b.status === 'held' || b.status === 'checked_in';
+  const waiting = b.status === 'held' && !b.accepted_at;
+  const hoursLeft = b.answer_by ? Math.max(1, Math.round((new Date(b.answer_by).getTime() - Date.now()) / 3_600_000)) : 24;
+  const openChat = () =>
+    router.push({ pathname: '/chat/[id]', params: { id: b.id, title: b.business_name, sub: `${b.room_name} · ${shortDate(b.check_in)}` } });
 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
@@ -156,7 +160,7 @@ export default function BookingScreen() {
           {justPaid ? <Celebrate /> : null}
 
           <FadeIn index={justPaid ? 4 : 0} style={{ gap: 6, alignItems: justPaid ? 'center' : 'flex-start' }}>
-            <H1>{confirmed ? 'You’re all set' : b.status === 'pending_payment' ? 'Almost there' : 'Booking'}</H1>
+            <H1>{waiting ? 'Paid · waiting for a yes' : confirmed ? 'You’re all set' : b.status === 'pending_payment' ? 'Almost there' : b.decline_reason ? 'Not available' : 'Booking'}</H1>
             <T color={C.muted} style={{ textAlign: justPaid ? 'center' : 'left' }}>
               {b.business_name} · {b.room_name}
             </T>
@@ -179,13 +183,65 @@ export default function BookingScreen() {
             </FadeIn>
           ) : null}
 
+          {waiting ? (
+            <FadeIn index={1}>
+              <Card style={[styles.payCard, { borderColor: C.softLine }]}>
+                <View style={styles.payHead}>
+                  <Ionicons name="hourglass-outline" size={22} color={C.primary} />
+                  <T weight="600" style={{ flex: 1 }}>
+                    {b.business_name} answers within {hoursLeft} h.
+                  </T>
+                </View>
+                <T size={13} color={C.muted}>
+                  If they can't take you, or don't answer in time, you get all your money back at once.
+                </T>
+              </Card>
+            </FadeIn>
+          ) : null}
+
+          {b.decline_reason ? (
+            <FadeIn index={1}>
+              <Card style={[styles.payCard, { borderColor: C.line }]}>
+                <T weight="600">
+                  {b.business_name} couldn't take this booking ({b.decline_reason.toLowerCase()}).
+                </T>
+                <T size={13} color={C.muted}>
+                  You were refunded {money(b.refund_cents, b.currency)}. Similar stays that fit you are on the Book tab.
+                </T>
+                <Button title="Find another stay" kind="ghost" onPress={() => router.navigate('/book')} />
+              </Card>
+            </FadeIn>
+          ) : null}
+
+          {b.checkin_code && b.status === 'held' ? (
+            <FadeIn index={1}>
+              <View style={styles.code}>
+                <T size={12} weight="700" color="#BFDBFE" style={{ letterSpacing: 0.6 }}>
+                  YOUR CHECK-IN CODE
+                </T>
+                <T size={40} weight="700" color={C.white} style={{ letterSpacing: 12 }}>
+                  {b.checkin_code}
+                </T>
+                <T size={13} color="#DBEAFE" style={{ textAlign: 'center' }}>
+                  Show this at reception when you arrive. Only share it in person.
+                </T>
+              </View>
+            </FadeIn>
+          ) : null}
+
+          {b.status !== 'pending_payment' && b.status !== 'expired' ? (
+            <FadeIn index={2}>
+              <Button title={`Message ${b.business_name}${b.unread ? ` · ${b.unread} new` : ''}`} kind="ghost" icon="chatbubble-ellipses-outline" onPress={openChat} />
+            </FadeIn>
+          ) : null}
+
           <FadeIn index={2}>
             <Card style={styles.details}>
               <Row label="Check-in" value={shortDate(b.check_in)} />
               <Row label="Check-out" value={shortDate(b.check_out)} />
               <Row label="Nights" value={String(b.nights)} />
               <Row label="Guests" value={String(b.guests)} />
-              <Row label="Room" value={`${money(b.room_price_cents, b.currency)} × ${b.nights}`} />
+              <Row label={`Room · ${b.nights} night${b.nights > 1 ? 's' : ''}`} value={money(b.total_cents - b.extras_cents, b.currency)} />
               {b.extras.map((e) => (
                 <Row key={e.extra_id} label={e.name} value={money(e.price_cents, b.currency)} />
               ))}
@@ -201,7 +257,7 @@ export default function BookingScreen() {
             </Card>
           </FadeIn>
 
-          {confirmed ? (
+          {confirmed && !waiting ? (
             <FadeIn index={3}>
               <View style={styles.tip}>
                 <Ionicons name="lock-closed" size={18} color={C.blueDark} />
@@ -251,6 +307,7 @@ const styles = StyleSheet.create({
   details: { paddingHorizontal: 18, paddingVertical: 4 },
   refRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 13 },
   ref: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  code: { padding: 20, borderRadius: 22, backgroundColor: '#1E3A8A', alignItems: 'center', gap: 6 },
   tip: { flexDirection: 'row', gap: 10, padding: 14, borderRadius: 16, backgroundColor: C.soft, borderWidth: 1, borderColor: C.softLine },
   event: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
   eventDot: { width: 12, height: 12, borderRadius: 6, backgroundColor: C.line, marginTop: 5 },

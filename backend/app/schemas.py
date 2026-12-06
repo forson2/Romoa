@@ -221,6 +221,7 @@ class ReviewOut(Out):
     rating: int
     body: str
     created_at: datetime
+    reply: str = ""
 
 
 class ReviewsOut(BaseModel):
@@ -336,6 +337,11 @@ class StayDetail(Out):
     fit_items: list[FitItem]
     tagline: str = ""
     duration_label: str = ""
+    min_nights: int = 1
+    weekend_pct: int = 0
+    season_pct: int = 0
+    paused: bool = False
+    phone: str = ""
     rating: float | None = None
     review_count: int = 0
     saved: bool = False
@@ -370,6 +376,11 @@ class ListingUpdate(BaseModel):
     check_out_time: time | None = None
     cancellation: CancelPolicy | None = None
     currency: Currency | None = None
+    min_nights: int | None = Field(default=None, ge=1, le=30)
+    weekend_pct: int | None = Field(default=None, ge=0, le=100)
+    season_pct: int | None = Field(default=None, ge=0, le=100)
+    paused: bool | None = None
+    phone: Annotated[str, StringConstraints(strip_whitespace=True, max_length=30)] | None = None
 
     @field_validator("needs_supported")
     @classmethod
@@ -393,6 +404,9 @@ class ListingOut(Out):
     created_at: datetime
     submitted_at: datetime | None
     verified_at: datetime | None
+    paused: bool = False
+    cover: str | None = None
+    bookings_month: int = 0
 
 
 class PhotoIn(BaseModel):
@@ -477,16 +491,27 @@ class BookingOut(Out):
     payout_cents: int
     expires_at: datetime | None
     created_at: datetime
+    accepted_at: datetime | None = None
+    answer_by: datetime | None = None
+    decline_reason: str = ""
+    no_show: bool = False
 
 
 class BookingDetail(BookingOut):
     extras: list[BookingExtraOut]
     events: list[BookingEventOut]
+    checkin_code: str | None = Field(default=None, description="Show it at arrival; only the guest sees it")
+    unread: int = 0
 
 
 class GuestBookingOut(BookingOut):
     guest_name: str
     guest_phone: str | None
+    guest_needs: list[Need] = []
+    listing_kind: Kind | None = None
+    unread: int = 0
+    last_message: str = ""
+    last_message_at: datetime | None = None
 
 
 # ---------- trips and day plans ----------
@@ -593,6 +618,7 @@ class PlanItemOut(Out):
     cost_cents: int
     done: bool
     memory_note: str
+    suggested: bool = False
     lat: float | None = Field(description="Where it is, when it's a place, stay or service")
     lng: float | None
 
@@ -608,6 +634,16 @@ class TripDetail(TripOut):
 class PlanDayIn(BaseModel):
     day: int = Field(ge=0, le=30)
     prompt: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+    replace: bool = Field(default=False, description="Remove Romoa's earlier suggestions for that day first")
+
+
+Like = Literal["beach", "culture", "food", "spa", "adventure", "photo", "shopping"]
+
+
+class PlanTripIn(BaseModel):
+    likes: list[Like] = Field(default_factory=list, max_length=7)
+    pace: Literal["relaxed", "balanced", "full"] = "balanced"
+    prompt: Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)] = ""
 
 
 # ---------- memories ----------
@@ -648,6 +684,85 @@ class MemoryOut(BaseModel):
     updated_at: datetime
 
 
+# ---------- local tips, notifications ----------
+class PriceRow(BaseModel):
+    item: str
+    note: str = ""
+    low: float
+    high: float
+
+
+class PriceGroup(BaseModel):
+    icon: str
+    title: str
+    rows: list[PriceRow]
+
+
+class InfoCard(BaseModel):
+    icon: str = ""
+    tag: str = ""
+    title: str
+    body: str
+
+
+class HoursRow(BaseModel):
+    what: str
+    when: str
+
+
+class PriceReportOut(Out):
+    item: str
+    amount: float
+    currency: str
+    note: str
+    created_at: datetime
+
+
+class LocalInfoOut(BaseModel):
+    slug: str
+    name: str
+    lat: float
+    lng: float
+    currency: str
+    usd_rate: float = Field(description="US dollars per 1 unit of the local currency (approximate)")
+    utc_offset: float = Field(description="Hours ahead of UTC (standard time), for prayer times")
+    prices: list[PriceGroup]
+    essentials: list[InfoCard]
+    customs: list[InfoCard]
+    hours: list[HoursRow]
+    recent_reports: list[PriceReportOut]
+
+
+class PriceReportIn(BaseModel):
+    item: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=80)]
+    amount: float = Field(gt=0, lt=100_000_000)
+    currency: Currency
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] = ""
+
+
+class NotificationOut(BaseModel):
+    key: str
+    kind: Literal["pay", "trip", "memory", "social", "rate"]
+    icon: str
+    title: str
+    body: str
+    action: str
+    link: str = Field(description="Screen in the app to open, e.g. /booking/<id>")
+    at: datetime
+    unread: bool
+
+
+class ReadIn(BaseModel):
+    keys: list[Annotated[str, StringConstraints(max_length=120)]] = Field(default_factory=list, max_length=200)
+
+
+class NotifyPrefs(BaseModel):
+    trip: bool = True
+    pay: bool = True
+    weather: bool = True
+    social: bool = True
+
+
 # ---------- admin ----------
 class VerifyIn(BaseModel):
     needs_checked: bool = Field(description="True once Romoa has checked the Fit For Me answers in person")
@@ -673,3 +788,176 @@ class AdminListingOut(ListingOut):
 
 class ExpiredOut(BaseModel):
     expired: int
+
+
+# ---------- business side ----------
+class BusinessMe(BaseModel):
+    is_owner: bool
+    owner_name: str
+    business_name: str
+    listings: int
+
+
+class StartIn(BaseModel):
+    kind: Kind
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)]
+    destination_slug: str
+    address: Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)] = ""
+    phone: Annotated[str, StringConstraints(strip_whitespace=True, max_length=30)] = ""
+    about: Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)] = ""
+
+
+class DocumentIn(PhotoUploadIn):
+    kind: Literal["reg", "id", "tax"]
+
+
+class PayoutIn(BaseModel):
+    method: Literal["mpesa", "bank"]
+    account: Annotated[str, StringConstraints(strip_whitespace=True, min_length=4, max_length=60)]
+
+
+class PayoutOut(BaseModel):
+    method: Literal["mpesa", "bank"] | None
+    masked: str
+
+
+class DeclineIn(BaseModel):
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=80)]
+
+
+class CheckInIn(BaseModel):
+    code: Annotated[str, StringConstraints(pattern=r"^\d{4}$")]
+
+
+class ReportIn(BaseModel):
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=80)]
+
+
+class MessageIn(BaseModel):
+    body: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+    lang: Annotated[str, StringConstraints(pattern=r"^[a-z]{2}$")] = "en"
+
+
+class MessageOut(Out):
+    id: int
+    from_guest: bool
+    mine: bool
+    body: str
+    lang: str
+    created_at: datetime
+
+
+class ThreadOut(BaseModel):
+    booking_id: UUID
+    guest_name: str
+    listing_name: str
+    room_name: str
+    check_in: date
+    check_out: date
+    status: BookingStatus
+    last_message: str
+    last_from_guest: bool
+    last_at: datetime
+    unread: int
+
+
+class ReplyIn(BaseModel):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+
+
+class BizReviewOut(ReviewOut):
+    listing_name: str
+
+
+class TeamMember(BaseModel):
+    id: UUID
+    name: str
+    email: str
+    is_owner: bool
+
+
+class TeamIn(BaseModel):
+    email: Email
+
+
+class ClosedIn(BaseModel):
+    day: date
+    closed: bool
+
+
+class StatCard(BaseModel):
+    bookings_month: int
+    earned_month_cents: int
+    currency: str
+    rating: float | None
+    review_count: int
+    answer_rate: int | None
+    answer_hours: float | None
+
+
+class NeedCount(BaseModel):
+    need: Need
+    travellers: int
+
+
+class TodayRow(BaseModel):
+    booking_id: UUID
+    kind: Literal["in", "out"]
+    at: time
+    guest_name: str
+    room_name: str
+    listing_name: str
+    guests: int
+    status: BookingStatus
+    total_cents: int
+    currency: str
+
+
+class DashboardOut(BaseModel):
+    stats: StatCard
+    fit_needs: list[NeedCount]
+    tip_need: NeedCount | None
+    requests: list[GuestBookingOut]
+    today: list[TodayRow]
+    latest_review: BizReviewOut | None
+    reviews_waiting: int
+
+
+class MonthBar(BaseModel):
+    label: str
+    cents: int
+
+
+class PayoutRow(BaseModel):
+    date: date
+    cents: int
+    sent: bool
+
+
+class RefundRow(BaseModel):
+    guest_name: str
+    room_name: str
+    check_in: date
+    check_out: date
+    cents: int
+    why: str
+
+
+class EarningsOut(BaseModel):
+    currency: str
+    ready_cents: int
+    next_payout: date | None
+    waiting_cents: int
+    waiting_count: int
+    month_label: str
+    month_bookings: int
+    month_gross_cents: int
+    month_refund_cents: int
+    month_refunds: list[RefundRow]
+    month_fee_cents: int
+    month_earn_cents: int
+    fee_percent: float
+    months: list[MonthBar]
+    weeks: list[MonthBar]
+    payouts: list[PayoutRow]
+    payout: PayoutOut

@@ -8,6 +8,7 @@ Safe to run more than once. Never run this against the live database.
 from __future__ import annotations
 
 import sys
+from datetime import UTC, datetime, timedelta
 
 import psycopg
 from psycopg.types.json import Jsonb
@@ -439,6 +440,255 @@ REVIEWS = [
 # Starting ratings per destination: (5 stars, 4 stars, 3 stars). Travellers' own ratings add to these.
 RATINGS = {"mombasa": (14, 5, 1), "zanzibar": (11, 6, 1), "kyoto": (18, 2, 0), "lisbon": (10, 6, 1)}
 
+
+def _rows(*rows):
+    return [{"item": r[0], "note": r[1], "low": r[2], "high": r[3]} for r in rows]
+
+
+# Local know-how per destination. Prices are typical ranges to check against reports from travellers.
+LOCAL = {
+    "mombasa": {
+        "utc_offset": 3,
+        "currency": "KES",
+        "usd_rate": 0.0077,
+        "prices": [
+            {
+                "icon": "🚕",
+                "title": "Getting around",
+                "rows": _rows(
+                    ("Taxi, airport to Nyali", "About 40 min · agree before you leave", 2000, 3000),
+                    ("Ride-hailing app, same trip", "Usually cheaper than street taxis", 1200, 2000),
+                    ("Tuk-tuk, short ride", "Under 3 km", 150, 300),
+                    ("Matatu (minibus) ride", "Ask the conductor", 50, 100),
+                ),
+            },
+            {
+                "icon": "🍽",
+                "title": "Food & drink",
+                "rows": _rows(
+                    ("Bottle of water, 1 L", "Shop price · more at hotels", 60, 100),
+                    ("Local lunch (pilau, biryani)", "Small Old Town restaurant", 300, 700),
+                    ("Mandazi or samosa", "Street snack", 20, 50),
+                    ("Fresh coconut", "At the beach", 50, 100),
+                ),
+            },
+            {
+                "icon": "🛍",
+                "title": "Shopping & extras",
+                "rows": _rows(
+                    ("Local SIM card", "Bring your passport", 100, 200),
+                    ("Kikoi or kanga cloth", "Bargain at markets", 500, 1200),
+                    ("Beach chair & umbrella", "Per day", 300, 500),
+                ),
+            },
+        ],
+        "essentials": [
+            {"icon": "🔌", "title": "Plugs & power", "body": "Type G (three square pins, like the UK), 240 V. Bring an adapter."},
+            {
+                "icon": "📶",
+                "title": "SIM cards & data",
+                "body": "Buy at an official Safaricom or Airtel shop with your passport. Data bundles are cheap.",
+            },
+            {
+                "icon": "💧",
+                "title": "Water",
+                "body": "Don't drink tap water. Use bottled or filtered water, also for brushing teeth with kids.",
+            },
+            {
+                "icon": "💳",
+                "title": "Paying",
+                "body": "M-Pesa (mobile money) is everywhere. Carry small notes for tuk-tuks, tips and markets.",
+            },
+            {"icon": "🆘", "title": "Emergency", "body": "Police & ambulance: 999 or 112."},
+        ],
+        "customs": [
+            {
+                "tag": "Dress",
+                "title": "Cover up in the Old Town",
+                "body": "Mombasa's Old Town is mostly Muslim. Cover shoulders and knees. Swimwear is for the beach and the pool.",
+            },
+            {
+                "tag": "Money",
+                "title": "Bargaining is normal at markets",
+                "body": "Start around half the first price and meet in the middle. Not in supermarkets or restaurants.",
+            },
+            {
+                "tag": "Tips",
+                "title": "Tipping is welcome, not required",
+                "body": "About 10% in restaurants if service isn't included. Small tips for porters and guides.",
+            },
+            {
+                "tag": "Manners",
+                "title": "Use your right hand",
+                "body": "Give and take money and food with your right hand. Greet people before asking for something.",
+            },
+            {
+                "tag": "Photos",
+                "title": "Ask before photographing people",
+                "body": "Some people ask for a small fee. Never photograph police or government buildings.",
+            },
+            {
+                "tag": "Watch out",
+                "title": "Beach sellers offering tours",
+                "body": "Friendly but pushy. Book boat trips and guides through verified services instead.",
+            },
+        ],
+        "hours": [
+            {"what": "Shops", "when": "About 8:00–18:00"},
+            {"what": "Friday midday", "when": "Many Old Town shops close for prayers"},
+            {"what": "Banks", "when": "Mon–Fri, Sat mornings"},
+            {"what": "Beach sun", "when": "Strongest 11:00–15:00"},
+        ],
+    },
+    "zanzibar": {
+        "utc_offset": 3,
+        "currency": "TZS",
+        "usd_rate": 0.00038,
+        "prices": [
+            {
+                "icon": "🚕",
+                "title": "Getting around",
+                "rows": _rows(
+                    ("Taxi, airport to Stone Town", "About 20 min · agree first", 30000, 50000),
+                    ("Taxi, Stone Town to Paje", "About 1 hour", 100000, 150000),
+                    ("Dala-dala (shared minibus)", "Local routes", 1000, 2000),
+                ),
+            },
+            {
+                "icon": "🍽",
+                "title": "Food & drink",
+                "rows": _rows(
+                    ("Bottle of water, 1.5 L", "Shop price", 1000, 2000),
+                    ("Forodhani night market plate", "Seafood and Zanzibar pizza", 10000, 25000),
+                    ("Spiced tea or coffee", "Street stall", 500, 1500),
+                ),
+            },
+        ],
+        "essentials": [
+            {"icon": "🔌", "title": "Plugs & power", "body": "Mostly Type G (UK style), some Type D. 230 V."},
+            {"icon": "💧", "title": "Water", "body": "Don't drink tap water. Use bottled water."},
+            {
+                "icon": "💵",
+                "title": "Paying",
+                "body": "US dollars and Tanzanian shillings are both used. Cards work in hotels; carry cash for markets.",
+            },
+            {"icon": "🆘", "title": "Emergency", "body": "Emergency: 112."},
+        ],
+        "customs": [
+            {
+                "tag": "Dress",
+                "title": "Cover up in Stone Town and villages",
+                "body": "Zanzibar is mostly Muslim. Cover shoulders and knees away from the beach.",
+            },
+            {
+                "tag": "Ramadan",
+                "title": "During Ramadan",
+                "body": "Avoid eating, drinking or smoking in public during the day. Many places open after sunset.",
+            },
+            {
+                "tag": "Money",
+                "title": "Agree prices first",
+                "body": "For taxis, boats and tours, agree the price and the currency before you start.",
+            },
+        ],
+        "hours": [
+            {"what": "Shops", "when": "About 9:00–19:00"},
+            {"what": "Forodhani market", "when": "From sunset"},
+        ],
+    },
+    "kyoto": {
+        "utc_offset": 9,
+        "currency": "JPY",
+        "usd_rate": 0.0067,
+        "prices": [
+            {
+                "icon": "🚃",
+                "title": "Getting around",
+                "rows": _rows(
+                    ("City bus ride", "Flat fare in the centre", 230, 230),
+                    ("Subway ride", "By distance", 220, 360),
+                    ("Taxi, short ride", "Meters are used", 800, 1500),
+                ),
+            },
+            {
+                "icon": "🍜",
+                "title": "Food & drink",
+                "rows": _rows(
+                    ("Bowl of ramen or udon", "Casual restaurant", 800, 1300),
+                    ("Drink from a vending machine", "Everywhere", 120, 200),
+                    ("Matcha and a sweet", "Tea house", 600, 1200),
+                ),
+            },
+        ],
+        "essentials": [
+            {"icon": "🔌", "title": "Plugs & power", "body": "Type A and B (two flat pins), 100 V. Check your chargers."},
+            {"icon": "💧", "title": "Water", "body": "Tap water is safe to drink."},
+            {
+                "icon": "💳",
+                "title": "Paying",
+                "body": "Get a rechargeable IC card for trains, buses and convenience stores. Carry some cash.",
+            },
+            {"icon": "🆘", "title": "Emergency", "body": "Police: 110 · Ambulance & fire: 119."},
+        ],
+        "customs": [
+            {"tag": "Tips", "title": "Don't tip", "body": "Tipping isn't expected and can confuse people. Good service is normal."},
+            {"tag": "Manners", "title": "Quiet on buses and trains", "body": "Keep your voice low and don't take phone calls."},
+            {
+                "tag": "Temples",
+                "title": "Shoes off indoors",
+                "body": "Take shoes off where you see a step up or slippers. Some temples don't allow photos inside.",
+            },
+        ],
+        "hours": [
+            {"what": "Temples", "when": "Many open about 8:30–17:00"},
+            {"what": "Shops", "when": "About 10:00–20:00"},
+        ],
+    },
+    "lisbon": {
+        "utc_offset": 0,
+        "currency": "EUR",
+        "usd_rate": 1.08,
+        "prices": [
+            {
+                "icon": "🚋",
+                "title": "Getting around",
+                "rows": _rows(
+                    ("Metro ride", "With a reloadable card", 1.8, 1.8),
+                    ("Tram 28 ride, ticket on board", "Cheaper with a card", 3, 3.5),
+                    ("Taxi or ride app, airport to centre", "About 20 min", 12, 20),
+                ),
+            },
+            {
+                "icon": "🍽",
+                "title": "Food & drink",
+                "rows": _rows(
+                    ("Pastel de nata", "Bakery", 1.2, 1.6),
+                    ("Espresso (bica)", "At the counter", 0.8, 1.2),
+                    ("Lunch menu of the day", "Small local restaurant", 10, 15),
+                ),
+            },
+        ],
+        "essentials": [
+            {"icon": "🔌", "title": "Plugs & power", "body": "Type F (two round pins), 230 V."},
+            {"icon": "💧", "title": "Water", "body": "Tap water is safe to drink."},
+            {"icon": "🆘", "title": "Emergency", "body": "Emergency: 112."},
+        ],
+        "customs": [
+            {"tag": "Watch out", "title": "Pickpockets on busy trams", "body": "Keep bags closed on Tram 28 and in crowded viewpoints."},
+            {"tag": "Tips", "title": "Small tips are enough", "body": "Rounding up or about 5–10% in restaurants is plenty."},
+            {
+                "tag": "Food",
+                "title": "Starters on the table aren't free",
+                "body": "Bread, olives and cheese brought to the table are charged if you eat them. Say no thanks if you don't want them.",
+            },
+        ],
+        "hours": [
+            {"what": "Shops", "when": "About 10:00–19:00, some close Sunday"},
+            {"what": "Lunch", "when": "About 12:30–15:00"},
+        ],
+    },
+}
+
 # (destination, author, traveller type, text, days ago)
 COMMENTS = [
     ("mombasa", "Fatma", "family", "Go to Nyali beach early. The water is calm and shallow for little ones before 10.", 3),
@@ -530,6 +780,13 @@ def seed(url: str) -> None:
                 )
             print("Loaded sample reviews and comments.")
 
+        for slug, info in LOCAL.items():
+            conn.execute("UPDATE destinations SET local_info = %s WHERE slug = %s AND local_info = '{}'::jsonb", (Jsonb(info), slug))
+
+        if not conn.execute("SELECT 1 FROM users WHERE email = 'fatma@demo.romoa.app'").fetchone():
+            _demo_guests(conn, owner, demo_hash)
+            print("Loaded sample guests, requests and messages for the business side.")
+
         if not conn.execute("SELECT 1 FROM destination_ratings LIMIT 1").fetchone():
             for slug, counts in RATINGS.items():
                 for stars, n in zip((5, 4, 3), counts, strict=True):
@@ -542,6 +799,99 @@ def seed(url: str) -> None:
     print(f"Sample data ready. Demo sign-ins use the password {DEMO_PASSWORD!r}:")
     print("  traveller  amina@demo.romoa.app")
     print("  business   hosts@demo.romoa.app")
+
+
+# Guests of Nyali Shore Hotel, so the business side has requests, arrivals, messages and payouts to show.
+GUESTS = [
+    # email, name, needs, room, check-in offset (days from today), nights, guests, state, answer hours
+    ("fatma@demo.romoa.app", "Fatma K.", ["kids", "halal"], 0, 14, 3, 3, "request", 21),
+    ("wanjiru@demo.romoa.app", "Wanjiru M.", ["solo", "quiet"], 1, 16, 2, 1, "request", 3),
+    ("grace@demo.romoa.app", "Grace O.", [], 1, 4, 2, 2, "accepted", 0),
+    ("yuki@demo.romoa.app", "Yuki T.", ["quiet"], 1, 20, 3, 2, "accepted", 0),
+    ("hassan@demo.romoa.app", "Hassan A.", ["kids", "halal"], 0, 0, 3, 4, "arriving", 0),
+    ("joseph@demo.romoa.app", "Joseph N.", ["quiet"], 1, -4, 4, 2, "completed", 0),
+    ("peter@demo.romoa.app", "Peter M.", [], 1, -2, 2, 2, "refunded", 0),
+]
+GUEST_MESSAGES = {
+    "hassan@demo.romoa.app": [
+        (True, "en", "Hi! We land at 12:15. Can the driver wait if the flight is late?"),
+        (False, "en", "Yes, he tracks your flight. He will hold a sign with your name."),
+        (True, "en", "Thank you! Are the 2 cots ready for check-in?"),
+    ],
+    "yuki@demo.romoa.app": [
+        (True, "ja", "こんにちは！チェックアウト後に荷物を預けられますか？フライトは夜です。"),
+        (False, "en", "Yes, of course. We keep bags free of charge until you leave."),
+        (True, "ja", "ありがとうございます！静かな部屋はありますか？"),
+    ],
+    "fatma@demo.romoa.app": [(True, "en", "Is breakfast halal? We are travelling with a 4 year old.")],
+}
+
+
+def _demo_guests(conn, owner, demo_hash):
+    hotel = conn.execute("SELECT id, currency FROM businesses WHERE owner_id = %s AND name = 'Nyali Shore Hotel'", (owner,)).fetchone()
+    if hotel is None:
+        return
+    rooms = conn.execute("SELECT id, price_cents FROM rooms WHERE business_id = %s ORDER BY price_cents DESC", (hotel[0],)).fetchall()
+    for email, name, needs, room_ix, offset, nights, guests, state, hours in GUESTS:
+        guest = conn.execute(
+            """INSERT INTO users (email, full_name, password_hash, needs, email_verified_at)
+               VALUES (%s, %s, %s, %s, now()) RETURNING id""",
+            (email, name, demo_hash, needs),
+        ).fetchone()[0]
+        room_id, price = rooms[min(room_ix, len(rooms) - 1)]
+        total = price * nights
+        fee = round(total * 0.1)
+        status = {"request": "held", "accepted": "held", "arriving": "held", "completed": "completed", "refunded": "refunded"}[state]
+        refund = total if state == "refunded" else 0
+        bk = conn.execute(
+            """INSERT INTO bookings (ref, traveller_id, business_id, room_id, check_in, check_out, guests, status, currency,
+                                     room_price_cents, total_cents, refund_cents, fee_cents, payout_cents,
+                                     accepted_at, answer_by, created_at)
+               VALUES (romoa_new_ref(), %s, %s, %s, current_date + %s, current_date + %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                       %s, %s, now() - interval '2 days')
+               RETURNING id""",
+            (
+                guest,
+                hotel[0],
+                room_id,
+                offset,
+                offset + nights,
+                guests,
+                status,
+                hotel[1],
+                price,
+                total,
+                refund,
+                0 if refund else fee,
+                0 if refund else total - fee,
+                None if state == "request" else datetime.now(UTC) - timedelta(days=1),
+                datetime.now(UTC) + timedelta(hours=hours) if state == "request" else None,
+            ),
+        ).fetchone()[0]
+        conn.execute(
+            "INSERT INTO payments (booking_id, provider, provider_ref, amount_cents, status) VALUES (%s, 'test', %s, %s, %s)",
+            (bk, f"demo-{bk}", total, {"completed": "released", "refunded": "refunded"}.get(state, "held")),
+        )
+        if state == "refunded":
+            conn.execute("UPDATE bookings SET decline_reason = '' WHERE id = %s", (bk,))
+            conn.execute(
+                "INSERT INTO booking_events (booking_id, from_status, to_status, note) VALUES (%s, 'held', 'refunded', %s)",
+                (bk, "Cancelled by the guest inside the free cancellation time, full refund"),
+            )
+        for i, (from_guest, lang, body) in enumerate(GUEST_MESSAGES.get(email, [])):
+            conn.execute(
+                """INSERT INTO messages (booking_id, sender_id, from_guest, body, lang, created_at, read_at)
+                   VALUES (%s, %s, %s, %s, %s, now() - make_interval(mins => %s), %s)""",
+                (
+                    bk,
+                    guest if from_guest else owner,
+                    from_guest,
+                    body,
+                    lang,
+                    (3 - i) * 40,
+                    None if from_guest and i == len(GUEST_MESSAGES[email]) - 1 else datetime.now(UTC),
+                ),
+            )
 
 
 def _business(conn, owner, dest, kind, name, about, address, lat, lng, needs):

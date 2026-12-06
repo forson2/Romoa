@@ -286,7 +286,11 @@ def test_business_listing_to_booking(client, admin, amina):
     client.post(f"/bookings/{bk['id']}/pay-test", headers=amina)
     guests = client.get("/business/bookings", headers=h).json()
     assert guests[0]["guest_name"] == "Amina"
-    assert client.post(f"/business/bookings/{bk['id']}/check-in", headers=h).json()["status"] == "checked_in"
+    assert guests[0]["answer_by"] and guests[0]["accepted_at"] is None  # a request waiting for an answer
+    r = client.post(f"/business/bookings/{bk['id']}/check-in", json={"code": "abcd"}, headers=h)
+    assert r.status_code == 422
+    code = client.get(f"/bookings/{bk['id']}", headers=amina).json()["checkin_code"]
+    assert client.post(f"/business/bookings/{bk['id']}/check-in", json={"code": code}, headers=h).json()["status"] == "checked_in"
     r = client.post(f"/business/bookings/{bk['id']}/complete", headers=h)
     assert r.status_code == 409 and r.json()["error"]["code"] == "too_early"
 
@@ -442,3 +446,76 @@ def test_done_and_memories(client, amina):
     assert client.put(f"/trips/{tid}/memories/5", json={}, headers=amina).status_code == 422
     assert client.delete(f"/trips/{tid}/memories/0", headers=amina).status_code == 204
     client.delete(f"/trips/{tid}", headers=amina)
+
+
+def test_local_tips_notifications_and_plan_trip(client, amina):
+    info = client.get("/destinations/mombasa/local").json()
+    assert info["currency"] == "KES" and info["prices"] and info["customs"]
+    r = client.post("/destinations/mombasa/prices", json={"item": "Tuk-tuk to the fort", "amount": 250, "currency": "KES"}, headers=amina)
+    assert r.status_code == 201
+    assert client.get("/destinations/mombasa/local").json()["recent_reports"][0]["item"] == "Tuk-tuk to the fort"
+
+    start = TODAY + timedelta(days=3)
+    trip = client.post(
+        "/trips", json={"destination_slug": "mombasa", "start_date": str(start), "end_date": str(start + timedelta(days=3))}, headers=amina
+    ).json()
+    tid = trip["id"]
+    client.post(f"/trips/{tid}/items", json={"day": 1, "at": "20:00", "title": "My own dinner"}, headers=amina)
+    trip = client.post(f"/trips/{tid}/plan-trip", json={"likes": ["beach", "culture"], "pace": "balanced"}, headers=amina).json()
+    assert all(any(i["day"] == d for i in trip["items"]) for d in range(4))  # every day has something
+    assert any(i["title"] == "My own dinner" and not i["suggested"] for i in trip["items"])  # your own plans stay
+    assert any(i["title"] == "Check out" for i in trip["items"] if i["day"] == 3)
+    again = client.post(f"/trips/{tid}/plan-day", json={"day": 2, "prompt": "spa and rest", "replace": True}, headers=amina).json()
+    assert any(i["kind"] == "service" for i in again["items"] if i["day"] == 2)
+
+    notes = client.get("/me/notifications", headers=amina).json()
+    countdown = next(n for n in notes if n["key"].startswith("countdown:"))
+    assert countdown["unread"] and countdown["link"] == "/profile"
+    assert client.post("/me/notifications/read", json={"keys": [countdown["key"]]}, headers=amina).status_code == 204
+    assert not next(n for n in client.get("/me/notifications", headers=amina).json() if n["key"] == countdown["key"])["unread"]
+    assert (
+        client.put("/me/notification-settings", json={"trip": False, "pay": True, "weather": True, "social": True}, headers=amina).json()[
+            "trip"
+        ]
+        is False
+    )
+    assert not any(n["kind"] == "trip" for n in client.get("/me/notifications", headers=amina).json())
+    client.put("/me/notification-settings", json={"trip": True, "pay": True, "weather": True, "social": True}, headers=amina)
+    client.delete(f"/trips/{tid}", headers=amina)
+
+
+def test_business_requests_messages_and_earnings(client, amina):
+    host = signin(client, "hosts@demo.romoa.app", "romoa-demo-2026")
+    assert client.get("/business/me", headers=host).json()["business_name"] == "Nyali Shore Hotel"
+    dash = client.get("/business/dashboard", headers=host).json()
+    names = [r["guest_name"] for r in dash["requests"]]
+    assert names == ["Wanjiru M.", "Fatma K."]  # soonest deadline first
+    assert any(t["guest_name"] == "Hassan A." and t["kind"] == "in" for t in dash["today"])
+
+    by = {b["guest_name"]: b for b in client.get("/business/bookings", headers=host).json()}
+    assert "checkin_code" not in by["Grace O."]  # the code is only for the guest
+    assert client.post(f"/business/bookings/{by['Fatma K.']['id']}/accept", headers=host).json()["accepted_at"]
+    declined = client.post(f"/business/bookings/{by['Wanjiru M.']['id']}/decline", json={"reason": "Fully booked"}, headers=host).json()
+    assert declined["status"] == "refunded" and declined["decline_reason"] == "Fully booked" and declined["payout_cents"] == 0
+
+    inbox = client.get("/business/inbox", headers=host).json()
+    yuki = next(t for t in inbox if t["guest_name"] == "Yuki T.")
+    assert yuki["unread"] == 1
+    msgs = client.get(f"/business/bookings/{yuki['booking_id']}/messages", headers=host).json()
+    assert msgs[0]["lang"] == "ja" and not msgs[0]["mine"]
+    sent = client.post(f"/business/bookings/{yuki['booking_id']}/messages", json={"body": "See you soon", "lang": "en"}, headers=host)
+    assert sent.status_code == 201 and sent.json()[-1]["mine"]
+    assert client.post(f"/business/bookings/{yuki['booking_id']}/messages", json={"body": "x"}, headers=amina).status_code == 403
+
+    earn = client.get("/business/earnings", headers=host).json()
+    assert earn["month_gross_cents"] - earn["month_refund_cents"] - earn["month_fee_cents"] == earn["month_earn_cents"]
+    assert any(r["why"].startswith("Declined") for r in earn["month_refunds"])
+    csv_text = client.get("/business/statement", headers=host).text
+    assert csv_text.startswith("Booking,Listing") and "Nyali Shore Hotel" in csv_text
+
+    assert client.post("/business/team", json={"email": "amina@demo.romoa.app"}, headers=host).status_code == 201
+    assert client.get("/business/bookings", headers=amina).status_code == 200  # staff can work the bookings
+    assert client.get("/business/earnings", headers=amina).status_code == 403  # but not see the money
+    me = client.get("/auth/me", headers=amina).json()
+    client.delete(f"/business/team/{me['id']}", headers=host)
+    assert client.get("/business/bookings", headers=amina).status_code == 403

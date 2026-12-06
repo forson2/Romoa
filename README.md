@@ -27,7 +27,12 @@ Plan your trip, book trusted local services, and stay safe, all in one app.
 Money and availability rules live **in the database** (`backend/migrations/001_init.sql`), so the website, the app and
 the admin all get exactly the same answers, and two people can never take the last room at the same moment.
 
-- **Price** = nights × room price + extras (each extra once). All amounts are whole cents.
+- **Price** = each night's price + extras (each extra once). A night can cost more on Friday and Saturday and in the
+  holiday season (15 Dec – 5 Jan), by the percentages the business sets. All amounts are whole cents.
+- **Answer**: once paid, a booking is a *request*. The business accepts or declines within 24 hours; a decline, or no
+  answer in time, refunds the traveller in full.
+- **Check-in** needs the 4-digit code from the guest's booking. A guest who never arrives is a *no-show*: the
+  cancellation rule decides the refund as if they cancelled on arrival day.
 - **Fee** = the admin's platform fee (default 10%) of what the business keeps; **payout** = the rest.
 - **Hold**: an unpaid booking holds the room for 15 minutes, then expires.
 - **Cancellation**: the business picks *free up to 3 days*, *free up to 7 days* or *non-refundable*.
@@ -79,7 +84,9 @@ GitHub runs all of this automatically on every push (`.github/workflows/backend.
 | `GET /destinations`, `/destinations/{slug}`, `/destinations/{slug}/stays` | Places and stays |
 | `GET /stays/nearby?lat=&lng=&km=`, `/stays/{id}`, `/stays/{id}/availability` | Stay pages |
 | `POST /bookings`, `GET /bookings`, `/bookings/{id}`, `POST /bookings/{id}/pay-test`, `/cancel` | Traveller bookings |
-| `/business/listings…` (photos, rooms, extras, submit), `/business/bookings…` (check-in, complete) | Business side |
+| `/business/listings…` (photos, rooms, extras, closed days, submit), `/business/bookings…` (accept, decline, check-in with code, no-show, complete, messages, report) | Business side |
+| `/business/start`, `/business/dashboard`, `/business/inbox`, `/business/reviews`, `/business/earnings`, `/business/statement`, `/business/team`, `/business/payout` | Business sign-up, dashboard, messages, reviews, money, staff |
+| `GET/POST /bookings/{id}/messages` | Guest ↔ business chat |
 | `/admin/listings…` (verify, suspend), `/admin/bookings/{id}/refund`, `/admin/settings/fee`, `/admin/jobs/expire-pending` | Admin |
 
 Errors always look like `{"error": {"code": "room_unavailable", "message": "This room is fully booked for those dates."}}`.

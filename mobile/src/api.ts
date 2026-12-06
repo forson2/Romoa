@@ -1,16 +1,35 @@
 import type {
+  BizReview,
   Booking,
   BookingDetail,
+  BusinessKind,
+  BusinessMe,
+  CancelPolicy,
+  ChatMessage,
+  Dashboard,
+  Earnings,
+  Extra,
+  GuestBooking,
+  Listing,
+  Payout,
+  Room,
+  TeamMember,
+  Thread,
   CheckKey,
   CodeSent,
+  AppNotification,
   Comment,
   DestinationCard,
   DestinationDetail,
+  Like,
+  LocalInfo,
   MapData,
   Memory,
   MemoryPhoto,
   Mood,
   Need,
+  NotifyPrefs,
+  Pace,
   Place,
   PlanKind,
   Reviews,
@@ -189,8 +208,18 @@ export const api = {
   ) =>
     request<TripDetail>('PATCH', `/trips/${encodeURIComponent(tripId)}/items/${itemId}`, body),
   deletePlanItem: (tripId: string, itemId: number) => request<TripDetail>('DELETE', `/trips/${encodeURIComponent(tripId)}/items/${itemId}`),
-  planDay: (tripId: string, day: number, prompt: string) =>
-    request<TripDetail>('POST', `/trips/${encodeURIComponent(tripId)}/plan-day`, { day, prompt }),
+  planDay: (tripId: string, day: number, prompt: string, replace = false) =>
+    request<TripDetail>('POST', `/trips/${encodeURIComponent(tripId)}/plan-day`, { day, prompt, replace }),
+  planTrip: (tripId: string, body: { likes: Like[]; pace: Pace; prompt: string }) =>
+    request<TripDetail>('POST', `/trips/${encodeURIComponent(tripId)}/plan-trip`, body),
+
+  local: (slug: string) => request<LocalInfo>('GET', `/destinations/${encodeURIComponent(slug)}/local`),
+  reportPrice: (slug: string, body: { item: string; amount: number; currency: string; note?: string }) =>
+    request<{ item: string; amount: number; currency: string }>('POST', `/destinations/${encodeURIComponent(slug)}/prices`, body),
+  notifications: () => request<AppNotification[]>('GET', '/me/notifications'),
+  markRead: (keys: string[]) => request<void>('POST', '/me/notifications/read', { keys }),
+  notifySettings: () => request<NotifyPrefs>('GET', '/me/notification-settings'),
+  setNotifySettings: (body: NotifyPrefs) => request<NotifyPrefs>('PUT', '/me/notification-settings', body),
 
   uploadPhoto: (data: string, content_type: 'image/jpeg' | 'image/png' | 'image/webp') =>
     request<MemoryPhoto>('POST', '/photos', { data, content_type }),
@@ -201,6 +230,86 @@ export const api = {
     body: { mood: Mood; story: string; visibility: Visibility; photo_ids: number[]; cover_photo_id: number | null; moment_photos: Record<number, number> },
   ) => request<Memory>('PUT', `/trips/${encodeURIComponent(tripId)}/memories/${day}`, body),
   deleteMemory: (tripId: string, day: number) => request<void>('DELETE', `/trips/${encodeURIComponent(tripId)}/memories/${day}`),
+
+  // ---------- messages (guest side) ----------
+  messages: (bookingId: string) => request<ChatMessage[]>('GET', `/bookings/${bookingId}/messages`),
+  sendMessage: (bookingId: string, body: string, lang: string) =>
+    request<ChatMessage[]>('POST', `/bookings/${bookingId}/messages`, { body, lang }),
+
+  // ---------- business side ----------
+  biz: {
+    me: () => request<BusinessMe>('GET', '/business/me'),
+    start: (body: { kind: BusinessKind; name: string; destination_slug: string; address: string; phone: string; about: string }) =>
+      request<Listing>('POST', '/business/start', body),
+    uploadDocument: (kind: 'reg' | 'id' | 'tax', data: string, content_type: 'image/jpeg' | 'image/png' | 'image/webp') =>
+      request<{ kind: string; received: boolean }>('POST', '/business/documents', { kind, data, content_type }),
+    documents: () => request<string[]>('GET', '/business/documents'),
+    payout: () => request<Payout>('GET', '/business/payout'),
+    setPayout: (method: 'mpesa' | 'bank', account: string) => request<Payout>('PUT', '/business/payout', { method, account }),
+    dashboard: () => request<Dashboard>('GET', '/business/dashboard'),
+
+    listings: () => request<Listing[]>('GET', '/business/listings'),
+    createListing: (kind: BusinessKind, name: string, destination_slug: string) =>
+      request<Listing>('POST', '/business/listings', { kind, name, destination_slug }),
+    listing: (id: string) => request<StayDetail>('GET', `/business/listings/${id}`),
+    updateListing: (
+      id: string,
+      body: Partial<{
+        name: string;
+        about: string;
+        address: string;
+        needs_supported: Need[];
+        check_in_time: string;
+        check_out_time: string;
+        cancellation: CancelPolicy;
+        min_nights: number;
+        weekend_pct: number;
+        season_pct: number;
+        paused: boolean;
+        phone: string;
+      }>,
+    ) => request<StayDetail>('PATCH', `/business/listings/${id}`, body),
+    submitListing: (id: string) => request<Listing>('POST', `/business/listings/${id}/submit`),
+    uploadListingPhoto: (id: string, data: string, content_type: 'image/jpeg' | 'image/png' | 'image/webp') =>
+      request<{ id: number; url: string; position: number }>('POST', `/business/listings/${id}/photo-upload`, { data, content_type }),
+    deleteListingPhoto: (id: string, photoId: number) => request<void>('DELETE', `/business/listings/${id}/photos/${photoId}`),
+    addRoom: (id: string, body: { name: string; sleeps: number; units: number; price_cents: number }) =>
+      request<Room>('POST', `/business/listings/${id}/rooms`, body),
+    updateRoom: (id: string, roomId: string, body: Partial<{ name: string; sleeps: number; units: number; price_cents: number; is_active: boolean }>) =>
+      request<Room>('PATCH', `/business/listings/${id}/rooms/${roomId}`, body),
+    addExtra: (id: string, body: { name: string; price_cents: number }) => request<Extra>('POST', `/business/listings/${id}/extras`, body),
+    updateExtra: (id: string, extraId: string, body: Partial<{ name: string; price_cents: number; is_active: boolean }>) =>
+      request<Extra>('PATCH', `/business/listings/${id}/extras/${extraId}`, body),
+    closed: (id: string) => request<string[]>('GET', `/business/listings/${id}/closed`),
+    setClosed: (id: string, day: string, closed: boolean) => request<string[]>('PUT', `/business/listings/${id}/closed`, { day, closed }),
+
+    bookings: () => request<GuestBooking[]>('GET', '/business/bookings'),
+    accept: (id: string) => request<GuestBooking>('POST', `/business/bookings/${id}/accept`),
+    decline: (id: string, reason: string) => request<GuestBooking>('POST', `/business/bookings/${id}/decline`, { reason }),
+    checkIn: (id: string, code: string) => request<GuestBooking>('POST', `/business/bookings/${id}/check-in`, { code }),
+    noShow: (id: string) => request<GuestBooking>('POST', `/business/bookings/${id}/no-show`),
+    complete: (id: string) => request<GuestBooking>('POST', `/business/bookings/${id}/complete`),
+    report: (id: string, reason: string) => request<{ reported: boolean }>('POST', `/business/bookings/${id}/report`, { reason }),
+
+    inbox: () => request<Thread[]>('GET', '/business/inbox'),
+    messages: (bookingId: string) => request<ChatMessage[]>('GET', `/business/bookings/${bookingId}/messages`),
+    sendMessage: (bookingId: string, body: string, lang: string) =>
+      request<ChatMessage[]>('POST', `/business/bookings/${bookingId}/messages`, { body, lang }),
+    reviews: () => request<BizReview[]>('GET', '/business/reviews'),
+    reply: (reviewId: number, text: string) => request<BizReview>('PUT', `/business/reviews/${reviewId}/reply`, { text }),
+
+    earnings: () => request<Earnings>('GET', '/business/earnings'),
+    statement: async (month?: string): Promise<string> => {
+      const res = await fetch(`${API_URL}/business/statement${month ? `?month=${month}` : ''}`, {
+        headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+      });
+      if (!res.ok) throw new ApiError(res.status, 'http_error', 'Could not get the statement. Please try again.');
+      return res.text();
+    },
+    team: () => request<TeamMember[]>('GET', '/business/team'),
+    addStaff: (email: string) => request<TeamMember[]>('POST', '/business/team', { email }),
+    removeStaff: (id: string) => request<TeamMember[]>('DELETE', `/business/team/${id}`),
+  },
 };
 
 /** Full address of a photo the API stores (its url is a path like /media/abc.jpg). */

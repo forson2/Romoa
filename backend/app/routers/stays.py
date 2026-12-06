@@ -24,6 +24,7 @@ def load_stay(conn: Connection, stay_id: UUID, needs: list[str], include_inactiv
         """SELECT b.id, b.name, b.kind, b.about, b.address, b.lat, b.lng, d.slug AS destination_slug,
                   b.status, b.currency, b.needs_supported, b.needs_verified, b.check_in_time,
                   b.check_out_time, b.cancellation, b.owner_id, b.tagline, b.duration_label,
+                  b.min_nights, b.weekend_pct, b.season_pct, b.paused, b.phone,
                   romoa_fit_score(%(needs)s::text[], b.needs_supported) AS fit,
                   (SELECT round(avg(v.rating)::numeric, 1)::float8 FROM reviews v WHERE v.business_id = b.id) AS rating,
                   (SELECT count(*) FROM reviews v WHERE v.business_id = b.id)::int AS review_count,
@@ -97,7 +98,7 @@ def _reviews(conn: Connection, business_id: UUID, traveller_type: str | None, li
         (business_id,),
     ).fetchone()
     items = conn.execute(
-        """SELECT id, author_name, traveller_type, rating, body, created_at FROM reviews
+        """SELECT id, author_name, traveller_type, rating, body, created_at, reply FROM reviews
            WHERE business_id = %(b)s AND (%(t)s::text IS NULL OR traveller_type = %(t)s)
            ORDER BY created_at DESC, id DESC LIMIT %(n)s""",
         {"b": business_id, "t": traveller_type, "n": limit},
@@ -209,9 +210,14 @@ def availability(
         raise api_error(status.HTTP_404_NOT_FOUND, "listing_not_found", "Stay not found.")
     return conn.execute(
         """SELECT r.id AS room_id, r.name, r.sleeps,
-                  GREATEST(rooms_free(r.id, %(ci)s, %(co)s), 0) AS free,
-                  %(n)s AS nights, r.price_cents, r.price_cents * %(n)s AS stay_cents
-           FROM rooms r WHERE r.business_id = %(id)s AND r.is_active
+                  CASE WHEN b.paused OR EXISTS (SELECT 1 FROM business_closed c
+                                                WHERE c.business_id = b.id AND c.day >= %(ci)s AND c.day < %(co)s)
+                       THEN 0 ELSE GREATEST(rooms_free(r.id, %(ci)s, %(co)s), 0) END AS free,
+                  %(n)s AS nights, r.price_cents,
+                  (SELECT sum(romoa_night_price(r.price_cents, d::date, b.weekend_pct, b.season_pct, b.season_from, b.season_to))
+                   FROM generate_series(%(ci)s::date, %(co)s::date - 1, interval '1 day') d)::int AS stay_cents
+           FROM rooms r JOIN businesses b ON b.id = r.business_id
+           WHERE r.business_id = %(id)s AND r.is_active
            ORDER BY r.price_cents, r.name""",
         {"ci": check_in, "co": check_out, "n": nights, "id": stay_id},
     ).fetchall()

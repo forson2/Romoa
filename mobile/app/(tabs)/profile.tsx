@@ -384,6 +384,25 @@ function PlanDay({ trip }: { trip: TripDetail }) {
   );
 }
 
+function PlanForMeCard() {
+  return (
+    <PressableScale haptic="firm" onPress={() => router.push('/plan-for-me')} scaleTo={0.98} accessibilityRole="button" style={styles.magic}>
+      <View style={styles.magicIcon}>
+        <T size={22}>✨</T>
+      </View>
+      <View style={{ flex: 1 }}>
+        <T size={16} weight="700" color={C.white}>
+          Plan for me
+        </T>
+        <T size={13} color="#DBEAFE">
+          Pick your days. Romoa plans the whole trip, you edit.
+        </T>
+      </View>
+      <Ionicons name="chevron-forward" size={20} color={C.white} />
+    </PressableScale>
+  );
+}
+
 function Planner() {
   const { ready, trips, current, loadingCurrent, choose, run, apply, remove, error, refresh } = useTrips();
   const { user } = useAuth();
@@ -409,7 +428,8 @@ function Planner() {
   if (error && !trips.length) return <ErrorState message={error.message} onRetry={refresh} />;
   if (!trips.length) {
     return (
-      <FadeIn style={{ paddingHorizontal: 24 }}>
+      <FadeIn style={{ paddingHorizontal: 24, gap: 14 }}>
+        <PlanForMeCard />
         <PressableScale haptic="firm" onPress={() => router.push('/trip/new')} style={styles.emptyTrip}>
           <View style={styles.emptyIcon}>
             <Ionicons name="airplane" size={26} color={C.primary} />
@@ -488,6 +508,9 @@ function Planner() {
 
   return (
     <View style={{ gap: 18 }}>
+      <View style={{ paddingHorizontal: 24 }}>
+        <PlanForMeCard />
+      </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 24 }}>
         <PressableScale haptic="firm" onPress={() => router.push('/trip/new')} style={styles.newTrip}>
           <T size={14} weight="700" color={C.primary}>
@@ -833,7 +856,7 @@ function Safety() {
 }
 
 function Settings() {
-  const { signOut } = useAuth();
+  const { signOut, user } = useAuth();
   const toast = useToast();
   const soon = (what: string) => toast(`${what} is coming soon.`, 'info');
   const rows: { label: string; value?: string; onPress: () => void; danger?: boolean }[] = [
@@ -841,7 +864,9 @@ function Settings() {
     { label: 'Trip reminders', value: 'On', onPress: () => soon('Changing reminders') },
     { label: 'Currency', value: 'USD', onPress: () => soon('Choosing a currency') },
     { label: 'Language', value: 'English', onPress: () => soon('More languages') },
-    { label: 'List your business', value: 'Free ›', onPress: () => soon('The business dashboard') },
+    user?.role === 'business'
+      ? { label: 'Business dashboard', value: 'Open ›', onPress: () => router.push('/business') }
+      : { label: 'List your business', value: 'Free ›', onPress: () => router.push('/business-start') },
     {
       label: 'Log out',
       danger: true,
@@ -871,6 +896,37 @@ function Settings() {
 }
 
 // ---------- the screen ----------
+
+/** A way into the business side, for owners and their team. */
+function BusinessEntry({ role }: { role: string }) {
+  const [team, setTeam] = useState<string | null>(null);
+  useEffect(() => {
+    if (role !== 'traveller') return;
+    api.biz
+      .me()
+      .then((m) => setTeam(m.business_name))
+      .catch(() => setTeam(null));
+  }, [role]);
+  if (role !== 'business' && !team) return null;
+  return (
+    <FadeIn style={{ paddingHorizontal: 24 }}>
+      <PressableScale haptic="firm" onPress={() => router.push('/business')} style={styles.bizEntry} accessibilityRole="button">
+        <View style={styles.bizIcon}>
+          <Ionicons name="business" size={20} color={C.white} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <T size={15} weight="700">
+            {team ? `Work for ${team}` : 'Business dashboard'}
+          </T>
+          <T size={12} color={C.muted}>
+            Requests, check-ins, messages{team ? '' : ' and earnings'}
+          </T>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={C.muted} />
+      </PressableScale>
+    </FadeIn>
+  );
+}
 
 export default function Profile() {
   const { user } = useAuth();
@@ -920,6 +976,8 @@ export default function Profile() {
           </PressableScale>
         </View>
       </FadeIn>
+
+      <BusinessEntry role={user.role} />
 
       <FadeIn index={1} style={{ paddingHorizontal: 24 }}>
         <Segmented
@@ -976,6 +1034,10 @@ export default function Profile() {
 }
 
 const styles = StyleSheet.create({
+  bizEntry: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 20, backgroundColor: C.white, borderWidth: 1, borderColor: C.line },
+  bizIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: '#0F172A', alignItems: 'center', justifyContent: 'center' },
+  magic: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, borderRadius: 22, backgroundColor: C.primary },
+  magicIcon: { width: 44, height: 44, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.18)', alignItems: 'center', justifyContent: 'center' },
   between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   avatar: { width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center' },
