@@ -155,11 +155,50 @@ export default function MapScreen() {
   useEffect(() => {
     if (params.focus) pendingFocus.current = params.focus;
   }, [params.focus]);
+  // Where you are, found once when the map opens, so it starts on you.
+  const [located, setLocated] = useState(false);
+  const startOnMe = useRef(!params.dest && !params.focus);
   useEffect(() => {
-    if (slug) return;
-    if (current) setSlug(current.destination.slug);
-    else if (places.data?.length) setSlug(places.data[0].slug);
-  }, [slug, current, places.data]);
+    if (!startOnMe.current) {
+      setLocated(true);
+      return;
+    }
+    let alive = true;
+    const give = setTimeout(() => alive && setLocated(true), 6000); // don't wait forever for GPS
+    (async () => {
+      try {
+        const perm = await Location.getForegroundPermissionsAsync();
+        const ok = perm.status === 'granted' || (perm.canAskAgain && (await Location.requestForegroundPermissionsAsync()).status === 'granted');
+        if (!ok) return;
+        const last = await Location.getLastKnownPositionAsync();
+        if (last && alive) setMe({ lat: last.coords.latitude, lng: last.coords.longitude });
+        const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        if (alive) setMe({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+      } catch {
+        // No location: the map simply opens on a destination instead.
+      } finally {
+        clearTimeout(give);
+        if (alive) setLocated(true);
+      }
+    })();
+    return () => {
+      alive = false;
+      clearTimeout(give);
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Pick a destination: the one you are in, else your trip's, else the first.
+  useEffect(() => {
+    if (slug || !located || !places.data?.length) return;
+    const here = me
+      ? places.data
+          .map((d) => ({ d, km: haversine(me, { lat: d.lat, lng: d.lng }) }))
+          .sort((a, b) => a.km - b.km)
+          .find((x) => x.km <= FAR_KM)?.d
+      : undefined;
+    setSlug(here?.slug ?? current?.destination.slug ?? places.data[0].slug);
+    if (me && !here) toast('Romoa has no places near you yet. Tap a destination above to explore it.', 'info');
+  }, [slug, located, me, current, places.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const dest: DestinationCard | undefined = places.data?.find((d) => d.slug === slug);
   const centre = dest ? { lat: dest.lat, lng: dest.lng } : null;
@@ -176,9 +215,15 @@ export default function MapScreen() {
     return () => clearTimeout(t);
   }, [pins, picked?.key, from?.key, to?.key, cat]);
 
-  // Fly to the destination when it changes.
+  // Fly to the destination when it changes. The first time, stay on you if we know where you are.
   useEffect(() => {
     if (!centre) return;
+    if (startOnMe.current && me) {
+      startOnMe.current = false;
+      map.current?.animateToRegion({ latitude: me.lat, longitude: me.lng, latitudeDelta: 0.04, longitudeDelta: 0.04 }, 650);
+      return;
+    }
+    startOnMe.current = false;
     map.current?.animateToRegion({ latitude: centre.lat, longitude: centre.lng, latitudeDelta: 0.14, longitudeDelta: 0.14 }, 650);
     setPicked(null);
     setFrom(null);
@@ -199,10 +244,13 @@ export default function MapScreen() {
       }
       const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
       setMe({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+      if (!near) {
+        map.current?.animateToRegion({ latitude: pos.coords.latitude, longitude: pos.coords.longitude, latitudeDelta: 0.03, longitudeDelta: 0.03 }, 500);
+      }
     } catch {
       toast("Couldn't find your location. Try again outside or with Wi-Fi on.", 'error');
     }
-  }, [toast]);
+  }, [toast, near]);
 
   useEffect(() => {
     if (near && !me) locate();
@@ -321,7 +369,7 @@ export default function MapScreen() {
         ref={map}
         style={StyleSheet.absoluteFill}
         initialRegion={{ latitude: centre?.lat ?? -4.0435, longitude: centre?.lng ?? 39.6682, latitudeDelta: 0.14, longitudeDelta: 0.14 }}
-        showsUserLocation={near && meIsClose}
+        showsUserLocation={!!me}
         showsMyLocationButton={false}
         showsPointsOfInterest={false}
         toolbarEnabled={false}
@@ -447,6 +495,21 @@ export default function MapScreen() {
             <T size={13} weight="700" color={measure ? C.white : C.ink}>
               Distance
             </T>
+          </PressableScale>
+          <PressableScale
+            onPress={async () => {
+              if (!me) {
+                await locate();
+                return;
+              }
+              map.current?.animateToRegion({ latitude: me.lat, longitude: me.lng, latitudeDelta: 0.03, longitudeDelta: 0.03 }, 500);
+            }}
+            haptic="select"
+            accessibilityRole="button"
+            accessibilityLabel="Show where I am"
+            style={[styles.tool, shadowSoft, { paddingHorizontal: 0, width: 40, justifyContent: 'center' }]}
+          >
+            <Ionicons name="locate" size={18} color={C.primary} />
           </PressableScale>
           <View style={{ flex: 1 }} />
           <PressableScale

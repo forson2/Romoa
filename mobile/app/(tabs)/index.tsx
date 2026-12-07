@@ -12,7 +12,7 @@ import { addDays, dayName, hhmm, isoDate, money, parseDate, shortDate } from '..
 import { SectionHead, countLabel, dateRange, daysUntil, gradientFor, haversine, serviceMeta, shadowBlue, shadowCard, shadowSoft } from '../../src/kit';
 import { checklist, todayIndex, useTrips } from '../../src/trips';
 import type { Booking, DestinationCard, Interest, PlanItem, SavedItem, TripDetail } from '../../src/types';
-import { C, FadeIn, PressableScale, Skeleton, T, haptic, smooth, useToast } from '../../src/ui';
+import { C, FadeIn, type IconName, PressableScale, Skeleton, T, haptic, smooth, useToast } from '../../src/ui';
 import { useAsync } from '../../src/useAsync';
 import { type DayWeather, forecast } from '../../src/weather';
 
@@ -164,10 +164,17 @@ function PlanCta() {
           </T>
         </View>
       </View>
-      <View style={styles.ctaBtn}>
-        <T size={15} weight="700" color={C.white}>
-          + Plan a trip
-        </T>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <View style={[styles.ctaBtn, { flex: 1 }]}>
+          <T size={15} weight="700" color={C.white}>
+            + Plan a trip
+          </T>
+        </View>
+        <PressableScale haptic="firm" onPress={() => router.push('/plan-for-me')} accessibilityRole="button" style={[styles.ctaBtn, styles.ctaMagic]}>
+          <T size={15} weight="700" color={C.primary}>
+            ✨ Plan it for me
+          </T>
+        </PressableScale>
       </View>
     </PressableScale>
   );
@@ -981,6 +988,9 @@ export default function Home() {
     return null;
   }, [tripList, places.data]);
 
+  const notes = useAsync(() => api.notifications().catch(() => []), []);
+  const unread = (notes.data ?? []).filter((n) => n.unread).length;
+
   // Refresh when coming back to Home (the first visit already loads).
   const firstFocus = useRef(true);
   useFocusEffect(
@@ -991,6 +1001,7 @@ export default function Home() {
       }
       bookings.reload(true);
       saved.reload(true);
+      notes.reload(true);
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []),
   );
@@ -1036,8 +1047,20 @@ export default function Home() {
           </T>
         </View>
         <View style={{ flexDirection: 'row', gap: 10 }}>
-          <PressableScale onPress={() => router.navigate('/profile')} accessibilityRole="button" accessibilityLabel="Your plans" style={styles.bell}>
+          <PressableScale
+            onPress={() => router.push('/notifications')}
+            accessibilityRole="button"
+            accessibilityLabel={unread ? `Notifications, ${unread} new` : 'Notifications'}
+            style={styles.bell}
+          >
             <Ionicons name="notifications-outline" size={20} color={C.ink} />
+            {unread ? (
+              <View style={styles.bellBadge}>
+                <T size={10} weight="700" color={C.white} style={{ lineHeight: 13 }}>
+                  {unread > 9 ? '9+' : unread}
+                </T>
+              </View>
+            ) : null}
           </PressableScale>
           <PressableScale onPress={() => router.navigate('/profile')} accessibilityRole="button" accessibilityLabel="Your profile">
             <LinearGradient colors={[C.primary, '#38BDF8']} start={{ x: 0.2, y: 0 }} end={{ x: 0.8, y: 1 }} style={styles.avatar}>
@@ -1095,6 +1118,35 @@ export default function Home() {
             )}
           </View>
         ) : null}
+      </FadeIn>
+
+      <FadeIn index={1} style={styles.tools}>
+        {(
+          [
+            ['language', 'Translate', '#EFF6FF', C.primary, () => router.push('/translate')],
+            ['cash-outline', 'Money', '#DCFCE7', C.green, () => router.push('/money')],
+            [
+              'bulb-outline',
+              'Local tips',
+              '#FEF3C7',
+              C.amberInk,
+              () => {
+                const slug = trip?.destination.slug ?? places.data?.[0]?.slug;
+                if (slug) router.push(`/local/${slug}`);
+              },
+            ],
+            ['shield-checkmark-outline', 'SOS', '#FEF2F2', C.red, () => router.push(trip ? { pathname: '/safety', params: { place: trip.destination.slug } } : '/safety')],
+          ] as [IconName, string, string, string, () => void][]
+        ).map(([icon, label, bg, ink, go]) => (
+          <PressableScale key={label} onPress={go} accessibilityRole="button" accessibilityLabel={label} style={styles.tool}>
+            <View style={[styles.toolIcon, { backgroundColor: bg }]}>
+              <Ionicons name={icon} size={22} color={ink} />
+            </View>
+            <T size={12} weight="600" color={C.body}>
+              {label}
+            </T>
+          </PressableScale>
+        ))}
       </FadeIn>
 
       {/* Top: today, your trip, a booking, or an invitation to plan */}
@@ -1167,6 +1219,11 @@ export default function Home() {
 
 const styles = StyleSheet.create({
   between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  bellBadge: { position: 'absolute', top: -3, right: -3, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4, backgroundColor: C.red, borderWidth: 2, borderColor: C.page, alignItems: 'center', justifyContent: 'center' },
+  tools: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 24, marginTop: -6 },
+  tool: { alignItems: 'center', gap: 6, width: 74 },
+  toolIcon: { width: 54, height: 54, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  ctaMagic: { flex: 1, backgroundColor: C.white, borderWidth: 1.5, borderColor: C.softLine },
   bell: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' },
   avatar: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   search: { height: 54, borderRadius: 18, borderWidth: 1.5, borderColor: C.line, backgroundColor: C.white, flexDirection: 'row', alignItems: 'center', paddingLeft: 16, paddingRight: 6, gap: 10 },

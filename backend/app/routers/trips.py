@@ -9,7 +9,7 @@ from fastapi import APIRouter, status
 from psycopg import Connection
 
 from ..deps import Conn, VerifiedUser, api_error
-from ..schemas import PlanDayIn, PlanItemIn, PlanItemUpdate, TripDetail, TripIn, TripOut, TripUpdate
+from ..schemas import PlanDayIn, PlanItemIn, PlanItemUpdate, PlanTripIn, TripDetail, TripIn, TripOut, TripUpdate
 from .bookings import BOOKING_COLS, BOOKING_FROM
 
 router = APIRouter(prefix="/trips", tags=["trips"])
@@ -19,7 +19,7 @@ _TRIP_COLS = """t.id, t.start_date, t.end_date, t.day_count, t.adults, t.kids, t
   (SELECT count(*) FROM plan_items p WHERE p.trip_id = t.id)::int AS item_count"""
 _TRIP_FROM = "FROM trips t JOIN destinations d ON d.id = t.destination_id"
 _ITEM_COLS = """p.id, p.day, p.at, p.title, p.note, p.kind, p.business_id, p.place_id, p.cost_cents,
-  (p.done_at IS NOT NULL) AS done, p.memory_note, coalesce(b.lat, pl.lat) AS lat, coalesce(b.lng, pl.lng) AS lng"""
+  (p.done_at IS NOT NULL) AS done, p.memory_note, p.suggested, coalesce(b.lat, pl.lat) AS lat, coalesce(b.lng, pl.lng) AS lng"""
 _ITEM_FROM = "FROM plan_items p LEFT JOIN businesses b ON b.id = p.business_id LEFT JOIN places pl ON pl.id = p.place_id"
 
 
@@ -187,14 +187,23 @@ def _has(text: str, *words: str) -> bool:
     return any(w in text for w in words)
 
 
-def suggest_day(prompt: str, needs: list[str], kids: int, places: list[dict], services: list[dict]) -> list[dict]:
+def suggest_day(
+    prompt: str,
+    needs: list[str],
+    kids: int,
+    places: list[dict],
+    services: list[dict],
+    used_places: set[int] | None = None,
+    used_services: set | None = None,
+) -> list[dict]:
     """Turn a short description into a day plan using this destination's places and services.
 
     Simple word matching, so it is fast, free and predictable. Every item can be edited afterwards.
+    Pass the same used_* sets for several days so a place isn't suggested twice in one trip.
     """
     text = prompt.lower()
-    used_places: set[int] = set()
-    used_services: set = set()
+    used_places = set() if used_places is None else used_places
+    used_services = set() if used_services is None else used_services
     out: list[dict] = []
 
     def place(kinds: tuple[str, ...], tags: tuple[str, ...] = ()) -> dict | None:
@@ -207,12 +216,14 @@ def suggest_day(prompt: str, needs: list[str], kids: int, places: list[dict], se
             return p
         return None
 
-    def service(kinds: tuple[str, ...]) -> dict | None:
-        for s in services:
-            if s["id"] not in used_services and s["kind"] in kinds:
-                used_services.add(s["id"])
-                return s
-        return None
+    def service(kinds: tuple[str, ...], prefer: tuple[str, ...] = ()) -> dict | None:
+        """The best unused service of these kinds; ones whose name or line mentions a `prefer` word come first."""
+        free = [s for s in services if s["id"] not in used_services and s["kind"] in kinds]
+        match = [s for s in free if any(w in f"{s['name']} {s['tagline']}".lower() for w in prefer)]
+        pick = (match or free or [None])[0]
+        if pick:
+            used_services.add(pick["id"])
+        return pick
 
     def add_place(at: time, p: dict | None) -> None:
         if p:
@@ -254,7 +265,7 @@ def suggest_day(prompt: str, needs: list[str], kids: int, places: list[dict], se
     if _has(text, "nature", "park", "garden", "quiet", "calm", "peace"):
         add_place(time(10, 30), place(("quiet",)))
     if _has(text, "walk", "guide", "tour") and not _has(text, "boat", "dhow"):
-        add_service(time(10, 0), service(("guide",)))
+        add_service(time(10, 0), service(("guide",), ("walk", "town", "history", "market")))
     if family:
         out.append(
             {
@@ -290,7 +301,7 @@ def suggest_day(prompt: str, needs: list[str], kids: int, places: list[dict], se
     if _has(text, "spa", "massage", "relax", "rest", "wellness"):
         add_service(time(15, 0), service(("spa", "beauty")))
     if _has(text, "boat", "dhow", "cruise", "sail"):
-        add_service(time(16, 30), service(("guide",)))
+        add_service(time(16, 30), service(("guide",), ("boat", "dhow", "cruise", "sail", "sunset")))
     if _has(text, "driver", "car", "drive", "day trip"):
         add_service(time(9, 0), service(("driver",)))
     if _has(text, "photographer", "shoot", "portrait"):
@@ -314,19 +325,16 @@ def suggest_day(prompt: str, needs: list[str], kids: int, places: list[dict], se
         )
 
     # If nothing matched, fill the day with the best-known places.
-    if not used_places and not used_services:
+    if not any(i["place_id"] or i["business_id"] for i in out):
         add_place(time(9, 0), place(("todo", "photo")))
         add_place(time(16, 0), place(("quiet",)))
         add_place(time(18, 0), place(("photo",)))
     return sorted(out, key=lambda i: i["at"])
 
 
-@router.post("/{trip_id}/plan-day", response_model=TripDetail)
-def plan_day(trip_id: UUID, body: PlanDayIn, conn: Conn, user: VerifiedUser) -> dict:
-    """Fill one day from a short description ("a calm beach day with the kids and sunset photos")."""
-    trip = _own(conn, trip_id, user)
-    _check_day(trip, body.day)
-    kids = conn.execute("SELECT kids FROM trips WHERE id = %s", (trip_id,)).fetchone()["kids"]
+def _planning(conn: Connection, trip: dict, user: dict) -> dict:
+    """What the planner can pick from: this destination's places and services, and who is travelling."""
+    kids = conn.execute("SELECT kids FROM trips WHERE id = %s", (trip["id"],)).fetchone()["kids"]
     places = conn.execute(
         "SELECT id, kind, tag, name, note, best_time FROM places WHERE destination_id = %s ORDER BY id", (trip["destination_id"],)
     ).fetchall()
@@ -335,27 +343,135 @@ def plan_day(trip_id: UUID, body: PlanDayIn, conn: Conn, user: VerifiedUser) -> 
         "SELECT id, kind, name, tagline, duration_label, from_price_cents FROM search_services(%s, %s::text[])",
         (slug, list(user["needs"])),
     ).fetchall()
+    return {"kids": kids, "places": places, "services": services, "prices": {sv["id"]: sv["from_price_cents"] or 0 for sv in services}}
+
+
+def _insert(conn: Connection, trip_id: UUID, day: int, items: list[dict], prices: dict) -> None:
     taken = {
         (r["title"], r["at"])
-        for r in conn.execute("SELECT title, at FROM plan_items WHERE trip_id = %s AND day = %s", (trip_id, body.day)).fetchall()
+        for r in conn.execute("SELECT title, at FROM plan_items WHERE trip_id = %s AND day = %s", (trip_id, day)).fetchall()
     }
-    prices = {s["id"]: s["from_price_cents"] or 0 for s in services}
-    for item in suggest_day(body.prompt, list(user["needs"]), kids, places, services):
+    for item in items:
         if (item["title"], item["at"]) in taken:
             continue
         conn.execute(
-            """INSERT INTO plan_items (trip_id, day, at, title, note, kind, business_id, place_id, cost_cents)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+            """INSERT INTO plan_items (trip_id, day, at, title, note, kind, business_id, place_id, cost_cents, suggested)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, true)""",
             (
                 trip_id,
-                body.day,
+                day,
                 item["at"],
                 item["title"],
                 item["note"],
                 item["kind"],
                 item["business_id"],
                 item["place_id"],
-                prices.get(item["business_id"], 0) if item["business_id"] else 0,
+                prices.get(item["business_id"], 0) if item["business_id"] and item["kind"] == "service" else 0,
             ),
         )
+
+
+@router.post("/{trip_id}/plan-day", response_model=TripDetail)
+def plan_day(trip_id: UUID, body: PlanDayIn, conn: Conn, user: VerifiedUser) -> dict:
+    """Fill one day from a short description ("a calm beach day with the kids and sunset photos").
+
+    With replace, Romoa's earlier suggestions for that day are removed first (your own plans stay).
+    """
+    trip = _own(conn, trip_id, user)
+    _check_day(trip, body.day)
+    ctx = _planning(conn, trip, user)
+    if body.replace:
+        conn.execute("DELETE FROM plan_items WHERE trip_id = %s AND day = %s AND suggested", (trip_id, body.day))
+    used = {
+        r["place_id"]
+        for r in conn.execute(
+            "SELECT place_id FROM plan_items WHERE trip_id = %s AND place_id IS NOT NULL AND day <> %s", (trip_id, body.day)
+        )
+    }
+    items = suggest_day(body.prompt, list(user["needs"]), ctx["kids"], ctx["places"], ctx["services"], used_places=used)
+    _insert(conn, trip_id, body.day, items, ctx["prices"])
+    return trip_detail(conn, trip_id, user)
+
+
+THEME = {
+    "beach": "beach swim sea",
+    "culture": "culture history old town",
+    "food": "local food lunch",
+    "spa": "spa relax massage",
+    "adventure": "adventure snorkel boat dhow",
+    "photo": "photo sunset golden",
+    "shopping": "walk guide market",
+}
+PACE = {"relaxed": 3, "balanced": 4, "full": 6}
+
+
+def _trim(items: list[dict], limit: int) -> list[dict]:
+    """Keep the day to `limit` things: places and services first, then meals and rest."""
+    ranked = sorted(items, key=lambda i: (0 if (i["place_id"] or i["business_id"]) else 1, i["at"]))
+    return sorted(ranked[:limit], key=lambda i: i["at"])
+
+
+@router.post("/{trip_id}/plan-trip", response_model=TripDetail)
+def plan_trip(trip_id: UUID, body: PlanTripIn, conn: Conn, user: VerifiedUser) -> dict:
+    """Plan every day of the trip from what you like and how full you want the days.
+
+    Romoa's earlier suggestions are replaced; anything you added yourself stays.
+    """
+    trip = _own(conn, trip_id, user)
+    ctx = _planning(conn, trip, user)
+    conn.execute("DELETE FROM plan_items WHERE trip_id = %s AND suggested", (trip_id,))
+    detail = trip_detail(conn, trip_id, user)
+    stay = next((b for b in detail["bookings"] if b["status"] not in ("cancelled", "refunded", "expired")), None)
+    times = (
+        conn.execute("SELECT check_in_time, check_out_time FROM businesses WHERE id = %s", (stay["business_id"],)).fetchone()
+        if stay
+        else {"check_in_time": time(14, 0), "check_out_time": time(11, 0)}
+    )
+    days = trip["day_count"]
+    likes = list(dict.fromkeys(body.likes)) or ["beach", "culture", "food"]
+    limit = PACE[body.pace]
+    used_places: set[int] = {
+        r["place_id"] for r in conn.execute("SELECT place_id FROM plan_items WHERE trip_id = %s AND place_id IS NOT NULL", (trip_id,))
+    }
+    used_services: set = set()
+
+    for d in range(days):
+        if days > 1 and d == 0:
+            prompt = " ".join(["arrival", "calm"] + (["sunset photo"] if {"photo", "beach"} & set(likes) else []))
+            items = suggest_day(prompt, list(user["needs"]), ctx["kids"], ctx["places"], ctx["services"], used_places, used_services)
+            items = [i for i in items if i["at"] >= time(15, 0) or i["kind"] == "own" and i["at"] >= time(13, 0)]
+            items.insert(
+                0,
+                {
+                    "at": times["check_in_time"],
+                    "title": f"Check in at {stay['business_name']}" if stay else "Arrive and check in",
+                    "note": "Suggested · settle in and rest",
+                    "kind": "stay",
+                    "place_id": None,
+                    "business_id": stay["business_id"] if stay else None,
+                },
+            )
+            items = _trim(items, max(2, limit - 1))
+        elif days > 1 and d == days - 1:
+            items = suggest_day(
+                "quiet calm park", list(user["needs"]), ctx["kids"], ctx["places"], ctx["services"], used_places, used_services
+            )
+            items = [i for i in items if i["at"] <= time(11, 0) and i["kind"] != "own"][:1]
+            items.append(
+                {
+                    "at": times["check_out_time"],
+                    "title": "Check out",
+                    "note": f"Suggested · {stay['business_name']}" if stay else "Suggested · leave time for the airport",
+                    "kind": "stay",
+                    "place_id": None,
+                    "business_id": stay["business_id"] if stay else None,
+                }
+            )
+        else:
+            theme = likes[(d - (1 if days > 1 else 0)) % len(likes)]
+            prompt = f"{THEME.get(theme, theme)} {body.prompt}"
+            items = _trim(
+                suggest_day(prompt, list(user["needs"]), ctx["kids"], ctx["places"], ctx["services"], used_places, used_services), limit
+            )
+        _insert(conn, trip_id, d, items, ctx["prices"])
     return trip_detail(conn, trip_id, user)
