@@ -10,6 +10,7 @@ from psycopg import Connection
 from ..config import get_settings
 from ..deps import Conn, User, VerifiedUser, api_error
 from ..schemas import BookingDetail, BookingIn, BookingOut, MessageIn, MessageOut
+from .conversations import conversation_for, messages_of, send
 
 router = APIRouter(prefix="/bookings", tags=["bookings"])
 
@@ -30,12 +31,18 @@ def booking_detail(conn: Connection, booking_id: UUID) -> dict:
         "SELECT extra_id, name, price_cents FROM booking_extras WHERE booking_id = %s ORDER BY name", (booking_id,)
     ).fetchall()
     extra = conn.execute(
-        """SELECT bk.checkin_code,
-                  (SELECT count(*) FROM messages m WHERE m.booking_id = bk.id AND NOT m.from_guest AND m.read_at IS NULL)::int AS unread
-           FROM bookings bk WHERE bk.id = %s""",
+        """SELECT bk.checkin_code, b.phone, b.whatsapp,
+                  (SELECT count(*) FROM messages m JOIN conversations c ON c.id = m.conversation_id
+                   WHERE c.traveller_id = bk.traveller_id AND c.business_id = bk.business_id
+                     AND NOT m.from_guest AND m.read_at IS NULL)::int AS unread
+           FROM bookings bk JOIN businesses b ON b.id = bk.business_id WHERE bk.id = %s""",
         (booking_id,),
     ).fetchone()
-    row["checkin_code"] = extra["checkin_code"] if row["status"] in ("held", "checked_in") else None
+    confirmed = row["status"] in ("held", "checked_in")
+    row["checkin_code"] = extra["checkin_code"] if confirmed else None
+    # The place's phone is shared once there is a booking; before that, travellers message in Romoa.
+    row["business_phone"] = (extra["phone"] or None) if confirmed else None
+    row["business_whatsapp"] = bool(extra["whatsapp"]) if confirmed else False
     row["unread"] = extra["unread"]
     row["events"] = conn.execute(
         "SELECT from_status, to_status, note, at FROM booking_events WHERE booking_id = %s ORDER BY id",
@@ -89,40 +96,19 @@ def cancel(booking_id: UUID, user: User, conn: Conn) -> dict:
     return booking_detail(conn, booking_id)
 
 
-# ---------- messages with the business ----------
-def thread(conn: Connection, booking_id: UUID, viewer_id: UUID, guest_side: bool) -> list[dict]:
-    """All messages of a booking, oldest first; marks the other side's messages as read."""
-    conn.execute(
-        "UPDATE messages SET read_at = now() WHERE booking_id = %s AND from_guest = %s AND read_at IS NULL",
-        (booking_id, not guest_side),
-    )
-    return conn.execute(
-        """SELECT id, from_guest, (from_guest = %s) AS mine, body, lang, created_at
-           FROM messages WHERE booking_id = %s ORDER BY id""",
-        (guest_side, booking_id),
-    ).fetchall()
-
-
-def post_message(conn: Connection, booking_id: UUID, sender_id: UUID, guest_side: bool, body: MessageIn) -> list[dict]:
-    recent = conn.execute(
-        "SELECT count(*) AS n FROM messages WHERE sender_id = %s AND created_at > now() - interval '1 hour'", (sender_id,)
-    ).fetchone()["n"]
-    if recent >= 60:
-        raise api_error(status.HTTP_429_TOO_MANY_REQUESTS, "too_many_messages", "Please wait a little before sending more.")
-    conn.execute(
-        "INSERT INTO messages (booking_id, sender_id, from_guest, body, lang) VALUES (%s, %s, %s, %s, %s)",
-        (booking_id, sender_id, guest_side, body.body, body.lang),
-    )
-    return thread(conn, booking_id, sender_id, guest_side)
+# ---------- messages with the business (kept for older app versions; new ones use /conversations) ----------
+def _conversation(conn: Connection, booking_id: UUID) -> UUID:
+    bk = conn.execute("SELECT traveller_id, business_id FROM bookings WHERE id = %s", (booking_id,)).fetchone()
+    return conversation_for(conn, bk["traveller_id"], bk["business_id"])
 
 
 @router.get("/{booking_id}/messages", response_model=list[MessageOut])
 def guest_messages(booking_id: UUID, user: User, conn: Conn) -> list[dict]:
     _own(conn, booking_id, user)
-    return thread(conn, booking_id, user["id"], True)
+    return messages_of(conn, _conversation(conn, booking_id), True)
 
 
 @router.post("/{booking_id}/messages", response_model=list[MessageOut], status_code=status.HTTP_201_CREATED)
 def guest_send(booking_id: UUID, body: MessageIn, user: User, conn: Conn) -> list[dict]:
     _own(conn, booking_id, user)
-    return post_message(conn, booking_id, user["id"], True, body)
+    return send(conn, _conversation(conn, booking_id), user["id"], True, body)

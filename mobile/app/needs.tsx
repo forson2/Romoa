@@ -1,12 +1,13 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Platform, StyleSheet, View, type ViewStyle } from 'react-native';
+import { Platform, StyleSheet, View, type ViewStyle } from 'react-native';
 
 import { errorMessage } from '../src/api';
 import { useAuth } from '../src/auth';
 import { Brand, ChoiceChip, Page, PrimaryButton, Sub, Title } from '../src/onboarding';
 import type { Budget, Interest, Need } from '../src/types';
 import { C, FadeIn, type IconName, PressableScale, T } from '../src/ui';
+import { dialog } from '../src/dialog';
 
 const LOVES: { key: Interest; label: string; icon: IconName }[] = [
   { key: 'beach', label: 'Beaches', icon: 'sunny-outline' },
@@ -56,7 +57,7 @@ export default function Needs() {
       await updateProfile({ interests: loves, needs, budget });
       done();
     } catch (e) {
-      Alert.alert('Could not save', errorMessage(e));
+      dialog('Could not save', errorMessage(e));
     } finally {
       setBusy(false);
     }

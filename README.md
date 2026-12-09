@@ -86,7 +86,7 @@ GitHub runs all of this automatically on every push (`.github/workflows/backend.
 | `POST /bookings`, `GET /bookings`, `/bookings/{id}`, `POST /bookings/{id}/pay-test`, `/cancel` | Traveller bookings |
 | `/business/listings…` (photos, rooms, extras, closed days, submit), `/business/bookings…` (accept, decline, check-in with code, no-show, complete, messages, report) | Business side |
 | `/business/start`, `/business/dashboard`, `/business/inbox`, `/business/reviews`, `/business/earnings`, `/business/statement`, `/business/team`, `/business/payout` | Business sign-up, dashboard, messages, reviews, money, staff |
-| `GET/POST /bookings/{id}/messages` | Guest ↔ business chat |
+| `/conversations…` (list, start, messages, mute, report), `/business/inbox`, `/business/conversations/{id}/messages` | Chats between travellers and places, before or after booking |
 | `/admin/listings…` (verify, suspend), `/admin/bookings/{id}/refund`, `/admin/settings/fee`, `/admin/jobs/expire-pending` | Admin |
 
 Errors always look like `{"error": {"code": "room_unavailable", "message": "This room is fully booked for those dates."}}`.

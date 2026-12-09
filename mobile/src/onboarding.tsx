@@ -1,23 +1,11 @@
 /** Building blocks for the welcome, sign-up, log-in and needs screens (the "light & calm" design). */
 import { Ionicons } from '@expo/vector-icons';
 import { type ReactNode, forwardRef, useEffect, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  Animated,
-  Easing,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  TextInput,
-  type TextInputProps,
-  View,
-  type ViewStyle,
-} from 'react-native';
+import { ActivityIndicator, Animated, Easing, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, type TextInputProps, View, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { C, type IconName, PressableScale, T } from './ui';
+import { dialog } from './dialog';
 
 /** Full-height page on the light blue background. Scrolls when the keyboard or a small phone needs it. */
 export function Page({ children, footer, gap = 20 }: { children: ReactNode; footer?: ReactNode; gap?: number }) {
@@ -108,7 +96,7 @@ export function RoundBack({ onPress }: { onPress: () => void }) {
 /** "or continue with" line plus Google and Apple buttons. */
 export function SocialRow({ label = 'or continue with' }: { label?: string }) {
   const soon = (name: string) =>
-    Alert.alert(`${name} sign-in is coming soon`, 'For now, please use your email and a password.');
+    dialog(`${name} sign-in is coming soon`, 'For now, please use your email and a password.');
   return (
     <View style={{ gap: 16 }}>
       <View style={styles.dividerRow}>

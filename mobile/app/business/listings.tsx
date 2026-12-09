@@ -3,7 +3,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Image, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Image, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { api, errorMessage, mediaUrl } from '../../src/api';
 import { NEED_LABEL, cash } from '../../src/business';
@@ -12,6 +12,7 @@ import { Tag, gradientFor } from '../../src/kit';
 import { PlanSheet } from '../../src/plan';
 import type { BusinessKind, CancelPolicy, Listing, Need, StayDetail } from '../../src/types';
 import { Button, C, Card, Chip, ErrorState, FadeIn, H1, PressableScale, Screen, Skeleton, T, haptic, smooth, useToast } from '../../src/ui';
+import { dialog } from '../../src/dialog';
 
 const STAY_KINDS: BusinessKind[] = ['hotel', 'guesthouse', 'lodge', 'apartment'];
 const isStay = (k: string) => STAY_KINDS.includes(k as BusinessKind);
@@ -206,7 +207,7 @@ export default function BizListings() {
   };
 
   const removePhoto = (id: number) =>
-    Alert.alert('Remove this photo?', undefined, [
+    dialog('Remove this photo?', 'Travellers will no longer see it on your listing.', [
       { text: 'Keep', style: 'cancel' },
       {
         text: 'Remove',

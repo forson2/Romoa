@@ -5,15 +5,19 @@ import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AuthProvider, useAuth } from '../src/auth';
+import { DialogHost } from '../src/dialog';
 import { Splash } from '../src/Splash';
 import { TripsProvider } from '../src/trips';
 import { C, ToastProvider } from '../src/ui';
 
 // Screens you can see without an account. Everything else needs you signed in.
 const PUBLIC = ['welcome', 'sign-up', 'log-in'];
+// A business account only uses the business side; a traveller account only the traveller side.
+const BUSINESS_ONLY = ['business', 'business-start', 'business-profile'];
+const SHARED = ['chat', 'verify-email', 'edit-profile'];
 
 /** Replace the whole history with one screen, so Back can't return to sign-up screens. */
-function reset(path: '/welcome' | '/verify-email' | '/') {
+function reset(path: '/welcome' | '/verify-email' | '/' | '/business') {
   if (router.canDismiss()) router.dismissAll();
   router.replace(path);
 }
@@ -24,6 +28,7 @@ function Root() {
   const [splash, setSplash] = useState(true);
   const first = segments[0] as string | undefined;
   const verified = user?.email_verified ?? false;
+  const business = user?.role === 'business';
 
   useEffect(() => {
     if (!ready) return;
@@ -34,9 +39,13 @@ function Root() {
       // Signed up (or logged in) but the email code isn't done yet: step 3 comes first.
       if (first !== 'verify-email') reset('/verify-email');
     } else if (isPublic) {
+      reset(business ? '/business' : '/');
+    } else if (business && first && !BUSINESS_ONLY.includes(first) && !SHARED.includes(first)) {
+      reset('/business');
+    } else if (!business && first && BUSINESS_ONLY.includes(first)) {
       reset('/');
     }
-  }, [ready, user, verified, first]);
+  }, [ready, user, verified, first, business]);
 
   const hideSplash = useCallback(() => setSplash(false), []);
 
@@ -65,6 +74,7 @@ export default function RootLayout() {
         <TripsProvider>
           <ToastProvider>
             <Root />
+            <DialogHost />
           </ToastProvider>
         </TripsProvider>
       </AuthProvider>

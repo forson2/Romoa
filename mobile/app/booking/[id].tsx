@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Animated, Easing, StyleSheet, View } from 'react-native';
+import { Animated, Easing, Linking, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { api, errorMessage } from '../../src/api';
@@ -9,6 +9,8 @@ import { STATUS, money, shortDate } from '../../src/format';
 import type { BookingDetail } from '../../src/types';
 import { Button, C, Card, ErrorState, FadeIn, H1, H3, Loading, RoundButton, Row, Screen, T, haptic } from '../../src/ui';
 import { useAsync } from '../../src/useAsync';
+import { dialog } from '../../src/dialog';
+import { messagePlace } from '../../src/messages';
 
 const CONFETTI = ['#2563EB', '#38BDF8', '#F59E0B', '#15803D', '#F472B6'];
 
@@ -97,7 +99,7 @@ export default function BookingScreen() {
       booking.setData(await api.payTest(b.id));
       setJustPaid(true);
     } catch (e) {
-      Alert.alert('Payment failed', errorMessage(e));
+      dialog('Payment failed', errorMessage(e));
       booking.reload(true);
     } finally {
       setBusy(null);
@@ -106,7 +108,7 @@ export default function BookingScreen() {
 
   const cancel = () => {
     const paid = b.status === 'held';
-    Alert.alert(
+    dialog(
       'Cancel this booking?',
       paid ? 'Any refund follows the stay’s cancellation policy. This cannot be undone.' : 'This cannot be undone.',
       [
@@ -120,7 +122,7 @@ export default function BookingScreen() {
               const out = await api.cancel(b.id);
               booking.setData(out);
               if (paid) {
-                Alert.alert(
+                dialog(
                   'Booking cancelled',
                   out.refund_cents > 0
                     ? `${money(out.refund_cents, out.currency)} is on its way back to you.`
@@ -128,7 +130,7 @@ export default function BookingScreen() {
                 );
               }
             } catch (e) {
-              Alert.alert('Could not cancel', errorMessage(e));
+              dialog('Could not cancel', errorMessage(e));
             } finally {
               setBusy(null);
             }
@@ -141,8 +143,7 @@ export default function BookingScreen() {
   const confirmed = b.status === 'held' || b.status === 'checked_in';
   const waiting = b.status === 'held' && !b.accepted_at;
   const hoursLeft = b.answer_by ? Math.max(1, Math.round((new Date(b.answer_by).getTime() - Date.now()) / 3_600_000)) : 24;
-  const openChat = () =>
-    router.push({ pathname: '/chat/[id]', params: { id: b.id, title: b.business_name, sub: `${b.room_name} · ${shortDate(b.check_in)}` } });
+  const openChat = () => messagePlace(b.business_id, (m) => dialog('Could not open the chat', m));
 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
@@ -230,8 +231,30 @@ export default function BookingScreen() {
           ) : null}
 
           {b.status !== 'pending_payment' && b.status !== 'expired' ? (
-            <FadeIn index={2}>
+            <FadeIn index={2} style={{ gap: 10 }}>
               <Button title={`Message ${b.business_name}${b.unread ? ` · ${b.unread} new` : ''}`} kind="ghost" icon="chatbubble-ellipses-outline" onPress={openChat} />
+              {b.business_phone ? (
+                <View style={{ flexDirection: 'row', gap: 10 }}>
+                  <Button
+                    title="Call"
+                    kind="ghost"
+                    icon="call-outline"
+                    style={{ flex: 1 }}
+                    onPress={() => Linking.openURL(`tel:${b.business_phone}`).catch(() => undefined)}
+                  />
+                  {b.business_whatsapp ? (
+                    <Button
+                      title="WhatsApp"
+                      kind="ghost"
+                      icon="logo-whatsapp"
+                      style={{ flex: 1 }}
+                      onPress={() =>
+                        Linking.openURL(`https://wa.me/${(b.business_phone ?? '').replace(/\D/g, '')}`).catch(() => undefined)
+                      }
+                    />
+                  ) : null}
+                </View>
+              ) : null}
             </FadeIn>
           ) : null}
 

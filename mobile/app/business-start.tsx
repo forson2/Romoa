@@ -129,7 +129,7 @@ export default function BusinessStart() {
       <Screen background={C.page} bottomSpace={140}>
         <View style={styles.pad}>
           <FadeIn style={{ gap: 14 }}>
-            <RoundButton icon="chevron-back" label="Back" onPress={() => (step > 0 && step < 4 ? go(step - 1) : router.canGoBack() ? router.back() : router.replace('/profile'))} />
+            <RoundButton icon="chevron-back" label="Back" onPress={() => (step > 0 && step < 4 ? go(step - 1) : router.canGoBack() ? router.back() : router.replace('/business'))} />
             <H1>List your business</H1>
             <T color={C.muted} style={{ marginTop: -10 }}>
               Free to list. Romoa checks every business before travellers can see it.

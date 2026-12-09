@@ -24,7 +24,8 @@ React Native + Expo + TypeScript. One codebase for Android and iPhone, connected
 | **Local tips** | Usual prices (with dollars), plugs, SIM cards, water, dress code, customs, opening hours and prayer times; share what you paid. Saved for offline use |
 | **Notifications** | Payments, trip countdown, memories to write, trips to rate, rain on your trip days, replies to your tips; choose what to show |
 | **Business** (Profile → Business dashboard, or *List your business*) | Dashboard with requests to answer (24 h countdown, decline with a reason), today's arrivals with check-in by the guest's 4-digit code, Fit For Me insight, latest review and your team. Listings: photos, rooms and how many, prices, Fri & Sat and holiday-season prices, shortest stay, check-in times, needs, open/closed days, cancellation, live/paused, preview. Bookings: requests, upcoming, past. Inbox: chats with guests (translated when they write in another language) and replies to reviews. Earnings: payout, refunds, fee, monthly statement to share, payout details |
-| **Chat** | Guests message the place from their booking; the business replies from its inbox |
+| **Messages** | Travellers ask a place anything before booking (💬 on stay and service pages) or about a booking; all chats are in Messages (💬 on Home). Places reply from their Inbox. Messages in another language are translated. Phone and WhatsApp are shown only after booking |
+| **Business profile** | Logo, tagline, about, highlights, languages, map pin and directions, reception hours, phone and WhatsApp, house rules, with a live “How travellers see you” preview |
 | **SOS** | Local emergency numbers (tap to call), press-and-hold SOS with a buzz each second, share your exact location |
 
 Motion and touch: every button and chip springs when pressed. The phone only vibrates when something

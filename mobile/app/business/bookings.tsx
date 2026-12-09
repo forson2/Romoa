@@ -195,12 +195,17 @@ export default function BizBookings() {
                   {checking === b.id ? <CheckIn booking={b} onDone={replace} /> : null}
                   <View style={styles.row}>
                     <PressableScale
-                      onPress={() =>
-                        router.push({
-                          pathname: '/chat/[id]',
-                          params: { id: b.id, as: 'business', title: b.guest_name, sub: `${b.room_name} · ${shortDates(b.check_in, b.check_out)}` },
-                        })
-                      }
+                      onPress={async () => {
+                        try {
+                          const c = await api.biz.bookingConversation(b.id);
+                          router.push({
+                            pathname: '/chat/[id]',
+                            params: { id: c.conversation_id, as: 'business', title: b.guest_name, sub: `${b.room_name} · ${shortDates(b.check_in, b.check_out)}` },
+                          });
+                        } catch (e) {
+                          toast(errorMessage(e), 'error');
+                        }
+                      }}
                       style={[styles.btn, styles.ghost]}
                     >
                       <T weight="700">Message{b.unread ? ` · ${b.unread}` : ''}</T>

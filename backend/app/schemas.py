@@ -314,6 +314,33 @@ class FitItem(BaseModel):
     met: bool
 
 
+Amenity = Literal[
+    "wifi",
+    "pool",
+    "breakfast",
+    "halal_breakfast",
+    "airport",
+    "beach",
+    "parking",
+    "prayer",
+    "kids",
+    "ac",
+    "gym",
+    "spa",
+    "restaurant",
+    "kitchen",
+    "laundry",
+    "garden",
+]
+RuleKey = Literal["smoking", "parties", "pets"]
+
+
+class HoursSlot(BaseModel):
+    days: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=20)]
+    opens: time
+    closes: time
+
+
 class StayDetail(Out):
     id: UUID
     name: str
@@ -342,6 +369,15 @@ class StayDetail(Out):
     season_pct: int = 0
     paused: bool = False
     phone: str = ""
+    logo_url: str | None = None
+    amenities: list[str] = []
+    languages: list[str] = []
+    directions: str = ""
+    open_24h: bool = True
+    hours: list[HoursSlot] = []
+    whatsapp: bool = False
+    rules: dict[str, bool] = {}
+    answer_hours: float | None = None
     rating: float | None = None
     review_count: int = 0
     saved: bool = False
@@ -381,6 +417,14 @@ class ListingUpdate(BaseModel):
     season_pct: int | None = Field(default=None, ge=0, le=100)
     paused: bool | None = None
     phone: Annotated[str, StringConstraints(strip_whitespace=True, max_length=30)] | None = None
+    tagline: Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)] | None = None
+    amenities: list[Amenity] | None = Field(default=None, max_length=20)
+    languages: list[Annotated[str, StringConstraints(pattern=r"^[a-z]{2}$")]] | None = Field(default=None, max_length=12)
+    directions: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] | None = None
+    open_24h: bool | None = None
+    hours: list[HoursSlot] | None = Field(default=None, max_length=7)
+    whatsapp: bool | None = None
+    rules: dict[RuleKey, bool] | None = None
 
     @field_validator("needs_supported")
     @classmethod
@@ -502,6 +546,8 @@ class BookingDetail(BookingOut):
     events: list[BookingEventOut]
     checkin_code: str | None = Field(default=None, description="Show it at arrival; only the guest sees it")
     unread: int = 0
+    business_phone: str | None = None
+    business_whatsapp: bool = False
 
 
 class GuestBookingOut(BookingOut):
@@ -961,3 +1007,47 @@ class EarningsOut(BaseModel):
     weeks: list[MonthBar]
     payouts: list[PayoutRow]
     payout: PayoutOut
+
+
+# ---------- conversations ----------
+class ConversationOut(BaseModel):
+    id: UUID
+    business_id: UUID
+    business_name: str
+    business_kind: Kind
+    logo_url: str | None
+    cover: str | None
+    destination_name: str
+    tag: Literal["booked", "question", "stayed"]
+    context: str
+    booking_id: UUID | None
+    last_message: str
+    last_mine: bool
+    last_at: datetime
+    unread: int
+    muted: bool
+    rating: float | None = None
+    from_cents: int | None = None
+    currency: str = "USD"
+    answer_hours: float | None = None
+
+
+class StartConversationIn(BaseModel):
+    business_id: UUID
+
+
+class MuteIn(BaseModel):
+    muted: bool
+
+
+class BizThreadOut(BaseModel):
+    conversation_id: UUID
+    guest_name: str
+    listing_name: str
+    context: str
+    tag: Literal["booked", "question", "stayed"]
+    booking_id: UUID | None
+    last_message: str
+    last_from_guest: bool
+    last_at: datetime
+    unread: int

@@ -783,6 +783,7 @@ def seed(url: str) -> None:
         for slug, info in LOCAL.items():
             conn.execute("UPDATE destinations SET local_info = %s WHERE slug = %s AND local_info = '{}'::jsonb", (Jsonb(info), slug))
 
+        _demo_profile(conn)
         if not conn.execute("SELECT 1 FROM users WHERE email = 'fatma@demo.romoa.app'").fetchone():
             _demo_guests(conn, owner, demo_hash)
             print("Loaded sample guests, requests and messages for the business side.")
@@ -825,6 +826,17 @@ GUEST_MESSAGES = {
     ],
     "fatma@demo.romoa.app": [(True, "en", "Is breakfast halal? We are travelling with a 4 year old.")],
 }
+
+
+def _demo_profile(conn):
+    """What travellers see about Nyali Shore Hotel, so the business profile isn't empty."""
+    conn.execute(
+        """UPDATE businesses SET tagline = COALESCE(NULLIF(tagline, ''), 'Family beach hotel, 2 minutes from the sand'),
+                  amenities = '{wifi,pool,halal_breakfast,airport,beach,kids}', languages = '{en,sw,ar}',
+                  directions = 'Next to Nyali Centre, blue gate', whatsapp = true,
+                  rules = '{"smoking": false, "parties": false, "pets": false}', phone = '+254 712 345 678'
+           WHERE name = 'Nyali Shore Hotel' AND amenities = '{}'"""
+    )
 
 
 def _demo_guests(conn, owner, demo_hash):
@@ -878,11 +890,17 @@ def _demo_guests(conn, owner, demo_hash):
                 "INSERT INTO booking_events (booking_id, from_status, to_status, note) VALUES (%s, 'held', 'refunded', %s)",
                 (bk, "Cancelled by the guest inside the free cancellation time, full refund"),
             )
+        convo = None
+        if GUEST_MESSAGES.get(email):
+            convo = conn.execute(
+                "INSERT INTO conversations (traveller_id, business_id) VALUES (%s, %s) RETURNING id", (guest, hotel[0])
+            ).fetchone()[0]
         for i, (from_guest, lang, body) in enumerate(GUEST_MESSAGES.get(email, [])):
             conn.execute(
-                """INSERT INTO messages (booking_id, sender_id, from_guest, body, lang, created_at, read_at)
-                   VALUES (%s, %s, %s, %s, %s, now() - make_interval(mins => %s), %s)""",
+                """INSERT INTO messages (conversation_id, booking_id, sender_id, from_guest, body, lang, created_at, read_at)
+                   VALUES (%s, %s, %s, %s, %s, %s, now() - make_interval(mins => %s), %s)""",
                 (
+                    convo,
                     bk,
                     guest if from_guest else owner,
                     from_guest,

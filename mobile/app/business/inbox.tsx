@@ -4,7 +4,6 @@ import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { api, errorMessage } from '../../src/api';
 import { Avatar } from '../../src/bizkit';
-import { shortDates } from '../../src/business';
 import { ago } from '../../src/kit';
 import type { BizReview, Thread } from '../../src/types';
 import { Button, C, Card, Empty, ErrorState, FadeIn, H1, PressableScale, Screen, Segmented, Skeleton, T, haptic, smooth, useToast } from '../../src/ui';
@@ -107,12 +106,12 @@ export default function BizInbox() {
             <Card style={{ paddingVertical: 4 }}>
               {threads.map((t, i) => (
                 <Pressable
-                  key={t.booking_id}
+                  key={t.conversation_id}
                   accessibilityRole="button"
                   onPress={() =>
                     router.push({
                       pathname: '/chat/[id]',
-                      params: { id: t.booking_id, as: 'business', title: t.guest_name, sub: `${t.room_name} · ${shortDates(t.check_in, t.check_out)}` },
+                      params: { id: t.conversation_id, as: 'business', title: t.guest_name, sub: `${t.listing_name} · ${t.context}` },
                     })
                   }
                   style={[styles.thread, i > 0 && styles.divider]}
@@ -125,9 +124,16 @@ export default function BizInbox() {
                         {ago(t.last_at)}
                       </T>
                     </View>
-                    <T size={12} weight="700" color={C.primary}>
-                      {t.room_name} · {shortDates(t.check_in, t.check_out)}
-                    </T>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <View style={[styles.tag, t.tag === 'question' ? styles.tagQ : t.tag === 'booked' ? styles.tagB : styles.tagS]}>
+                        <T size={11} weight="700" color={t.tag === 'question' ? C.primary : t.tag === 'booked' ? '#14532D' : C.muted}>
+                          {t.tag === 'question' ? 'Question' : t.tag === 'booked' ? 'Booked' : 'Stayed'}
+                        </T>
+                      </View>
+                      <T size={12} color={C.muted} lines={1} style={{ flex: 1 }}>
+                        {t.context}
+                      </T>
+                    </View>
                     <T size={13} color={C.muted} lines={1}>
                       {t.last_from_guest ? '' : 'You: '}
                       {t.last_message}
@@ -223,6 +229,10 @@ const styles = StyleSheet.create({
   between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
   thread: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 },
   divider: { borderTopWidth: 1, borderTopColor: C.line },
+  tag: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 7 },
+  tagQ: { backgroundColor: '#EFF6FF' },
+  tagB: { backgroundColor: '#DCFCE7' },
+  tagS: { backgroundColor: '#F1F5F9' },
   dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: C.primary },
   summary: { flexDirection: 'row', alignItems: 'center', gap: 16, padding: 16 },
   reply: { padding: 10, borderLeftWidth: 3, borderLeftColor: C.primary, borderRadius: 10, backgroundColor: C.soft, gap: 2 },

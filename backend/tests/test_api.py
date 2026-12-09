@@ -519,3 +519,47 @@ def test_business_requests_messages_and_earnings(client, amina):
     me = client.get("/auth/me", headers=amina).json()
     client.delete(f"/business/team/{me['id']}", headers=host)
     assert client.get("/business/bookings", headers=amina).status_code == 403
+
+
+def test_conversations_before_and_after_booking(client, amina):
+    host = signin(client, "hosts@demo.romoa.app", "romoa-demo-2026")
+    hotel = next(s for s in client.get("/destinations/mombasa/stays").json() if s["name"] == "Nyali Shore Hotel")
+    assert client.get(f"/stays/{hotel['id']}").json()["phone"] == ""  # no phone before booking
+
+    c = client.post("/conversations", json={"business_id": hotel["id"]}, headers=amina).json()
+    assert c["tag"] == "question" and c["context"] == "Question before booking"
+    assert client.get("/conversations", headers=amina).json() == []  # empty chats stay hidden
+    sent = client.post(f"/conversations/{c['id']}/messages", json={"body": "Is breakfast halal?", "lang": "en"}, headers=amina)
+    assert sent.status_code == 201 and sent.json()[-1]["mine"]
+
+    thread = next(t for t in client.get("/business/inbox", headers=host).json() if t["conversation_id"] == c["id"])
+    assert thread["tag"] == "question" and thread["unread"] == 1
+    client.post(f"/business/conversations/{c['id']}/messages", json={"body": "Yes, all halal."}, headers=host)
+    mine = client.get("/conversations", headers=amina).json()[0]
+    assert mine["unread"] == 1 and not mine["last_mine"]
+    assert client.get(f"/conversations/{c['id']}/messages", headers=amina).json()[-1]["body"] == "Yes, all halal."
+    assert client.get("/conversations", headers=amina).json()[0]["unread"] == 0
+
+    other = client.post("/auth/register", json={"email": "nosy@test.io", "password": "pass-1234", "full_name": "N"}).json()
+    nosy = {"Authorization": f"Bearer {other['access_token']}"}
+    assert client.get(f"/conversations/{c['id']}/messages", headers=nosy).status_code == 404
+    assert client.post(f"/conversations/{c['id']}/report", json={"reason": "Asked to pay outside Romoa"}, headers=amina).status_code == 201
+
+
+def test_business_profile_fields(client):
+    host = signin(client, "hosts@demo.romoa.app", "romoa-demo-2026")
+    listing = next(x for x in client.get("/business/listings", headers=host).json() if x["name"] == "Nyali Shore Hotel")
+    body = {
+        "tagline": "Family beach hotel",
+        "amenities": ["wifi", "pool", "wifi"],
+        "languages": ["en", "sw"],
+        "open_24h": False,
+        "hours": [{"days": "Mon – Fri", "opens": "07:00", "closes": "22:00"}],
+        "rules": {"pets": True, "smoking": False},
+        "directions": "Blue gate",
+    }
+    saved = client.patch(f"/business/listings/{listing['id']}", json=body, headers=host).json()
+    assert saved["amenities"] == ["wifi", "pool"] and saved["rules"]["pets"] is True and not saved["open_24h"]
+    public = client.get(f"/stays/{listing['id']}").json()
+    assert public["tagline"] == "Family beach hotel" and public["languages"] == ["en", "sw"] and public["phone"] == ""
+    assert client.patch(f"/business/listings/{listing['id']}", json={"amenities": ["spaceship"]}, headers=host).status_code == 422

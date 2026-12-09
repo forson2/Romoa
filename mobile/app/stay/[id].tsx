@@ -10,6 +10,8 @@ import { ApiError, api, errorMessage } from '../../src/api';
 import { useAuth } from '../../src/auth';
 import { KIND, POLICY, addDays, dayName, hhmm, isoDate, money, monthName, needInfo, parseDate } from '../../src/format';
 import { Stars, TRAVELLER, ago, dateRange, gradientFor, shadowCard } from '../../src/kit';
+import { messagePlace } from '../../src/messages';
+import { PlaceInfo } from '../../src/placeinfo';
 import { useTrips } from '../../src/trips';
 import type { Need, RoomAvailability, TravellerType } from '../../src/types';
 import {
@@ -308,6 +310,10 @@ export default function StayScreen() {
               </T>
             </FadeIn>
           ) : null}
+
+          <FadeIn index={2}>
+            <PlaceInfo s={s} />
+          </FadeIn>
 
           <View
             onLayout={(e) => {
@@ -610,7 +616,7 @@ export default function StayScreen() {
             light
             onPress={() => Share.share({ message: `${s.name} in ${s.address} — on Romoa` }).catch(() => undefined)}
           />
-          <RoundButton icon={isSaved ? 'heart' : 'heart-outline'} label={isSaved ? 'Saved' : 'Save'} light onPress={toggleSave} />
+          <RoundButton icon={isSaved ? 'bookmark' : 'bookmark-outline'} label={isSaved ? 'Saved' : 'Save'} light onPress={toggleSave} />
         </View>
       </View>
 
@@ -631,6 +637,14 @@ export default function StayScreen() {
                   : 'No room free for these dates'}
             </T>
           </View>
+          <PressableScale
+            onPress={() => messagePlace(s.id, (m) => toast(m, 'error'))}
+            accessibilityRole="button"
+            accessibilityLabel="Message this place"
+            style={styles.msgBtn}
+          >
+            <Ionicons name="chatbubble-ellipses-outline" size={22} color={C.primary} />
+          </PressableScale>
           <PressableScale haptic="firm" onPress={doBook} disabled={!room || booking} style={styles.bookBtn}>
             <T size={15} weight="700" color={C.white}>
               {booking ? 'Booking…' : 'Book this stay'}
@@ -643,6 +657,7 @@ export default function StayScreen() {
 }
 
 const styles = StyleSheet.create({
+  msgBtn: { width: 50, height: 50, borderRadius: 16, borderWidth: 1.5, borderColor: C.softLine, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' },
   sun: { position: 'absolute', right: 50, top: '26%', width: 60, height: 60, borderRadius: 30, backgroundColor: '#FFF7ED', opacity: 0.85 },
   wave: { position: 'absolute', left: -40, right: -40, height: 90, borderRadius: 60, backgroundColor: 'rgba(255,255,255,0.3)' },
   slideTag: { position: 'absolute', left: 20, bottom: 56, paddingHorizontal: 10, height: 28, borderRadius: 10, backgroundColor: 'rgba(15,23,42,0.55)', justifyContent: 'center' },

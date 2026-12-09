@@ -18,6 +18,7 @@ from psycopg.types.json import Jsonb
 from ..deps import BusinessUser, Conn, User, api_error
 from ..schemas import (
     BizReviewOut,
+    BizThreadOut,
     BusinessMe,
     CheckInIn,
     ClosedIn,
@@ -48,9 +49,9 @@ from ..schemas import (
     StayDetail,
     TeamIn,
     TeamMember,
-    ThreadOut,
 )
-from .bookings import BOOKING_COLS, BOOKING_FROM, post_message, thread
+from .bookings import BOOKING_COLS, BOOKING_FROM
+from .conversations import CONTEXT_SQL, LATEST_BOOKING, TAG_SQL, conversation_for, messages_of, report, send
 from .memories import _EXT, _MAGIC, MAX_BYTES, media_dir
 from .stays import load_stay
 
@@ -118,7 +119,13 @@ def get_listing(listing_id: UUID, user: BusinessUser, conn: Conn) -> dict:
 @router.patch("/listings/{listing_id}", response_model=StayDetail)
 def update_listing(listing_id: UUID, body: ListingUpdate, user: BusinessUser, conn: Conn) -> dict:
     _own_listing(conn, listing_id, user)
-    changes = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None}
+    changes = {k: v for k, v in body.model_dump(exclude_unset=True, mode="json").items() if v is not None}
+    for key in ("hours", "rules"):
+        if key in changes:
+            changes[key] = Jsonb(changes[key])
+    for key in ("amenities", "languages"):
+        if key in changes:
+            changes[key] = list(dict.fromkeys(changes[key]))
     if "destination_slug" in changes:
         changes["destination_id"] = _destination_id(conn, changes.pop("destination_slug"))
     if "currency" in changes:
@@ -174,7 +181,13 @@ def add_room(listing_id: UUID, body: RoomIn, user: BusinessUser, conn: Conn) -> 
 @router.patch("/listings/{listing_id}/rooms/{room_id}", response_model=RoomOut)
 def update_room(listing_id: UUID, room_id: UUID, body: RoomUpdate, user: BusinessUser, conn: Conn) -> dict:
     _own_listing(conn, listing_id, user)
-    changes = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None}
+    changes = {k: v for k, v in body.model_dump(exclude_unset=True, mode="json").items() if v is not None}
+    for key in ("hours", "rules"):
+        if key in changes:
+            changes[key] = Jsonb(changes[key])
+    for key in ("amenities", "languages"):
+        if key in changes:
+            changes[key] = list(dict.fromkeys(changes[key]))
     row = (
         _apply(conn, "rooms", room_id, changes, listing_id)
         if changes
@@ -198,7 +211,13 @@ def add_extra(listing_id: UUID, body: ExtraIn, user: BusinessUser, conn: Conn) -
 @router.patch("/listings/{listing_id}/extras/{extra_id}", response_model=ExtraOut)
 def update_extra(listing_id: UUID, extra_id: UUID, body: ExtraUpdate, user: BusinessUser, conn: Conn) -> dict:
     _own_listing(conn, listing_id, user)
-    changes = {k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None}
+    changes = {k: v for k, v in body.model_dump(exclude_unset=True, mode="json").items() if v is not None}
+    for key in ("hours", "rules"):
+        if key in changes:
+            changes[key] = Jsonb(changes[key])
+    for key in ("amenities", "languages"):
+        if key in changes:
+            changes[key] = list(dict.fromkeys(changes[key]))
     row = (
         _apply(conn, "extras", extra_id, changes, listing_id)
         if changes
@@ -334,6 +353,14 @@ def upload_listing_photo(listing_id: UUID, body: PhotoUploadIn, user: BusinessUs
     ).fetchone()
 
 
+@router.post("/listings/{listing_id}/logo", response_model=StayDetail)
+def upload_logo(listing_id: UUID, body: PhotoUploadIn, user: BusinessUser, conn: Conn) -> dict:
+    _own_listing(conn, listing_id, user)
+    name = _save_upload(body)
+    conn.execute("UPDATE businesses SET logo_url = %s WHERE id = %s", (f"/media/{name}", listing_id))
+    return load_stay(conn, listing_id, [], include_inactive=True)
+
+
 @router.get("/listings/{listing_id}/closed")
 def closed_days(listing_id: UUID, user: BusinessUser, conn: Conn) -> list[date]:
     _own_listing(conn, listing_id, user)
@@ -356,9 +383,12 @@ def set_closed(listing_id: UUID, body: ClosedIn, user: BusinessUser, conn: Conn)
 # ---------- guests and bookings ----------
 GUEST_COLS = f"""{BOOKING_COLS}, u.full_name AS guest_name, u.phone AS guest_phone, u.needs AS guest_needs,
   b.kind AS listing_kind,
-  (SELECT count(*) FROM messages m WHERE m.booking_id = bk.id AND m.from_guest AND m.read_at IS NULL)::int AS unread,
-  COALESCE((SELECT m.body FROM messages m WHERE m.booking_id = bk.id ORDER BY m.id DESC LIMIT 1), '') AS last_message,
-  (SELECT m.created_at FROM messages m WHERE m.booking_id = bk.id ORDER BY m.id DESC LIMIT 1) AS last_message_at"""
+  (SELECT count(*) FROM messages m JOIN conversations c ON c.id = m.conversation_id
+   WHERE c.traveller_id = bk.traveller_id AND c.business_id = bk.business_id AND m.from_guest AND m.read_at IS NULL)::int AS unread,
+  COALESCE((SELECT m.body FROM messages m JOIN conversations c ON c.id = m.conversation_id
+            WHERE c.traveller_id = bk.traveller_id AND c.business_id = bk.business_id ORDER BY m.id DESC LIMIT 1), '') AS last_message,
+  (SELECT m.created_at FROM messages m JOIN conversations c ON c.id = m.conversation_id
+   WHERE c.traveller_id = bk.traveller_id AND c.business_id = bk.business_id ORDER BY m.id DESC LIMIT 1) AS last_message_at"""
 GUEST_FROM = f"{BOOKING_FROM} JOIN users u ON u.id = bk.traveller_id"
 
 
@@ -434,35 +464,74 @@ def report_guest(booking_id: UUID, body: ReportIn, user: TeamUser, conn: Conn) -
 
 
 # ---------- inbox ----------
-@router.get("/inbox", response_model=list[ThreadOut])
+def _own_conversation(conn: Connection, conversation_id: UUID, owner_id: UUID) -> None:
+    row = conn.execute(
+        "SELECT 1 FROM conversations c JOIN businesses b ON b.id = c.business_id WHERE c.id = %s AND b.owner_id = %s",
+        (conversation_id, owner_id),
+    ).fetchone()
+    if row is None:
+        raise api_error(status.HTTP_404_NOT_FOUND, "conversation_not_found", "Conversation not found.")
+
+
+@router.get("/inbox", response_model=list[BizThreadOut])
 def inbox(user: TeamUser, conn: Conn) -> list[dict]:
     return conn.execute(
-        """SELECT bk.id AS booking_id, u.full_name AS guest_name, b.name AS listing_name, r.name AS room_name,
-                  bk.check_in, bk.check_out, bk.status, last.body AS last_message, last.from_guest AS last_from_guest,
-                  last.created_at AS last_at,
-                  (SELECT count(*) FROM messages m WHERE m.booking_id = bk.id AND m.from_guest AND m.read_at IS NULL)::int AS unread
-           FROM bookings bk
-           JOIN businesses b ON b.id = bk.business_id
-           JOIN rooms r ON r.id = bk.room_id
-           JOIN users u ON u.id = bk.traveller_id
-           JOIN LATERAL (SELECT body, from_guest, created_at FROM messages m
-                         WHERE m.booking_id = bk.id ORDER BY m.id DESC LIMIT 1) last ON true
-           WHERE b.owner_id = %s
-           ORDER BY last.created_at DESC LIMIT 100""",
+        f"""SELECT c.id AS conversation_id, u.full_name AS guest_name, b.name AS listing_name,
+                   {CONTEXT_SQL} AS context, {TAG_SQL} AS tag, lb.id AS booking_id,
+                   last.body AS last_message, last.from_guest AS last_from_guest, last.created_at AS last_at,
+                   (SELECT count(*) FROM messages m WHERE m.conversation_id = c.id AND m.from_guest AND m.read_at IS NULL)::int AS unread
+            FROM conversations c
+            JOIN businesses b ON b.id = c.business_id
+            JOIN users u ON u.id = c.traveller_id
+            {LATEST_BOOKING}
+            JOIN LATERAL (SELECT body, from_guest, created_at FROM messages m
+                          WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) last ON true
+            WHERE b.owner_id = %s
+            ORDER BY last.created_at DESC LIMIT 200""",
         (user["owner_id"],),
     ).fetchall()
+
+
+@router.get("/conversations/{conversation_id}/messages", response_model=list[MessageOut])
+def conversation_messages(conversation_id: UUID, user: TeamUser, conn: Conn) -> list[dict]:
+    _own_conversation(conn, conversation_id, user["owner_id"])
+    return messages_of(conn, conversation_id, False)
+
+
+@router.post("/conversations/{conversation_id}/messages", response_model=list[MessageOut], status_code=status.HTTP_201_CREATED)
+def conversation_send(conversation_id: UUID, body: MessageIn, user: TeamUser, conn: Conn) -> list[dict]:
+    _own_conversation(conn, conversation_id, user["owner_id"])
+    return send(conn, conversation_id, user["id"], False, body)
+
+
+@router.post("/conversations/{conversation_id}/report", status_code=status.HTTP_201_CREATED)
+def report_conversation(conversation_id: UUID, body: ReportIn, user: TeamUser, conn: Conn) -> dict:
+    _own_conversation(conn, conversation_id, user["owner_id"])
+    return report(conn, conversation_id, user["id"], False, body.reason)
+
+
+def _booking_conversation(conn: Connection, booking_id: UUID) -> UUID:
+    bk = conn.execute("SELECT traveller_id, business_id FROM bookings WHERE id = %s", (booking_id,)).fetchone()
+    return conversation_for(conn, bk["traveller_id"], bk["business_id"])
+
+
+@router.get("/bookings/{booking_id}/conversation")
+def booking_conversation(booking_id: UUID, user: TeamUser, conn: Conn) -> dict:
+    """The conversation with this booking's guest, so the business can message them from a booking."""
+    _own_booking(conn, booking_id, user["owner_id"])
+    return {"conversation_id": _booking_conversation(conn, booking_id)}
 
 
 @router.get("/bookings/{booking_id}/messages", response_model=list[MessageOut])
 def business_messages(booking_id: UUID, user: TeamUser, conn: Conn) -> list[dict]:
     _own_booking(conn, booking_id, user["owner_id"])
-    return thread(conn, booking_id, user["id"], False)
+    return messages_of(conn, _booking_conversation(conn, booking_id), False)
 
 
 @router.post("/bookings/{booking_id}/messages", response_model=list[MessageOut], status_code=status.HTTP_201_CREATED)
 def business_send(booking_id: UUID, body: MessageIn, user: TeamUser, conn: Conn) -> list[dict]:
     _own_booking(conn, booking_id, user["owner_id"])
-    return post_message(conn, booking_id, user["id"], False, body)
+    return send(conn, _booking_conversation(conn, booking_id), user["id"], False, body)
 
 
 # ---------- reviews ----------

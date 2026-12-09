@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useFocusEffect } from 'expo-router';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Animated, Easing, Keyboard, RefreshControl, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Animated, Easing, Keyboard, RefreshControl, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { api, errorMessage } from '../../src/api';
@@ -14,6 +14,7 @@ import { checklist, tripLabel, useTrips } from '../../src/trips';
 import type { CheckKey, PlaceKind, PlanItem, TripDetail } from '../../src/types';
 import { C, Chip, ErrorState, FadeIn, PressableScale, Segmented, Skeleton, T, haptic, smooth, useToast } from '../../src/ui';
 import { useAsync } from '../../src/useAsync';
+import { dialog } from '../../src/dialog';
 
 type Pane = 'plans' | 'bookings' | 'safety' | 'settings';
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -486,7 +487,7 @@ function Planner() {
 
   const confirmDelete = () => {
     if (!trip) return;
-    Alert.alert(`Delete your ${trip.destination.name} trip?`, 'Your day plans for this trip will be deleted. Bookings stay as they are.', [
+    dialog(`Delete your ${trip.destination.name} trip?`, 'Your day plans for this trip will be deleted. Bookings stay as they are.', [
       { text: 'Keep it', style: 'cancel' },
       {
         text: 'Delete trip',
@@ -856,7 +857,7 @@ function Safety() {
 }
 
 function Settings() {
-  const { signOut, user } = useAuth();
+  const { signOut } = useAuth();
   const toast = useToast();
   const soon = (what: string) => toast(`${what} is coming soon.`, 'info');
   const rows: { label: string; value?: string; onPress: () => void; danger?: boolean }[] = [
@@ -864,17 +865,19 @@ function Settings() {
     { label: 'Trip reminders', value: 'On', onPress: () => soon('Changing reminders') },
     { label: 'Currency', value: 'USD', onPress: () => soon('Choosing a currency') },
     { label: 'Language', value: 'English', onPress: () => soon('More languages') },
-    user?.role === 'business'
-      ? { label: 'Business dashboard', value: 'Open ›', onPress: () => router.push('/business') }
-      : { label: 'List your business', value: 'Free ›', onPress: () => router.push('/business-start') },
     {
       label: 'Log out',
       danger: true,
       onPress: () =>
-        Alert.alert('Log out of Romoa?', undefined, [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Log out', style: 'destructive', onPress: () => signOut() },
-        ]),
+        dialog(
+          'Log out?',
+          'Your trips, plans and bookings stay saved. Log back in any time to see them.',
+          [
+            { text: 'Stay', style: 'cancel' },
+            { text: 'Log out', style: 'destructive', onPress: () => signOut() },
+          ],
+          'log-out-outline',
+        ),
     },
   ];
   return (
@@ -896,37 +899,6 @@ function Settings() {
 }
 
 // ---------- the screen ----------
-
-/** A way into the business side, for owners and their team. */
-function BusinessEntry({ role }: { role: string }) {
-  const [team, setTeam] = useState<string | null>(null);
-  useEffect(() => {
-    if (role !== 'traveller') return;
-    api.biz
-      .me()
-      .then((m) => setTeam(m.business_name))
-      .catch(() => setTeam(null));
-  }, [role]);
-  if (role !== 'business' && !team) return null;
-  return (
-    <FadeIn style={{ paddingHorizontal: 24 }}>
-      <PressableScale haptic="firm" onPress={() => router.push('/business')} style={styles.bizEntry} accessibilityRole="button">
-        <View style={styles.bizIcon}>
-          <Ionicons name="business" size={20} color={C.white} />
-        </View>
-        <View style={{ flex: 1 }}>
-          <T size={15} weight="700">
-            {team ? `Work for ${team}` : 'Business dashboard'}
-          </T>
-          <T size={12} color={C.muted}>
-            Requests, check-ins, messages{team ? '' : ' and earnings'}
-          </T>
-        </View>
-        <Ionicons name="chevron-forward" size={18} color={C.muted} />
-      </PressableScale>
-    </FadeIn>
-  );
-}
 
 export default function Profile() {
   const { user } = useAuth();
@@ -967,7 +939,7 @@ export default function Profile() {
             {user.full_name}
           </T>
           <T size={13} color={C.muted} lines={1}>
-            {maskEmail(user.email)} · {user.role === 'business' ? 'Business' : 'Traveller'}
+            {maskEmail(user.email)}
           </T>
           <PressableScale onPress={() => router.push('/edit-profile')} accessibilityRole="link" style={{ alignSelf: 'flex-start', minHeight: 28, justifyContent: 'center' }}>
             <T size={13} weight="700" color={C.primary}>
@@ -976,8 +948,6 @@ export default function Profile() {
           </PressableScale>
         </View>
       </FadeIn>
-
-      <BusinessEntry role={user.role} />
 
       <FadeIn index={1} style={{ paddingHorizontal: 24 }}>
         <Segmented
@@ -1034,8 +1004,6 @@ export default function Profile() {
 }
 
 const styles = StyleSheet.create({
-  bizEntry: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 20, backgroundColor: C.white, borderWidth: 1, borderColor: C.line },
-  bizIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: '#0F172A', alignItems: 'center', justifyContent: 'center' },
   magic: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, borderRadius: 22, backgroundColor: C.primary },
   magicIcon: { width: 44, height: 44, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.18)', alignItems: 'center', justifyContent: 'center' },
   between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },

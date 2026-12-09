@@ -270,6 +270,39 @@ export interface StayDetail {
   season_pct?: number;
   paused?: boolean;
   phone?: string;
+  logo_url?: string | null;
+  amenities?: Amenity[];
+  languages?: string[];
+  directions?: string;
+  open_24h?: boolean;
+  hours?: HoursSlot[];
+  whatsapp?: boolean;
+  rules?: Partial<Record<RuleKey, boolean>>;
+  answer_hours?: number | null;
+}
+
+export type Amenity =
+  | 'wifi'
+  | 'pool'
+  | 'breakfast'
+  | 'halal_breakfast'
+  | 'airport'
+  | 'beach'
+  | 'parking'
+  | 'prayer'
+  | 'kids'
+  | 'ac'
+  | 'gym'
+  | 'spa'
+  | 'restaurant'
+  | 'kitchen'
+  | 'laundry'
+  | 'garden';
+export type RuleKey = 'smoking' | 'parties' | 'pets';
+export interface HoursSlot {
+  days: string;
+  opens: string;
+  closes: string;
 }
 
 export interface RoomAvailability {
@@ -316,6 +349,9 @@ export interface BookingDetail extends Booking {
   /** Show it at arrival. Only the guest sees it. */
   checkin_code?: string | null;
   unread?: number;
+  /** Shared once the booking is confirmed. */
+  business_phone?: string | null;
+  business_whatsapp?: boolean;
 }
 
 export interface SavedItem {
@@ -441,18 +477,43 @@ export interface ChatMessage {
   created_at: string;
 }
 
+export type ConversationTag = 'booked' | 'question' | 'stayed';
+
+/** A business's view of a chat with one traveller. */
 export interface Thread {
-  booking_id: string;
+  conversation_id: string;
   guest_name: string;
   listing_name: string;
-  room_name: string;
-  check_in: string;
-  check_out: string;
-  status: BookingStatus;
+  context: string;
+  tag: ConversationTag;
+  booking_id: string | null;
   last_message: string;
   last_from_guest: boolean;
   last_at: string;
   unread: number;
+}
+
+/** A traveller's chat with one place. */
+export interface Conversation {
+  id: string;
+  business_id: string;
+  business_name: string;
+  business_kind: BusinessKind;
+  logo_url: string | null;
+  cover: string | null;
+  destination_name: string;
+  tag: ConversationTag;
+  context: string;
+  booking_id: string | null;
+  last_message: string;
+  last_mine: boolean;
+  last_at: string;
+  unread: number;
+  muted: boolean;
+  rating: number | null;
+  from_cents: number | null;
+  currency: string;
+  answer_hours: number | null;
 }
 
 export interface BizReview {

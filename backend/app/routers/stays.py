@@ -24,7 +24,11 @@ def load_stay(conn: Connection, stay_id: UUID, needs: list[str], include_inactiv
         """SELECT b.id, b.name, b.kind, b.about, b.address, b.lat, b.lng, d.slug AS destination_slug,
                   b.status, b.currency, b.needs_supported, b.needs_verified, b.check_in_time,
                   b.check_out_time, b.cancellation, b.owner_id, b.tagline, b.duration_label,
-                  b.min_nights, b.weekend_pct, b.season_pct, b.paused, b.phone,
+                  b.min_nights, b.weekend_pct, b.season_pct, b.paused, b.phone, b.logo_url, b.amenities, b.languages,
+                  b.directions, b.open_24h, b.hours, b.whatsapp, b.rules,
+                  (SELECT round(avg(extract(epoch FROM (bk.accepted_at - bk.created_at)) / 3600)::numeric, 1)::float8
+                   FROM bookings bk WHERE bk.business_id = b.id AND bk.accepted_at IS NOT NULL
+                     AND bk.created_at > now() - interval '90 days') AS answer_hours,
                   romoa_fit_score(%(needs)s::text[], b.needs_supported) AS fit,
                   (SELECT round(avg(v.rating)::numeric, 1)::float8 FROM reviews v WHERE v.business_id = b.id) AS rating,
                   (SELECT count(*) FROM reviews v WHERE v.business_id = b.id)::int AS review_count,
@@ -35,6 +39,8 @@ def load_stay(conn: Connection, stay_id: UUID, needs: list[str], include_inactiv
     ).fetchone()
     if biz is None:
         return None
+    if not include_inactive:
+        biz["phone"] = ""  # travellers get the phone number on their booking, not before
     active = "" if include_inactive else " AND is_active"
     biz["photos"] = conn.execute(
         "SELECT id, url, position FROM business_photos WHERE business_id = %s ORDER BY position, id", (stay_id,)

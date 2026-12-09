@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Animated, Linking, PanResponder, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
+import { Animated, Linking, PanResponder, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 import MapView, { Circle, Marker, Polyline } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -15,6 +15,7 @@ import { useTrips } from '../../src/trips';
 import type { DestinationCard, MapData } from '../../src/types';
 import { C, Chip, type IconName, PressableScale, T, haptic, smooth, useToast } from '../../src/ui';
 import { useAsync } from '../../src/useAsync';
+import { dialog } from '../../src/dialog';
 
 type Cat = 'all' | 'stay' | 'photo' | 'quiet' | 'todo' | 'service';
 const CATS: { key: Cat; label: string }[] = [
@@ -236,7 +237,7 @@ export default function MapScreen() {
       const perm = await Location.requestForegroundPermissionsAsync();
       if (perm.status !== 'granted') {
         setNear(false);
-        Alert.alert('Location is off', 'Allow location access to see what is near you.', [
+        dialog('Location is off', 'Allow location access to see what is near you.', [
           { text: 'Not now', style: 'cancel' },
           { text: 'Open settings', onPress: () => Linking.openSettings() },
         ]);

@@ -990,6 +990,8 @@ export default function Home() {
 
   const notes = useAsync(() => api.notifications().catch(() => []), []);
   const unread = (notes.data ?? []).filter((n) => n.unread).length;
+  const convos = useAsync(() => api.conversations().catch(() => []), []);
+  const newMessages = (convos.data ?? []).reduce((n, c) => n + c.unread, 0);
 
   // Refresh when coming back to Home (the first visit already loads).
   const firstFocus = useRef(true);
@@ -1002,6 +1004,7 @@ export default function Home() {
       bookings.reload(true);
       saved.reload(true);
       notes.reload(true);
+      convos.reload(true);
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []),
   );
@@ -1047,6 +1050,21 @@ export default function Home() {
           </T>
         </View>
         <View style={{ flexDirection: 'row', gap: 10 }}>
+          <PressableScale
+            onPress={() => router.push('/messages')}
+            accessibilityRole="button"
+            accessibilityLabel={newMessages ? `Messages, ${newMessages} new` : 'Messages'}
+            style={styles.bell}
+          >
+            <Ionicons name="chatbubble-ellipses-outline" size={20} color={C.ink} />
+            {newMessages ? (
+              <View style={[styles.bellBadge, { backgroundColor: C.primary }]}>
+                <T size={10} weight="700" color={C.white} style={{ lineHeight: 13 }}>
+                  {newMessages > 9 ? '9+' : newMessages}
+                </T>
+              </View>
+            ) : null}
+          </PressableScale>
           <PressableScale
             onPress={() => router.push('/notifications')}
             accessibilityRole="button"

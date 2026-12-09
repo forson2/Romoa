@@ -1,4 +1,5 @@
 import type {
+  Amenity,
   BizReview,
   Booking,
   BookingDetail,
@@ -6,13 +7,16 @@ import type {
   BusinessMe,
   CancelPolicy,
   ChatMessage,
+  Conversation,
   Dashboard,
   Earnings,
   Extra,
   GuestBooking,
+  HoursSlot,
   Listing,
   Payout,
   Room,
+  RuleKey,
   TeamMember,
   Thread,
   CheckKey,
@@ -231,10 +235,15 @@ export const api = {
   ) => request<Memory>('PUT', `/trips/${encodeURIComponent(tripId)}/memories/${day}`, body),
   deleteMemory: (tripId: string, day: number) => request<void>('DELETE', `/trips/${encodeURIComponent(tripId)}/memories/${day}`),
 
-  // ---------- messages (guest side) ----------
-  messages: (bookingId: string) => request<ChatMessage[]>('GET', `/bookings/${bookingId}/messages`),
-  sendMessage: (bookingId: string, body: string, lang: string) =>
-    request<ChatMessage[]>('POST', `/bookings/${bookingId}/messages`, { body, lang }),
+  // ---------- messages (traveller side) ----------
+  conversations: () => request<Conversation[]>('GET', '/conversations'),
+  startConversation: (businessId: string) => request<Conversation>('POST', '/conversations', { business_id: businessId }),
+  conversation: (id: string) => request<Conversation>('GET', `/conversations/${id}`),
+  messages: (conversationId: string) => request<ChatMessage[]>('GET', `/conversations/${conversationId}/messages`),
+  sendMessage: (conversationId: string, body: string, lang: string) =>
+    request<ChatMessage[]>('POST', `/conversations/${conversationId}/messages`, { body, lang }),
+  muteConversation: (id: string, muted: boolean) => request<Conversation>('PUT', `/conversations/${id}/mute`, { muted }),
+  reportPlace: (id: string, reason: string) => request<{ reported: boolean }>('POST', `/conversations/${id}/report`, { reason }),
 
   // ---------- business side ----------
   biz: {
@@ -267,6 +276,16 @@ export const api = {
         season_pct: number;
         paused: boolean;
         phone: string;
+        tagline: string;
+        amenities: Amenity[];
+        languages: string[];
+        directions: string;
+        open_24h: boolean;
+        hours: HoursSlot[];
+        whatsapp: boolean;
+        rules: Partial<Record<RuleKey, boolean>>;
+        lat: number;
+        lng: number;
       }>,
     ) => request<StayDetail>('PATCH', `/business/listings/${id}`, body),
     submitListing: (id: string) => request<Listing>('POST', `/business/listings/${id}/submit`),
@@ -292,9 +311,14 @@ export const api = {
     report: (id: string, reason: string) => request<{ reported: boolean }>('POST', `/business/bookings/${id}/report`, { reason }),
 
     inbox: () => request<Thread[]>('GET', '/business/inbox'),
-    messages: (bookingId: string) => request<ChatMessage[]>('GET', `/business/bookings/${bookingId}/messages`),
-    sendMessage: (bookingId: string, body: string, lang: string) =>
-      request<ChatMessage[]>('POST', `/business/bookings/${bookingId}/messages`, { body, lang }),
+    messages: (conversationId: string) => request<ChatMessage[]>('GET', `/business/conversations/${conversationId}/messages`),
+    sendMessage: (conversationId: string, body: string, lang: string) =>
+      request<ChatMessage[]>('POST', `/business/conversations/${conversationId}/messages`, { body, lang }),
+    reportGuest: (conversationId: string, reason: string) =>
+      request<{ reported: boolean }>('POST', `/business/conversations/${conversationId}/report`, { reason }),
+    bookingConversation: (bookingId: string) => request<{ conversation_id: string }>('GET', `/business/bookings/${bookingId}/conversation`),
+    uploadLogo: (id: string, data: string, content_type: 'image/jpeg' | 'image/png' | 'image/webp') =>
+      request<StayDetail>('POST', `/business/listings/${id}/logo`, { data, content_type }),
     reviews: () => request<BizReview[]>('GET', '/business/reviews'),
     reply: (reviewId: number, text: string) => request<BizReview>('PUT', `/business/reviews/${reviewId}/reply`, { text }),
 

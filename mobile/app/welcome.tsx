@@ -1,11 +1,12 @@
 import { router } from 'expo-router';
-import { Alert, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { Brand, OutlineButton, Page, PrimaryButton, SocialRow } from '../src/onboarding';
 import { C, FadeIn, PressableScale, T } from '../src/ui';
 import { WelcomeCarousel } from '../src/WelcomeSlides';
+import { dialog } from '../src/dialog';
 
-const legal = () => Alert.alert('Terms and Privacy Policy', 'They will be published here before Romoa launches.');
+const legal = () => dialog('Terms and Privacy Policy', 'They will be published here before Romoa launches.');
 
 export default function Welcome() {
   return (

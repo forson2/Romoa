@@ -1,32 +1,28 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { StyleSheet, TextInput, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { api, errorMessage } from '../../src/api';
-import { Avatar, CheckIn, RequestCard } from '../../src/bizkit';
+import { CheckIn, RequestCard } from '../../src/bizkit';
 import { NEED_LABEL, cash, useBiz } from '../../src/business';
 import { Tag } from '../../src/kit';
-import type { Dashboard, TeamMember } from '../../src/types';
-import { C, Card, ErrorState, FadeIn, PressableScale, Screen, Skeleton, T, haptic, smooth, useToast } from '../../src/ui';
+import type { Dashboard } from '../../src/types';
+import { C, Card, ErrorState, FadeIn, PressableScale, Screen, Skeleton, T, smooth } from '../../src/ui';
 
 export default function BizDashboard() {
-  const toast = useToast();
   const { me } = useBiz();
   const [data, setData] = useState<Dashboard | null>(null);
-  const [team, setTeam] = useState<TeamMember[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [checking, setChecking] = useState<string | null>(null);
-  const [invite, setInvite] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [d, t] = await Promise.all([api.biz.dashboard(), api.biz.team().catch(() => [])]);
+      const d = await api.biz.dashboard();
       smooth();
       setData(d);
-      setTeam(t);
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -47,19 +43,6 @@ export default function BizDashboard() {
     .map((w) => w[0])
     .join('')
     .toUpperCase();
-
-  const addStaff = async () => {
-    if (!invite?.trim()) return;
-    try {
-      setTeam(await api.biz.addStaff(invite.trim()));
-      haptic.success();
-      smooth();
-      setInvite(null);
-      toast('Added to your team');
-    } catch (e) {
-      toast(errorMessage(e), 'error');
-    }
-  };
 
   return (
     <Screen
@@ -87,12 +70,31 @@ export default function BizDashboard() {
               {owner ? `${me?.listings ?? 0} listings` : `Team member · ${me?.owner_name ?? ''}`}
             </T>
           </View>
-          <PressableScale onPress={() => router.replace('/profile')} style={styles.switch} accessibilityLabel="Back to traveller mode">
+          <PressableScale onPress={() => router.push('/business-profile')} style={styles.profileBtn} accessibilityLabel="Business profile">
+            <View style={styles.profileIcon}>
+              <Ionicons name="person" size={14} color={C.primary} />
+            </View>
             <T size={13} weight="700">
-              Traveller ›
+              Profile
             </T>
           </PressableScale>
         </FadeIn>
+
+        {me && me.is_owner && me.listings === 0 ? (
+          <FadeIn style={styles.setup}>
+            <T size={17} weight="700" color={C.white}>
+              Set up your business
+            </T>
+            <T size={13} color="#DBEAFE">
+              Add your details, photos and how you get paid. Travellers can book you once Romoa has checked it.
+            </T>
+            <PressableScale onPress={() => router.push('/business-start')} style={styles.setupBtn}>
+              <T weight="700" color={C.primary}>
+                Start ›
+              </T>
+            </PressableScale>
+          </FadeIn>
+        ) : null}
 
         {error && !data ? (
           <ErrorState message={error} onRetry={load} />
@@ -276,66 +278,6 @@ export default function BizDashboard() {
                     <T weight="700">Edit availability</T>
                   </PressableScale>
                 </View>
-                <Card style={{ padding: 14, gap: 10 }}>
-                  <View style={styles.between}>
-                    <T size={15} weight="700">
-                      Team
-                    </T>
-                    <PressableScale onPress={() => { smooth(); setInvite(invite == null ? '' : null); }}>
-                      <T size={13} weight="700" color={C.primary}>
-                        {invite == null ? '+ Add' : 'Cancel'}
-                      </T>
-                    </PressableScale>
-                  </View>
-                  {team.map((m) => (
-                    <View key={m.id} style={styles.row}>
-                      <Avatar name={m.name} size={34} />
-                      <View style={{ flex: 1 }}>
-                        <T weight="700">{m.is_owner ? `${m.name} (you)` : m.name}</T>
-                        <T size={12} color={C.muted}>
-                          {m.is_owner ? 'Owner' : `${m.email} · bookings, check-in & messages`}
-                        </T>
-                      </View>
-                      {!m.is_owner ? (
-                        <PressableScale
-                          accessibilityLabel={`Remove ${m.name}`}
-                          onPress={async () => {
-                            try {
-                              setTeam(await api.biz.removeStaff(m.id));
-                              smooth();
-                            } catch (e) {
-                              toast(errorMessage(e), 'error');
-                            }
-                          }}
-                        >
-                          <Ionicons name="close-circle-outline" size={22} color={C.faint} />
-                        </PressableScale>
-                      ) : null}
-                    </View>
-                  ))}
-                  {invite != null ? (
-                    <FadeIn style={styles.row}>
-                      <TextInput
-                        value={invite}
-                        onChangeText={setInvite}
-                        placeholder="Their Romoa email"
-                        placeholderTextColor={C.slate}
-                        autoCapitalize="none"
-                        keyboardType="email-address"
-                        style={styles.field}
-                        onSubmitEditing={addStaff}
-                      />
-                      <PressableScale onPress={addStaff} style={styles.checkBtn}>
-                        <T size={13} weight="700" color={C.white}>
-                          Add
-                        </T>
-                      </PressableScale>
-                    </FadeIn>
-                  ) : null}
-                  <T size={12} color={C.faint}>
-                    Staff can accept bookings, check guests in and reply. Only you see earnings and listings.
-                  </T>
-                </Card>
               </View>
             ) : null}
           </>
@@ -347,8 +289,12 @@ export default function BizDashboard() {
 
 const styles = StyleSheet.create({
   pad: { paddingHorizontal: 20, gap: 22 },
+  setup: { padding: 16, borderRadius: 22, backgroundColor: C.primary, gap: 8 },
+  setupBtn: { alignSelf: 'flex-start', height: 40, paddingHorizontal: 16, borderRadius: 20, backgroundColor: C.white, justifyContent: 'center', marginTop: 4 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   logo: { width: 52, height: 52, borderRadius: 16, backgroundColor: '#0EA5E9', alignItems: 'center', justifyContent: 'center' },
+  profileBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 40, paddingLeft: 6, paddingRight: 12, borderRadius: 20, borderWidth: 1, borderColor: C.line, backgroundColor: C.white },
+  profileIcon: { width: 28, height: 28, borderRadius: 14, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },
   switch: { height: 40, paddingHorizontal: 12, borderRadius: 20, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, justifyContent: 'center' },
   stats: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   stat: { width: '48.5%', flexGrow: 1, padding: 12, borderRadius: 18, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, gap: 4 },

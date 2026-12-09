@@ -2,11 +2,12 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Animated, Easing, Linking, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { Animated, Easing, Linking, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
 
 import { api, errorMessage } from '../src/api';
 import { Button, C, Card, ErrorState, FadeIn, H1, H3, Loading, Pill, PressableScale, RoundButton, Screen, T, haptic } from '../src/ui';
 import { useAsync } from '../src/useAsync';
+import { dialog } from '../src/dialog';
 
 const HOLD_MS = 3000;
 
@@ -14,12 +15,12 @@ const HOLD_MS = 3000;
 function call(raw: string) {
   const numbers = raw.split(/\s*(?:or|·|,|\/)\s*/i).map((n) => n.replace(/[^\d+]/g, '')).filter(Boolean);
   const dial = (n: string) =>
-    Linking.openURL(`tel:${n}`).catch(() => Alert.alert('Could not start the call', `Dial ${n} from your phone app.`));
+    Linking.openURL(`tel:${n}`).catch(() => dialog('Could not start the call', `Dial ${n} from your phone app.`));
   if (numbers.length <= 1) {
     dial(numbers[0] ?? raw);
     return;
   }
-  Alert.alert('Which number?', undefined, [...numbers.map((n) => ({ text: `Call ${n}`, onPress: () => dial(n) })), { text: 'Cancel', style: 'cancel' as const }]);
+  dialog('Which number?', 'Pick the number to call.', [...numbers.map((n) => ({ text: `Call ${n}`, onPress: () => dial(n) })), { text: 'Cancel', style: 'cancel' as const }]);
 }
 
 export default function Safety() {
@@ -54,10 +55,10 @@ export default function Safety() {
     haptic.warning();
     const first = place.data?.emergency[0];
     if (!first) {
-      Alert.alert('No local number yet', 'Choose where you are above to see local emergency numbers.');
+      dialog('No local number yet', 'Choose where you are above to see local emergency numbers.');
       return;
     }
-    Alert.alert('Call for help?', `${first.label} in ${place.data?.name}: ${first.number}`, [
+    dialog('Call for help?', `${first.label} in ${place.data?.name}: ${first.number}`, [
       { text: 'Cancel', style: 'cancel' },
       { text: `Call ${first.number}`, style: 'destructive', onPress: () => call(first.number) },
     ]);
@@ -97,7 +98,7 @@ export default function Safety() {
     try {
       const perm = await Location.requestForegroundPermissionsAsync();
       if (perm.status !== 'granted') {
-        Alert.alert('Location is off', 'Allow location access to share where you are.', [
+        dialog('Location is off', 'Allow location access to share where you are.', [
           { text: 'Not now', style: 'cancel' },
           { text: 'Open settings', onPress: () => Linking.openSettings() },
         ]);
@@ -109,7 +110,7 @@ export default function Safety() {
         message: `This is where I am right now: https://maps.google.com/?q=${latitude.toFixed(6)},${longitude.toFixed(6)} (sent from Romoa)`,
       });
     } catch (e) {
-      Alert.alert('Could not share your location', errorMessage(e));
+      dialog('Could not share your location', errorMessage(e));
     } finally {
       setSharing(false);
     }

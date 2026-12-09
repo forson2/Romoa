@@ -1,12 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useRef, useState } from 'react';
-import { Alert, Platform, StyleSheet, Text, TextInput, View, type ViewStyle } from 'react-native';
+import { Platform, StyleSheet, Text, TextInput, View, type ViewStyle } from 'react-native';
 
 import { ApiError } from '../src/api';
 import { useAuth } from '../src/auth';
 import { Field, Page, PrimaryButton, RoundBack, SocialRow, Sub, Title } from '../src/onboarding';
 import { C, FadeIn, PressableScale, T } from '../src/ui';
+import { dialog } from '../src/dialog';
 
 export default function LogIn() {
   const { signIn } = useAuth();
@@ -35,7 +36,7 @@ export default function LogIn() {
   };
 
   const forgot = () =>
-    Alert.alert('Forgot your password?', 'Password reset by email is coming soon.');
+    dialog('Forgot your password?', 'Password reset by email is coming soon.');
 
   return (
     <Page

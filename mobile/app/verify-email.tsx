@@ -1,12 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Animated, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Animated, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { ApiError, errorMessage } from '../src/api';
 import { useAuth } from '../src/auth';
 import { Field, Page, PrimaryButton, StepHeader, Sub, Title } from '../src/onboarding';
 import { C, FadeIn, PressableScale, T } from '../src/ui';
+import { dialog } from '../src/dialog';
 
 const LENGTH = 6;
 const RESEND_SECONDS = 45;
@@ -44,8 +45,8 @@ export default function VerifyEmail() {
     setError(null);
     try {
       const verified = await verifyEmail(value);
-      // Travellers pick what matters to them; businesses go straight in for now.
-      router.replace(verified.role === 'traveller' ? '/needs' : '/');
+      // Travellers pick what matters to them; businesses set up their business.
+      router.replace(verified.role === 'traveller' ? '/needs' : '/business-start');
     } catch (e) {
       setError(errorMessage(e));
       setCode('');
@@ -68,9 +69,9 @@ export default function VerifyEmail() {
       const sent = await resendCode();
       setWait(sent.resend_after_seconds);
       setError(null);
-      Alert.alert('New code sent', `Check ${sent.email}. It can take a minute to arrive.`);
+      dialog('New code sent', `Check ${sent.email}. It can take a minute to arrive.`);
     } catch (e) {
-      Alert.alert('Could not send', errorMessage(e));
+      dialog('Could not send', errorMessage(e));
     }
   };
 
@@ -94,7 +95,7 @@ export default function VerifyEmail() {
   };
 
   const leave = () =>
-    Alert.alert('Leave sign-up?', 'Your account is saved. Log in later to finish with a new code.', [
+    dialog('Leave sign-up?', 'Your account is saved. Log in later to finish with a new code.', [
       { text: 'Stay', style: 'cancel' },
       { text: 'Leave', style: 'destructive', onPress: () => signOut() },
     ]);

@@ -13,6 +13,8 @@ import { Stars, TRAVELLER, ago, serviceMeta, shadowCard } from '../../src/kit';
 import { defaultTime, useAddToPlan } from '../../src/plan';
 import { useTrips } from '../../src/trips';
 import type { TravellerType } from '../../src/types';
+import { messagePlace } from '../../src/messages';
+import { PlaceInfo } from '../../src/placeinfo';
 import { C, Chip, ErrorState, FadeIn, Glass, Loading, PressableScale, RoundButton, Skeleton, T, haptic, smooth, useToast } from '../../src/ui';
 import { useAsync } from '../../src/useAsync';
 
@@ -134,6 +136,10 @@ export default function ServiceScreen() {
               </T>
             </FadeIn>
           ) : null}
+
+          <FadeIn index={1}>
+            <PlaceInfo s={s} />
+          </FadeIn>
 
           <FadeIn index={2} style={styles.facts}>
             {[
@@ -270,7 +276,7 @@ export default function ServiceScreen() {
         <RoundButton icon="chevron-back" label="Back" light onPress={() => (router.canGoBack() ? router.back() : router.replace('/book'))} />
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <RoundButton icon="share-outline" label="Share" light onPress={() => Share.share({ message: `${s.name} — on Romoa` }).catch(() => undefined)} />
-          <RoundButton icon={isSaved ? 'heart' : 'heart-outline'} label={isSaved ? 'Saved' : 'Save'} light onPress={toggleSave} />
+          <RoundButton icon={isSaved ? 'bookmark' : 'bookmark-outline'} label={isSaved ? 'Saved' : 'Save'} light onPress={toggleSave} />
         </View>
       </View>
 
@@ -287,6 +293,14 @@ export default function ServiceScreen() {
               {inPlan ? `In your plan · Day ${inPlan.day + 1} at ${inPlan.at.slice(0, 5)}` : 'Pay the provider on the day'}
             </T>
           </View>
+          <PressableScale
+            onPress={() => messagePlace(s.id, (m) => toast(m, 'error'))}
+            accessibilityRole="button"
+            accessibilityLabel="Message this place"
+            style={styles.msgBtn}
+          >
+            <Ionicons name="chatbubble-ellipses-outline" size={22} color={C.primary} />
+          </PressableScale>
           <PressableScale haptic="firm" onPress={inPlan ? () => router.navigate('/profile') : add} style={[styles.primary, inPlan ? { backgroundColor: '#DCFCE7' } : null]}>
             <T size={15} weight="700" color={inPlan ? '#14532D' : C.white}>
               {inPlan ? '✓ See plan' : '+ Add to my plan'}
@@ -300,6 +314,7 @@ export default function ServiceScreen() {
 }
 
 const styles = StyleSheet.create({
+  msgBtn: { width: 50, height: 50, borderRadius: 16, borderWidth: 1.5, borderColor: C.softLine, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' },
   circle: { position: 'absolute', right: -60, top: -40, width: 220, height: 220, borderRadius: 110, backgroundColor: 'rgba(255,255,255,0.14)' },
   heroIcon: { position: 'absolute', left: 24, bottom: 48, width: 76, height: 76, borderRadius: 24, backgroundColor: 'rgba(255,255,255,0.2)', alignItems: 'center', justifyContent: 'center' },
   sheet: { marginTop: -22, borderTopLeftRadius: 26, borderTopRightRadius: 26, backgroundColor: C.page, padding: 20, paddingTop: 22, gap: 22 },
