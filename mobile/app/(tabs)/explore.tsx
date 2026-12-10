@@ -140,10 +140,10 @@ export default function Explore() {
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState<Need[]>(() => (user?.needs ?? []).filter((n) => n in NEED_NAME));
 
-  // Follow changes made on the "What matters to you" screen.
+  
   useEffect(() => {
     setPicked((user?.needs ?? []).filter((n) => n in NEED_NAME));
-  }, [user?.needs.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [user?.needs.join(',')]); 
 
   const all = places.data ?? [];
   const shown = useMemo(() => all.filter((d) => picked.every((p) => d.needs_available.includes(p))), [all, picked]);
