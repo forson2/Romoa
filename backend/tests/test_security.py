@@ -44,3 +44,15 @@ def test_token_rejects_wrong_secret_and_expiry():
         decode_access_token(expired, SECRET)
     with pytest.raises(InvalidToken):
         decode_access_token("not-a-token", SECRET)
+
+
+def test_admin_step_token_is_not_an_access_token():
+    from app.security import decode_token
+
+    uid = uuid4()
+    step = create_access_token(uid, "admin", SECRET, 5, typ="admin_step")
+    with pytest.raises(InvalidToken):
+        decode_access_token(step, SECRET)
+    assert decode_token(step, SECRET, typ="admin_step")["sub"] == uid
+    full = create_access_token(uid, "admin", SECRET, 5, mfa=True)
+    assert decode_token(full, SECRET)["mfa"] is True

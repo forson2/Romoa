@@ -35,6 +35,7 @@ const CANCEL: { key: CancelPolicy; label: string }[] = [
 const PCTS = [0, 10, 20, 30];
 
 function statusOf(l: Listing): { label: string; bg: string; ink: string } {
+  if (l.status === 'draft' && l.review_note) return { label: 'Fix needed', bg: C.amberSoft, ink: C.amberInk };
   if (l.status === 'draft') return { label: 'Draft', bg: C.bg, ink: C.muted };
   if (l.status === 'pending_review') return { label: 'In review', bg: C.amberSoft, ink: C.amberInk };
   if (l.status === 'suspended') return { label: 'Suspended', bg: '#FEF2F2', ink: '#991B1B' };
@@ -623,8 +624,18 @@ export default function BizListings() {
                 </Card>
               </View>
 
+              {current.status === 'draft' && current.review_note ? (
+                <View style={{ padding: 14, borderRadius: 16, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', gap: 4 }}>
+                  <T size={13} weight="700" color="#78350F">
+                    Romoa asked you to fix one thing
+                  </T>
+                  <T size={14} color="#78350F">
+                    “{current.review_note}”. Fix it, then send it for review again.
+                  </T>
+                </View>
+              ) : null}
               {current.status === 'draft' ? (
-                <Button title="Send for review" icon="paper-plane-outline" onPress={submit} />
+                <Button title={current.review_note ? 'Send for review again' : 'Send for review'} icon="paper-plane-outline" onPress={submit} />
               ) : null}
               <Button title={dirty ? 'Save changes' : '✓ Saved'} kind={dirty ? 'primary' : 'ghost'} loading={saving} disabled={!dirty} onPress={save} />
             </FadeIn>

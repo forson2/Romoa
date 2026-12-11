@@ -42,7 +42,7 @@ def client():
     seed(TEST_DB)
     with psycopg.connect(TEST_DB) as conn:
         conn.execute(
-            "INSERT INTO users (email, full_name, password_hash, role) VALUES ('boss@test.io', 'Boss', %s, 'admin')",
+            "INSERT INTO users (email, full_name, password_hash, role, admin_level) VALUES ('boss@test.io', 'Boss', %s, 'admin', 'owner')",
             (hash_password("admin-password"),),
         )
     from app.main import app
@@ -62,9 +62,26 @@ def amina(client):
     return signin(client, "amina@demo.romoa.app", "romoa-demo-2026")
 
 
+def admin_signin(client, email, password):
+    """Admins: password first, then the 6-digit code from their email."""
+    import app.routers.auth as auth
+
+    codes: list[str] = []
+    original = auth.send_admin_code
+    auth.send_admin_code = lambda to, name, code: codes.append(code)
+    try:
+        step = client.post("/auth/login", json={"email": email, "password": password}).json()
+        assert step["needs_code"] is True
+        r = client.post("/auth/admin/verify", json={"code": codes[-1]}, headers={"Authorization": f"Bearer {step['access_token']}"})
+        assert r.status_code == 200, r.text
+        return {"Authorization": f"Bearer {r.json()['access_token']}"}
+    finally:
+        auth.send_admin_code = original
+
+
 @pytest.fixture(scope="session")
 def admin(client):
-    return signin(client, "boss@test.io", "admin-password")
+    return admin_signin(client, "boss@test.io", "admin-password")
 
 
 def test_health(client):
@@ -563,3 +580,43 @@ def test_business_profile_fields(client):
     public = client.get(f"/stays/{listing['id']}").json()
     assert public["tagline"] == "Family beach hotel" and public["languages"] == ["en", "sw"] and public["phone"] == ""
     assert client.patch(f"/business/listings/{listing['id']}", json={"amenities": ["spaceship"]}, headers=host).status_code == 422
+
+
+def test_admin_needs_the_email_code(client, monkeypatch):
+    codes = []
+    monkeypatch.setattr("app.routers.auth.send_admin_code", lambda to, name, code: codes.append(code))
+    step = client.post("/auth/login", json={"email": "boss@test.io", "password": "admin-password"}).json()
+    assert step["needs_code"] and len(codes) == 1
+    step_h = {"Authorization": f"Bearer {step['access_token']}"}
+    # The step token opens nothing but the code check.
+    assert client.get("/me", headers=step_h).status_code == 401
+    assert client.get("/admin/overview", headers=step_h).status_code == 401
+    wrong = "000000" if codes[-1] != "000000" else "111111"
+    r = client.post("/auth/admin/verify", json={"code": wrong}, headers=step_h)
+    assert r.status_code == 400 and "4 tries left" in r.json()["detail"]["message"]
+    ok = client.post("/auth/admin/verify", json={"code": codes[-1]}, headers=step_h)
+    assert ok.status_code == 200 and ok.json()["user"]["admin_level"] == "owner"
+    # A used code can't be used again.
+    assert client.post("/auth/admin/verify", json={"code": codes[-1]}, headers=step_h).status_code == 410
+
+
+def test_admin_section(client, admin, amina):
+    assert client.get("/admin/overview", headers=amina).status_code == 403
+    for rng in ("today", "week", "month"):
+        o = client.get(f"/admin/overview?range={rng}", headers=admin).json()
+        assert {"todo", "stats", "bars", "places", "activity"} <= o.keys()
+    live = client.get("/admin/businesses?tab=live", headers=admin).json()
+    assert live["counts"]["live"] >= 1
+    bid = live["items"][0]["id"]
+    detail = client.get(f"/admin/businesses/{bid}", headers=admin).json()
+    assert detail["status"] == "verified"
+    assert client.post(f"/admin/businesses/{bid}/suspend", json={"note": "Test"}, headers=admin).json()["status"] == "suspended"
+    assert client.post(f"/admin/businesses/{bid}/approve", json={"needs_checked": False}, headers=admin).json()["status"] == "verified"
+    assert client.get("/admin/reports", headers=admin).status_code == 200
+    assert isinstance(client.get("/admin/bookings?q=RM", headers=admin).json(), list)
+    pay = client.get("/admin/payouts", headers=admin).json()
+    assert "due_cents" in pay
+    people = client.get("/admin/admins", headers=admin).json()
+    assert any(p["me"] for p in people)
+    log = client.get("/admin/activity", headers=admin).json()
+    assert any("Suspended" in a["text"] for a in log)

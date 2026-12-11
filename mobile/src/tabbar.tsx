@@ -33,7 +33,13 @@ function TabIcon({ focused, name, color }: { focused: boolean; name: IconName; c
   );
 }
 
-export function GlassTabBar({ state, navigation, tabs, base = '' }: BottomTabBarProps & { tabs: Record<string, TabMeta>; base?: string }) {
+export function GlassTabBar({
+  state,
+  navigation,
+  tabs,
+  base = '',
+  badges,
+}: BottomTabBarProps & { tabs: Record<string, TabMeta>; base?: string; badges?: Record<string, number> }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const [width, setWidth] = useState(0);
@@ -79,7 +85,16 @@ export function GlassTabBar({ state, navigation, tabs, base = '' }: BottomTabBar
                 router.navigate((route.name === 'index' ? base || '/' : `${base}/${route.name}`) as never);
               }}
             >
-              <TabIcon focused={focused} name={focused ? meta.iconOn : meta.icon} color={color} />
+              <View>
+                <TabIcon focused={focused} name={focused ? meta.iconOn : meta.icon} color={color} />
+                {badges?.[route.name] ? (
+                  <View style={styles.badge} accessibilityLabel={`${badges[route.name]} waiting`}>
+                    <T size={10} weight="700" color="#FFFFFF">
+                      {badges[route.name] > 9 ? '9+' : String(badges[route.name])}
+                    </T>
+                  </View>
+                ) : null}
+              </View>
               <T size={11} weight="700" color={color}>
                 {meta.label}
               </T>
@@ -96,4 +111,18 @@ const styles = StyleSheet.create({
   inner: { flex: 1, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 6 },
   indicator: { position: 'absolute', left: 6, top: 6, bottom: 6, borderRadius: 20, backgroundColor: C.soft },
   item: { flex: 1, height: '100%', alignItems: 'center', justifyContent: 'center', gap: 3 },
+  badge: {
+    position: 'absolute',
+    top: -5,
+    right: -10,
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: 4,
+    borderRadius: 9,
+    backgroundColor: '#DC2626',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+  },
 });

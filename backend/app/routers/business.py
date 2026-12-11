@@ -57,7 +57,7 @@ from .stays import load_stay
 
 router = APIRouter(prefix="/business", tags=["business"])
 
-LISTING_COLS = """b.id, b.kind, b.name, b.status, d.slug AS destination_slug, b.needs_verified,
+LISTING_COLS = """b.id, b.kind, b.name, b.status, d.slug AS destination_slug, b.needs_verified, b.review_note,
   b.created_at, b.submitted_at, b.verified_at, b.paused,
   (SELECT p.url FROM business_photos p WHERE p.business_id = b.id ORDER BY p.position, p.id LIMIT 1) AS cover,
   (SELECT count(*) FROM bookings bk WHERE bk.business_id = b.id AND bk.status IN ('held', 'checked_in', 'completed')

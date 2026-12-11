@@ -6,12 +6,25 @@ import type { CodeSent, Need, User } from './types';
 
 const TOKEN_KEY = 'romoa.token';
 
+/** An admin who typed the right password and now has to type the code we emailed. Kept in memory only. */
+export interface AdminStep {
+  token: string;
+  email: string;
+  name: string;
+  resendAfter: number;
+}
+
 interface AuthState {
   ready: boolean;
   user: User | null;
+  adminStep: AdminStep | null;
   /** The signed-in user's needs, or the needs picked before signing in. */
   needs: Need[];
-  signIn: (email: string, password: string) => Promise<void>;
+  /** Resolves to 'admin_code' when an admin still has to type the emailed code (open /admin-check). */
+  signIn: (email: string, password: string) => Promise<'ok' | 'admin_code'>;
+  adminVerify: (code: string) => Promise<void>;
+  adminResend: () => Promise<CodeSent>;
+  cancelAdmin: () => void;
   signUp: (body: { email: string; password: string; full_name: string; account: 'traveller' | 'business' }) => Promise<void>;
   signOut: () => Promise<void>;
   setNeeds: (needs: Need[]) => Promise<void>;
@@ -28,6 +41,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [guestNeeds, setGuestNeeds] = useState<Need[]>([]);
+  const [adminStep, setAdminStep] = useState<AdminStep | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -74,10 +88,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signIn = useCallback(
     async (email: string, password: string) => {
       const out = await api.login(email, password);
+      if (out.needs_code) {
+        setAdminStep({ token: out.access_token, email: out.user.email, name: out.user.full_name, resendAfter: out.resend_after_seconds ?? 45 });
+        return 'admin_code' as const;
+      }
       await adopt(out.access_token, out.user);
+      return 'ok' as const;
     },
     [adopt],
   );
+
+  const adminVerify = useCallback(
+    async (code: string) => {
+      if (!adminStep) throw new ApiError(401, 'step_expired', 'That took too long. Please log in again.');
+      const out = await api.adminVerify(adminStep.token, code);
+      setAuthToken(out.access_token);
+      await SecureStore.setItemAsync(TOKEN_KEY, out.access_token);
+      setAdminStep(null);
+      setUser(out.user);
+    },
+    [adminStep],
+  );
+
+  const adminResend = useCallback(async () => {
+    if (!adminStep) throw new ApiError(401, 'step_expired', 'That took too long. Please log in again.');
+    return api.adminResend(adminStep.token);
+  }, [adminStep]);
+
+  const cancelAdmin = useCallback(() => setAdminStep(null), []);
 
   const signUp = useCallback(
     async (body: { email: string; password: string; full_name: string; account: 'traveller' | 'business' }) => {
@@ -135,8 +173,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       ready,
       user,
+      adminStep,
       needs: user ? user.needs : guestNeeds,
       signIn,
+      adminVerify,
+      adminResend,
+      cancelAdmin,
       signUp,
       signOut,
       setNeeds,
@@ -145,7 +187,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       resendCode,
       changeEmail,
     }),
-    [ready, user, guestNeeds, signIn, signUp, signOut, setNeeds, updateProfile, verifyEmail, resendCode, changeEmail],
+    [ready, user, adminStep, guestNeeds, signIn, adminVerify, adminResend, cancelAdmin, signUp, signOut, setNeeds, updateProfile, verifyEmail, resendCode, changeEmail],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -28,6 +28,7 @@ RULE_STATUS: dict[str, int] = {
     "listing_incomplete": 422,
     "cannot_book_own_listing": 422,
     "amount_mismatch": 400,
+    "bad_amount": 422,
 }
 
 

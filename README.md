@@ -53,7 +53,7 @@ pip install -r requirements-dev.txt
 cp .env.example .env                      # then set ROMOA_JWT_SECRET to a long random value
 python -m app.migrate                     # create the tables
 python -m app.seed                        # sample destinations, stays and demo sign-ins
-python -m app.create_admin you@example.com "Your Name"
+python -m app.make_admin you+admin@example.com "Your Name"   # your admin account (asks for its password)
 uvicorn app.main:app --reload --host 0.0.0.0     # --host lets your phone reach it
 ```
 
@@ -61,6 +61,23 @@ Then run the app on your phone: see **mobile/README.md**.
 
 Open http://localhost:8000/docs to try every endpoint in the browser.
 Demo sign-ins (password `romoa-demo-2026`): `amina@demo.romoa.app` (traveller), `hosts@demo.romoa.app` (business).
+
+## Admins
+
+Admins use the same app and log-in screen. After the password, Romoa emails a 6-digit code, every time.
+Five wrong codes lock admin sign-in for 15 minutes. An admin account only opens the admin section.
+Nobody can become an admin through sign-up; only someone with access to the server can make one:
+
+```bash
+python -m app.make_admin EMAIL "FULL NAME"           # new admin (the first one becomes the owner)
+python -m app.make_admin EMAIL "FULL NAME" --owner   # owners can also change the booking fee
+python -m app.make_admin EMAIL --password            # set a new password
+python -m app.make_admin EMAIL --remove              # take admin access away
+python -m app.make_admin --list
+```
+
+Use an email that isn't already a traveller or business account (Gmail's `you+admin@gmail.com` works).
+Every admin action is kept in the activity log.
 
 ## Tests
 

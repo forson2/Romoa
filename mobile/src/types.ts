@@ -38,6 +38,8 @@ export interface User {
   business_name: string | null;
   business_kind: BusinessKind | null;
   city: string | null;
+  /** Admins only: owners can also change the booking fee. */
+  admin_level?: 'owner' | 'support' | null;
   created_at: string;
 }
 
@@ -50,6 +52,9 @@ export interface TokenOut {
   access_token: string;
   token_type: 'bearer';
   user: User;
+  /** Admins: the token only lets them type the code we emailed (then the real token comes back). */
+  needs_code?: boolean;
+  resend_after_seconds?: number | null;
 }
 
 export interface Destination {
@@ -450,6 +455,8 @@ export interface Listing {
   kind: BusinessKind;
   name: string;
   status: 'draft' | 'pending_review' | 'verified' | 'suspended';
+  /** What Romoa asked them to fix, when the listing was sent back. */
+  review_note?: string;
   destination_slug: string | null;
   needs_verified: boolean;
   created_at: string;
@@ -588,4 +595,119 @@ export interface TeamMember {
   name: string;
   email: string;
   is_owner: boolean;
+}
+
+// ---------- admin ----------
+export type ListingStatus = 'draft' | 'pending_review' | 'verified' | 'suspended';
+export type AdminRange = 'today' | 'week' | 'month';
+export type AdminBizTab = 'waiting' | 'live' | 'suspended';
+export type ReportOutcome = 'dismiss' | 'warn' | 'suspend';
+
+export interface AdminOverview {
+  todo: {
+    waiting: number;
+    oldest_wait_hours: number | null;
+    reports: number;
+    report_note: string | null;
+    payouts_cents: number;
+    payouts_count: number;
+    payday: string;
+  };
+  stats: { bookings: number; bookings_prev: number; paid_cents: number; fee_cents: number; travellers: number; businesses: number };
+  bars: { label: string; n: number }[];
+  places: { name: string; n: number }[];
+  activity: AdminActivity[];
+  fee_percent: number;
+}
+
+export interface AdminActivity {
+  who: string;
+  mine: boolean;
+  text: string;
+  at: string;
+}
+
+export interface AdminBizRow {
+  id: string;
+  name: string;
+  kind: BusinessKind;
+  city: string | null;
+  owner_name: string;
+  owner_email: string;
+  status: ListingStatus;
+  submitted_at: string | null;
+  verified_at: string | null;
+  waiting_hours: number | null;
+  photo_count: number;
+  reports: number;
+  bookings: number;
+}
+
+export interface AdminBizDetail extends AdminBizRow {
+  about: string;
+  address: string;
+  phone: string;
+  needs_supported: Need[];
+  needs_verified: boolean;
+  review_note: string;
+  photos: string[];
+  docs: { kind: 'reg' | 'id' | 'tax'; url: string; uploaded_at: string }[];
+  payout_set: boolean;
+}
+
+export interface AdminReport {
+  id: number;
+  reason: string;
+  created_at: string;
+  by_guest: boolean;
+  reporter: string;
+  target: string;
+  target_kind: 'business' | 'traveller';
+  business_id: string | null;
+  lines: { who: string; from_guest: boolean; body: string; at: string }[];
+  history: string;
+  outcome: ReportOutcome | null;
+  resolved_at: string | null;
+  resolved_by: string | null;
+}
+
+export interface AdminBookingRow {
+  id: string;
+  ref: string;
+  guest: string;
+  place: string;
+  check_in: string;
+  check_out: string;
+  total_cents: number;
+  refund_cents: number;
+  currency: string;
+  status: BookingStatus;
+}
+
+export interface AdminBookingDetail extends AdminBookingRow {
+  guest_email: string;
+  place_id: string;
+  fee_cents: number;
+  payout_cents: number;
+  paid_with: string | null;
+  events: { text: string; at: string }[];
+  can_refund: boolean;
+  refundable_cents: number;
+}
+
+export interface AdminPayouts {
+  payday: string;
+  due_cents: number;
+  items: { owner_id: string; name: string; to: string; cents: number; payday: string; sent: boolean; sent_at: string | null }[];
+  test_mode: boolean;
+}
+
+export interface AdminPerson {
+  id: string;
+  name: string;
+  email: string;
+  level: 'owner' | 'support';
+  last_seen_at: string | null;
+  me: boolean;
+  active: boolean;
 }

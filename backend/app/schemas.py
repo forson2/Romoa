@@ -67,6 +67,7 @@ class UserOut(Out):
     business_name: str | None
     business_kind: Kind | None
     city: str | None
+    admin_level: Literal["owner", "support"] | None = None
     created_at: datetime
 
 
@@ -74,6 +75,13 @@ class TokenOut(BaseModel):
     access_token: str
     token_type: Literal["bearer"] = "bearer"
     user: UserOut
+    # Admins: the token above only lets them type the emailed code (POST /auth/admin/verify).
+    needs_code: bool = False
+    resend_after_seconds: int | None = None
+
+
+class AdminCodeIn(BaseModel):
+    code: Annotated[str, StringConstraints(pattern=r"^\d{6}$")]
 
 
 class ProfileIn(BaseModel):
@@ -451,6 +459,8 @@ class ListingOut(Out):
     paused: bool = False
     cover: str | None = None
     bookings_month: int = 0
+    # Set when Romoa sent the listing back: what to fix before sending it again.
+    review_note: str = ""
 
 
 class PhotoIn(BaseModel):
@@ -1051,3 +1061,201 @@ class BizThreadOut(BaseModel):
     last_from_guest: bool
     last_at: datetime
     unread: int
+
+
+# ---------- admin section ----------
+AdminRange = Literal["today", "week", "month"]
+AdminBizTab = Literal["waiting", "live", "suspended"]
+ReportOutcome = Literal["dismiss", "warn", "suspend"]
+
+
+class AdminTodo(BaseModel):
+    waiting: int
+    oldest_wait_hours: int | None
+    reports: int
+    report_note: str | None
+    payouts_cents: int
+    payouts_count: int
+    payday: date
+
+
+class AdminStats(BaseModel):
+    bookings: int
+    bookings_prev: int
+    paid_cents: int
+    fee_cents: int
+    travellers: int
+    businesses: int
+
+
+class AdminBar(BaseModel):
+    label: str
+    n: int
+
+
+class AdminPlace(BaseModel):
+    name: str
+    n: int
+
+
+class AdminActivity(Out):
+    who: str
+    mine: bool
+    text: str
+    at: datetime
+
+
+class AdminOverview(BaseModel):
+    todo: AdminTodo
+    stats: AdminStats
+    bars: list[AdminBar]
+    places: list[AdminPlace]
+    activity: list[AdminActivity]
+    fee_percent: float
+
+
+class AdminBizRow(Out):
+    id: UUID
+    name: str
+    kind: Kind
+    city: str | None
+    owner_name: str
+    owner_email: str
+    status: ListingStatus
+    submitted_at: datetime | None
+    verified_at: datetime | None
+    waiting_hours: int | None
+    photo_count: int
+    reports: int
+    bookings: int
+
+
+class AdminBizList(BaseModel):
+    counts: dict[str, int]
+    items: list[AdminBizRow]
+
+
+class AdminDoc(Out):
+    kind: Literal["reg", "id", "tax"]
+    url: str
+    uploaded_at: datetime
+
+
+class AdminBizDetail(AdminBizRow):
+    about: str
+    address: str
+    phone: str
+    needs_supported: list[Need]
+    needs_verified: bool
+    review_note: str
+    photos: list[str]
+    docs: list[AdminDoc]
+    payout_set: bool
+
+
+class AdminVerifyIn(BaseModel):
+    needs_checked: bool = False
+
+
+class AdminNoteIn(BaseModel):
+    note: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=300)]
+
+
+class AdminLine(BaseModel):
+    who: str
+    from_guest: bool
+    body: str
+    at: datetime
+
+
+class AdminReportOut(Out):
+    id: int
+    reason: str
+    created_at: datetime
+    by_guest: bool
+    reporter: str
+    target: str
+    target_kind: Literal["business", "traveller"]
+    business_id: UUID | None
+    lines: list[AdminLine]
+    history: str
+    outcome: ReportOutcome | None
+    resolved_at: datetime | None
+    resolved_by: str | None
+
+
+class AdminReportList(BaseModel):
+    open: int
+    items: list[AdminReportOut]
+
+
+class AdminResolveIn(BaseModel):
+    outcome: ReportOutcome
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)] = ""
+
+
+class AdminBookingRow(Out):
+    id: UUID
+    ref: str
+    guest: str
+    place: str
+    check_in: date
+    check_out: date
+    total_cents: int
+    refund_cents: int
+    currency: str
+    status: BookingStatus
+
+
+class AdminEvent(Out):
+    text: str
+    at: datetime
+
+
+class AdminBookingDetail(AdminBookingRow):
+    guest_email: str
+    place_id: UUID
+    fee_cents: int
+    payout_cents: int
+    paid_with: str | None
+    events: list[AdminEvent]
+    can_refund: bool
+    refundable_cents: int
+
+
+class AdminRefundIn(BaseModel):
+    amount_cents: int = Field(gt=0)
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)] = ""
+
+
+class AdminPayoutRow(BaseModel):
+    owner_id: UUID
+    name: str
+    to: str
+    cents: int
+    payday: date
+    sent: bool
+    sent_at: datetime | None
+
+
+class AdminPayouts(BaseModel):
+    payday: date
+    due_cents: int
+    items: list[AdminPayoutRow]
+    test_mode: bool
+
+
+class AdminPayoutIn(BaseModel):
+    owner_id: UUID
+    payday: date
+    sent: bool = True
+
+
+class AdminPerson(Out):
+    id: UUID
+    name: str
+    email: str
+    level: Literal["owner", "support"]
+    last_seen_at: datetime | None
+    me: bool
+    active: bool

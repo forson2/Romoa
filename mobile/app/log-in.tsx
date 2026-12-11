@@ -27,7 +27,8 @@ export default function LogIn() {
     setBusy(true);
     try {
       // On success the layout opens Home (or the email code screen if the email isn't verified yet).
-      await signIn(email.trim(), password);
+      // Admins type a code from their email first.
+      if ((await signIn(email.trim(), password)) === 'admin_code') router.push('/admin-check');
     } catch (err) {
       setErrors({ form: err instanceof ApiError ? err.message : 'Something went wrong. Please try again.' });
     } finally {

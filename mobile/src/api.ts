@@ -1,4 +1,16 @@
 import type {
+  AdminActivity,
+  AdminBizDetail,
+  AdminBizRow,
+  AdminBizTab,
+  AdminBookingDetail,
+  AdminBookingRow,
+  AdminOverview,
+  AdminPayouts,
+  AdminPerson,
+  AdminRange,
+  AdminReport,
+  ReportOutcome,
   Amenity,
   BizReview,
   Booking,
@@ -82,7 +94,7 @@ function queryString(query?: Query): string {
   return parts.length ? `?${parts.join('&')}` : '';
 }
 
-async function request<T>(method: string, path: string, body?: unknown, query?: Query): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, query?: Query, token?: string): Promise<T> {
   const controller = new AbortController();
   const payload = body !== undefined ? JSON.stringify(body) : undefined;
   // Photos take longer to send than ordinary requests.
@@ -94,7 +106,7 @@ async function request<T>(method: string, path: string, body?: unknown, query?: 
       headers: {
         Accept: 'application/json',
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+        ...((token ?? authToken) ? { Authorization: `Bearer ${token ?? authToken}` } : {}),
       },
       body: payload,
       signal: controller.signal,
@@ -126,6 +138,32 @@ export type ProfileUpdate = Partial<
 const needsQuery = (needs: Need[] | undefined): Query => (needs && needs.length ? { needs } : {});
 
 export const api = {
+  /** Admin sign-in, step 2: the 6-digit code from the email, sent with the short-lived step token. */
+  adminVerify: (stepToken: string, code: string) => request<TokenOut>('POST', '/auth/admin/verify', { code }, undefined, stepToken),
+  adminResend: (stepToken: string) => request<CodeSent>('POST', '/auth/admin/resend', undefined, undefined, stepToken),
+  admin: {
+    overview: (range: AdminRange) => request<AdminOverview>('GET', '/admin/overview', undefined, { range }),
+    activity: (limit = 50) => request<AdminActivity[]>('GET', '/admin/activity', undefined, { limit }),
+    businesses: (tab: AdminBizTab) =>
+      request<{ counts: Record<AdminBizTab, number>; items: AdminBizRow[] }>('GET', '/admin/businesses', undefined, { tab }),
+    business: (id: string) => request<AdminBizDetail>('GET', `/admin/businesses/${id}`),
+    approve: (id: string, needs_checked: boolean) => request<AdminBizDetail>('POST', `/admin/businesses/${id}/approve`, { needs_checked }),
+    askChanges: (id: string, note: string) => request<AdminBizDetail>('POST', `/admin/businesses/${id}/ask-changes`, { note }),
+    suspend: (id: string, note: string) => request<AdminBizDetail>('POST', `/admin/businesses/${id}/suspend`, { note }),
+    reports: (done: boolean) => request<{ open: number; items: AdminReport[] }>('GET', '/admin/reports', undefined, { done: String(done) }),
+    resolve: (id: number, outcome: ReportOutcome) => request<AdminReport>('POST', `/admin/reports/${id}/resolve`, { outcome }),
+    reopen: (id: number) => request<AdminReport>('POST', `/admin/reports/${id}/reopen`),
+    bookings: (q: string) => request<AdminBookingRow[]>('GET', '/admin/bookings', undefined, { q }),
+    booking: (id: string) => request<AdminBookingDetail>('GET', `/admin/bookings/${id}`),
+    refund: (id: string, amount_cents: number, note = '') =>
+      request<AdminBookingDetail>('POST', `/admin/bookings/${id}/refund-part`, { amount_cents, note }),
+    payouts: () => request<AdminPayouts>('GET', '/admin/payouts'),
+    markPayout: (owner_id: string, payday: string, sent: boolean) =>
+      request<AdminPayouts>('POST', '/admin/payouts/mark', { owner_id, payday, sent }),
+    admins: () => request<AdminPerson[]>('GET', '/admin/admins'),
+    fee: () => request<{ bps: number; percent: number }>('GET', '/admin/settings/fee'),
+    setFee: (bps: number) => request<{ bps: number; percent: number }>('PUT', '/admin/settings/fee', { bps }),
+  },
   register: (body: { email: string; password: string; full_name: string; account: 'traveller' | 'business' }) =>
     request<TokenOut>('POST', '/auth/register', body),
   login: (email: string, password: string) => request<TokenOut>('POST', '/auth/login', { email, password }),

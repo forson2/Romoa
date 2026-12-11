@@ -47,24 +47,34 @@ def verify_password(password: str, stored: str) -> bool:
     return hmac.compare_digest(actual, expected)
 
 
-def create_access_token(user_id: UUID | str, role: str, secret: str, ttl_minutes: int) -> str:
+def create_access_token(user_id: UUID | str, role: str, secret: str, ttl_minutes: int, *, typ: str = "access", mfa: bool = False) -> str:
+    """typ "access" opens the API. typ "admin_step" only lets an admin type their emailed code.
+    mfa marks an admin token made after the code was typed; admin tokens without it are refused."""
     now = datetime.now(UTC)
     payload = {
         "sub": str(user_id),
         "role": role,
-        "typ": "access",
+        "typ": typ,
         "iat": now,
         "exp": now + timedelta(minutes=ttl_minutes),
     }
+    if mfa:
+        payload["mfa"] = True
     return jwt.encode(payload, secret, algorithm=_ALGORITHM)
 
 
-def decode_access_token(token: str, secret: str) -> UUID:
-    """Return the user id inside a valid token."""
+def decode_token(token: str, secret: str, typ: str = "access") -> dict:
+    """Return the claims of a valid token of the given type, with "sub" as a UUID."""
     try:
         payload = jwt.decode(token, secret, algorithms=[_ALGORITHM], options={"require": ["exp", "sub"]})
-        if payload.get("typ") != "access":
+        if payload.get("typ") != typ:
             raise InvalidToken
-        return UUID(payload["sub"])
+        payload["sub"] = UUID(payload["sub"])
+        return payload
     except (jwt.PyJWTError, ValueError, KeyError) as exc:
         raise InvalidToken from exc
+
+
+def decode_access_token(token: str, secret: str) -> UUID:
+    """Return the user id inside a valid access token."""
+    return decode_token(token, secret)["sub"]
