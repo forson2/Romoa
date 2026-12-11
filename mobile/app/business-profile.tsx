@@ -493,8 +493,12 @@ export default function BusinessProfile() {
                   {user?.full_name} · {user?.email}
                 </T>
                 <View style={styles.row}>
-                  <Button title="Edit my details" kind="ghost" style={{ flex: 1 }} onPress={() => router.push('/edit-profile')} />
-                  <Button title="Log out" kind="ghost" style={{ flex: 1 }} onPress={account} />
+                  <View style={{ flex: 1 }}>
+                    <Button title="Edit my details" kind="ghost" onPress={() => router.push('/edit-profile')} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Button title="Log out" kind="ghost" onPress={account} />
+                  </View>
                 </View>
               </Card>
             </FadeIn>

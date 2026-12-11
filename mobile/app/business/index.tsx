@@ -4,6 +4,8 @@ import { useCallback, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { api, errorMessage } from '../../src/api';
+import { useAuth } from '../../src/auth';
+import { dialog } from '../../src/dialog';
 import { CheckIn, RequestCard } from '../../src/bizkit';
 import { NEED_LABEL, cash, useBiz } from '../../src/business';
 import { Tag } from '../../src/kit';
@@ -12,6 +14,17 @@ import { C, Card, ErrorState, FadeIn, PressableScale, Screen, Skeleton, T, smoot
 
 export default function BizDashboard() {
   const { me } = useBiz();
+  const { signOut } = useAuth();
+  const logOut = () =>
+    dialog(
+      'Log out?',
+      'Your listings, bookings and messages stay saved. Log back in any time.',
+      [
+        { text: 'Stay', style: 'cancel' },
+        { text: 'Log out', style: 'destructive', onPress: () => signOut() },
+      ],
+      'log-out-outline',
+    );
   const [data, setData] = useState<Dashboard | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -77,6 +90,9 @@ export default function BizDashboard() {
             <T size={13} weight="700">
               Profile
             </T>
+          </PressableScale>
+          <PressableScale onPress={logOut} style={styles.logoutBtn} accessibilityRole="button" accessibilityLabel="Log out">
+            <Ionicons name="log-out-outline" size={20} color={C.muted} />
           </PressableScale>
         </FadeIn>
 
@@ -293,6 +309,7 @@ const styles = StyleSheet.create({
   setupBtn: { alignSelf: 'flex-start', height: 40, paddingHorizontal: 16, borderRadius: 20, backgroundColor: C.white, justifyContent: 'center', marginTop: 4 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   logo: { width: 52, height: 52, borderRadius: 16, backgroundColor: '#0EA5E9', alignItems: 'center', justifyContent: 'center' },
+  logoutBtn: { width: 40, height: 40, borderRadius: 20, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' },
   profileBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 40, paddingLeft: 6, paddingRight: 12, borderRadius: 20, borderWidth: 1, borderColor: C.line, backgroundColor: C.white },
   profileIcon: { width: 28, height: 28, borderRadius: 14, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },
   switch: { height: 40, paddingHorizontal: 12, borderRadius: 20, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, justifyContent: 'center' },

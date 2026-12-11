@@ -125,7 +125,10 @@ export function DialogHost() {
                   onPress={() => close(b)}
                   haptic={isCancel ? false : 'select'}
                   accessibilityRole="button"
-                  style={[styles.btn, row && { flex: 1 }, isCancel ? styles.cancel : danger ? styles.danger : styles.primary]}
+                  accessibilityLabel={b.text}
+                  // Side by side, the touch area itself must share the row; otherwise it shrinks to nothing.
+                  outerStyle={row ? { flex: 1 } : { alignSelf: 'stretch' }}
+                  style={[styles.btn, isCancel ? styles.cancel : danger ? styles.danger : styles.primary]}
                 >
                   <T size={15} weight="700" color={isCancel ? C.ink : C.white}>
                     {b.text}
