@@ -16,7 +16,7 @@ import { C, FadeIn, type IconName, PressableScale, Skeleton, T, haptic, smooth, 
 import { useAsync } from '../../src/useAsync';
 import { type DayWeather, forecast } from '../../src/weather';
 
-// ---------- small helpers ----------
+
 
 function greeting(): string {
   const h = new Date().getHours();
