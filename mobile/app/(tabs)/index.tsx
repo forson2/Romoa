@@ -114,7 +114,6 @@ function TripCard({ trip }: { trip: TripDetail }) {
   );
 }
 
-/** The trip card for a stay you booked without making a trip. */
 function BookingCard({ b }: { b: Booking }) {
   const days = daysUntil(b.check_in);
   const when = b.status === 'checked_in' ? 'Happening now' : days <= 0 ? 'Today' : days === 1 ? 'Tomorrow' : `in ${days} days`;
