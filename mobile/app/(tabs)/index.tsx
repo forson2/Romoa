@@ -66,7 +66,6 @@ function Check({ on }: { on: boolean }) {
   );
 }
 
-// ---------- the top card ----------
 
 function TripCard({ trip }: { trip: TripDetail }) {
   const stay = trip.bookings.find(LIVE);
