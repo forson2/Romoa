@@ -216,7 +216,7 @@ export default function BusinessStart() {
                     photos[i] ? (
                       <Image key={i} source={{ uri: mediaUrl(photos[i]) }} style={styles.photo} />
                     ) : (
-                      <PressableScale key={i} onPress={addPhoto} style={[styles.photo, styles.addPhoto]}>
+                      <PressableScale key={i} onPress={addPhoto} outerStyle={{ flex: 1 }} style={[styles.photo, styles.addPhoto, { flex: 0 }]} accessibilityRole="button" accessibilityLabel="Add a photo">
                         <T size={13} weight="700" color={C.muted}>
                           + Photo
                         </T>

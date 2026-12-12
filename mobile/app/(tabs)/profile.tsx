@@ -196,7 +196,7 @@ function DayBlock({ trip, day, last }: { trip: TripDetail; day: number; last: bo
   const sub = items.length ? `${items.length} ${items.length === 1 ? 'thing' : 'things'} planned` : day === 0 ? 'Arrival day' : isLastDay ? 'Going home' : 'Free day';
 
   return (
-    <Step n={String(day + 3)} color={C.primary} last={last}>
+    <Step n={String(day + 2)} color={C.primary} last={last}>
       <View>
         <T size={16} weight="700">
           {dayTitle(trip, day)}
@@ -509,13 +509,15 @@ function Planner() {
 
   return (
     <View style={{ gap: 18 }}>
-      <View style={{ paddingHorizontal: 24 }}>
-        <PlanForMeCard />
-      </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 24 }}>
         <PressableScale haptic="firm" onPress={() => router.push('/trip/new')} style={styles.newTrip}>
           <T size={14} weight="700" color={C.primary}>
             + New trip
+          </T>
+        </PressableScale>
+        <PressableScale haptic="firm" onPress={() => router.push('/plan-for-me')} style={styles.newTrip} accessibilityLabel="Plan a new trip for me">
+          <T size={14} weight="700" color={C.primary}>
+            ✨ New trip for me
           </T>
         </PressableScale>
         {trips.map((t) => (
@@ -556,6 +558,9 @@ function Planner() {
               <Animated.View style={[styles.fill, { width: bar.interpolate({ inputRange: [0, 100], outputRange: ['0%', '100%'] }) }]} />
             </View>
           </View>
+
+          {/* Pick a day, say what you want, Romoa fills it. */}
+          <PlanDay trip={trip} />
 
           <View>
             <Step n="1" color="#F59E0B">
@@ -657,10 +662,6 @@ function Planner() {
                   </PressableScale>
                 ))}
               </View>
-            </Step>
-
-            <Step n="2" color="#6D28D9">
-              <PlanDay trip={trip} />
             </Step>
 
             {Array.from({ length: trip.day_count }, (_, d) => (

@@ -17,7 +17,6 @@ import { useAsync } from '../../src/useAsync';
 import { type DayWeather, forecast } from '../../src/weather';
 
 
-
 function greeting(): string {
   const h = new Date().getHours();
   return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
@@ -164,17 +163,10 @@ function PlanCta() {
           </T>
         </View>
       </View>
-      <View style={{ flexDirection: 'row', gap: 8 }}>
-        <View style={[styles.ctaBtn, { flex: 1 }]}>
-          <T size={15} weight="700" color={C.white}>
-            + Plan a trip
-          </T>
-        </View>
-        <PressableScale haptic="firm" onPress={() => router.push('/plan-for-me')} accessibilityRole="button" style={[styles.ctaBtn, styles.ctaMagic]}>
-          <T size={15} weight="700" color={C.primary}>
-            ✨ Plan it for me
-          </T>
-        </PressableScale>
+      <View style={styles.ctaBtn}>
+        <T size={15} weight="700" color={C.white}>
+          + Plan a trip
+        </T>
       </View>
     </PressableScale>
   );
@@ -1241,7 +1233,6 @@ const styles = StyleSheet.create({
   tools: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 24, marginTop: -6 },
   tool: { alignItems: 'center', gap: 6, width: 74 },
   toolIcon: { width: 54, height: 54, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
-  ctaMagic: { flex: 1, backgroundColor: C.white, borderWidth: 1.5, borderColor: C.softLine },
   bell: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' },
   avatar: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   search: { height: 54, borderRadius: 18, borderWidth: 1.5, borderColor: C.line, backgroundColor: C.white, flexDirection: 'row', alignItems: 'center', paddingLeft: 16, paddingRight: 6, gap: 10 },

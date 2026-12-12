@@ -278,7 +278,7 @@ export default function Translate() {
 
 function Action({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
   return (
-    <PressableScale onPress={onPress} style={styles.action} accessibilityLabel={label}>
+    <PressableScale onPress={onPress} outerStyle={{ flex: 1 }} style={styles.action} accessibilityRole="button" accessibilityLabel={label}>
       <Ionicons name={icon} size={17} color={C.white} />
       <T size={13} weight="700" color={C.white}>
         {label}
@@ -297,7 +297,7 @@ const styles = StyleSheet.create({
   input: { minHeight: 70, fontSize: 18, color: C.ink, textAlignVertical: 'top', backgroundColor: C.bg, borderRadius: 14, padding: 12 },
   go: { height: 48, borderRadius: 999, backgroundColor: C.primary, alignItems: 'center', justifyContent: 'center' },
   actions: { flexDirection: 'row', gap: 8, marginTop: 4 },
-  action: { flex: 1, height: 40, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.16)', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  action: { height: 40, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.16)', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   phrase: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12 },
   divider: { borderTopWidth: 1, borderTopColor: C.line },
   listen: { width: 38, height: 38, borderRadius: 19, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },

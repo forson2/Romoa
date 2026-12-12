@@ -6,9 +6,12 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AuthProvider, useAuth } from '../src/auth';
 import { DialogHost } from '../src/dialog';
+import { guardDoubleTaps } from '../src/nav';
 import { Splash } from '../src/Splash';
 import { TripsProvider } from '../src/trips';
 import { C, ToastProvider } from '../src/ui';
+
+guardDoubleTaps();
 
 // Screens you can see without an account. Everything else needs you signed in.
 const PUBLIC = ['welcome', 'sign-up', 'log-in', 'admin-check'];
