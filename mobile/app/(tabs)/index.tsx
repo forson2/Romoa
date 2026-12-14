@@ -167,10 +167,7 @@ function PlanCta() {
         </T>
       </View>
     </PressableScale>
-  );
-}
 
-/** During the trip: what you're doing now and what's next. */
 function TodayCard({ trip, day, weather }: { trip: TripDetail; day: number; weather?: DayWeather }) {
   const { run } = useTrips();
   const toast = useToast();
