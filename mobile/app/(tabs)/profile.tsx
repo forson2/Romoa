@@ -9,7 +9,7 @@ import { api, errorMessage } from '../../src/api';
 import { useAuth } from '../../src/auth';
 import { STATUS, hhmm, money, needInfo, shortDate } from '../../src/format';
 import { SPOT, type SpotKind, daysUntil, shadowSoft } from '../../src/kit';
-import { dayTitle } from '../../src/plan';
+import { costLabel, dayCost, dayTitle, parseAmount, tripTotal } from '../../src/plan';
 import { checklist, tripLabel, useTrips } from '../../src/trips';
 import type { CheckKey, PlaceKind, PlanItem, TripDetail } from '../../src/types';
 import { C, Chip, ErrorState, FadeIn, PressableScale, Segmented, Skeleton, T, haptic, smooth, useToast } from '../../src/ui';
@@ -20,7 +20,6 @@ type Pane = 'plans' | 'bookings' | 'safety' | 'settings';
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const BUDGET: Record<string, string> = { low: 'Budget', mid: 'Mid-range', high: 'Luxury' };
 const INTEREST_LABEL: Record<string, string> = { beach: 'Beaches', nature: 'Nature', adventure: 'Adventure', culture: 'Culture', night: 'Nightlife', spa: 'Spa' };
-const AI_CHIPS = ['Calm beach day with the kids, halal lunch', 'Culture and history, then a quiet spa', 'Sunset boat trip and golden hour photos'];
 
 function maskEmail(e: string): string {
   const [name, domain] = e.split('@');
@@ -52,14 +51,16 @@ function ItemRow({ trip, item, editing, onEdit }: { trip: TripDetail; item: Plan
   const toast = useToast();
   const [time, setTime] = useState(hhmm(item.at));
   const [title, setTitle] = useState(item.title);
+  const [cost, setCost] = useState(item.cost_cents ? String(item.cost_cents / 100) : '');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (editing) {
       setTime(hhmm(item.at));
       setTitle(item.title);
+      setCost(item.cost_cents ? String(item.cost_cents / 100) : '');
     }
-  }, [editing, item.at, item.title]);
+  }, [editing, item.at, item.title, item.cost_cents]);
 
   const save = async () => {
     if (!TIME.test(time)) {
@@ -68,9 +69,16 @@ function ItemRow({ trip, item, editing, onEdit }: { trip: TripDetail; item: Plan
       return;
     }
     if (!title.trim()) return;
+    const cents = parseAmount(cost);
+    if (cents == null) {
+      haptic.error();
+      toast('Type the cost as a number, like 25 or 12.50.', 'error');
+      return;
+    }
     setBusy(true);
     try {
-      await run((id) => api.updatePlanItem(id, item.id, { at: time, title: title.trim() }));
+      const changed = cents !== item.cost_cents;
+      await run((id) => api.updatePlanItem(id, item.id, { at: time, title: title.trim(), ...(changed ? { cost_cents: cents } : {}) }));
       haptic.success();
       Keyboard.dismiss();
       onEdit();
@@ -113,7 +121,7 @@ function ItemRow({ trip, item, editing, onEdit }: { trip: TripDetail; item: Plan
           </T>
           {item.note || item.cost_cents ? (
             <T size={12} color={C.muted} lines={2}>
-              {[item.note, item.cost_cents ? money(item.cost_cents, trip.currency) : null].filter(Boolean).join(' · ')}
+              {[item.note, item.cost_cents ? costLabel(item.cost_cents, trip.currency, !!item.cost_estimated) : null].filter(Boolean).join(' · ')}
             </T>
           ) : null}
         </View>
@@ -135,6 +143,26 @@ function ItemRow({ trip, item, editing, onEdit }: { trip: TripDetail; item: Plan
             <TextInput value={time} onChangeText={setTime} placeholder="09:30" maxLength={5} keyboardType="numbers-and-punctuation" accessibilityLabel="Time" style={[styles.input, { width: 82 }]} />
             <TextInput value={title} onChangeText={setTitle} maxLength={120} accessibilityLabel="Activity" style={[styles.input, { flex: 1 }]} />
           </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <T size={13} weight="600" color={C.muted} style={{ width: 82 }}>
+              Cost ({trip.currency})
+            </T>
+            <TextInput
+              value={cost}
+              onChangeText={setCost}
+              placeholder="0"
+              placeholderTextColor={C.faint}
+              keyboardType="decimal-pad"
+              maxLength={10}
+              accessibilityLabel={`Cost in ${trip.currency}`}
+              style={[styles.input, { flex: 1 }]}
+            />
+          </View>
+          {item.cost_estimated && item.cost_cents ? (
+            <T size={12} color={C.faint}>
+              Romoa estimated this. Type what you expect to pay and it counts instead.
+            </T>
+          ) : null}
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <PressableScale outerStyle={{ flex: 1 }} onPress={save} disabled={busy} haptic="firm" style={[styles.smallBtn, { backgroundColor: C.primary, borderColor: C.primary }]}>
               <T size={13} weight="700" color={C.white}>
@@ -193,18 +221,26 @@ function DayBlock({ trip, day, last }: { trip: TripDetail; day: number; last: bo
   };
 
   const isLastDay = day === trip.day_count - 1;
+  const cost = dayCost(trip, day);
   const sub = items.length ? `${items.length} ${items.length === 1 ? 'thing' : 'things'} planned` : day === 0 ? 'Arrival day' : isLastDay ? 'Going home' : 'Free day';
 
   return (
     <Step n={String(day + 2)} color={C.primary} last={last}>
-      <View>
-        <T size={16} weight="700">
-          {dayTitle(trip, day)}
-          {day === 0 ? ' · Arrival' : isLastDay && trip.day_count > 1 ? ' · Last day' : ''}
-        </T>
-        <T size={13} color={C.muted}>
-          {sub}
-        </T>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
+        <View style={{ flex: 1 }}>
+          <T size={16} weight="700">
+            {dayTitle(trip, day)}
+            {day === 0 ? ' · Arrival' : isLastDay && trip.day_count > 1 ? ' · Last day' : ''}
+          </T>
+          <T size={13} color={C.muted}>
+            {sub}
+          </T>
+        </View>
+        {cost.cents ? (
+          <T size={14} weight="700" color={C.primary}>
+            {costLabel(cost.cents, trip.currency, cost.estimated)}
+          </T>
+        ) : null}
       </View>
       {items.map((it) => (
         <ItemRow key={it.id} trip={trip} item={it} editing={editId === it.id} onEdit={() => setEditId(editId === it.id ? null : it.id)} />
@@ -280,37 +316,31 @@ function DayBlock({ trip, day, last }: { trip: TripDetail; day: number; last: bo
   );
 }
 
-function PlanDay({ trip }: { trip: TripDetail }) {
+/** What the trip will roughly cost. Romoa's estimates show ≈; "Other costs" is yours to set. */
+function TripCost({ trip }: { trip: TripDetail }) {
   const { run } = useTrips();
   const toast = useToast();
-  const [day, setDay] = useState(Math.min(1, trip.day_count - 1));
-  const [prompt, setPrompt] = useState(AI_CHIPS[0]);
+  const [editing, setEditing] = useState(false);
+  const [other, setOther] = useState('');
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
-  const spin = useRef(new Animated.Value(0)).current;
+  const total = tripTotal(trip);
+  const stayEstimate = trip.stay_estimate_cents ?? 0;
+  const plansEstimated = trip.items.some((i) => i.cost_estimated && i.cost_cents > 0);
+  const otherCents = trip.other_cents ?? 0;
 
-  useEffect(() => {
-    if (!busy) return;
-    const loop = Animated.loop(Animated.timing(spin, { toValue: 1, duration: 900, easing: Easing.linear, useNativeDriver: true }));
-    loop.start();
-    return () => {
-      loop.stop();
-      spin.setValue(0);
-    };
-  }, [busy, spin]);
-
-  const go = async () => {
-    if (!prompt.trim()) return;
+  const save = async () => {
+    const cents = parseAmount(other);
+    if (cents == null) {
+      haptic.error();
+      toast('Type the amount as a number, like 450.', 'error');
+      return;
+    }
     setBusy(true);
-    setMessage('');
-    const before = trip.items.filter((i) => i.day === day).length;
     try {
-      const out = await run((id) => api.planDay(id, day, prompt.trim()));
-      const added = (out?.items.filter((i) => i.day === day).length ?? before) - before;
-      smooth();
+      await run((id) => api.updateTrip(id, { other_cents: cents }));
       haptic.success();
-      setMessage(added > 0 ? `Added ${added} ${added === 1 ? 'idea' : 'ideas'} to ${dayTitle(trip, day)}. Edit or remove any of them below.` : 'That day already has these. Try different words.');
       Keyboard.dismiss();
+      setEditing(false);
     } catch (e) {
       toast(errorMessage(e), 'error');
     } finally {
@@ -319,69 +349,110 @@ function PlanDay({ trip }: { trip: TripDetail }) {
   };
 
   return (
-    <LinearGradient colors={['#0F172A', '#1E3A8A']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.ai}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <Ionicons name="sparkles" size={18} color="#FDE68A" />
-        <T size={16} weight="700" color={C.white}>
-          Plan a day for me
+    <View style={styles.cost}>
+      <T size={12} weight="700" color={C.faint} style={{ letterSpacing: 0.6 }}>
+        TRIP COST
+      </T>
+      <View style={styles.between}>
+        <T color={C.muted} style={{ flex: 1 }}>
+          {trip.stay_cents ? 'Stay (booked)' : 'Stay · typical here, not booked yet'}
+        </T>
+        <T weight="700">{trip.stay_cents ? money(trip.stay_cents, trip.currency) : costLabel(stayEstimate, trip.currency, stayEstimate > 0)}</T>
+      </View>
+      <View style={styles.between}>
+        <T color={C.muted} style={{ flex: 1 }}>
+          Activities and food in your days
+        </T>
+        <T weight="700">{costLabel(trip.services_cents, trip.currency, plansEstimated)}</T>
+      </View>
+      {editing ? (
+        <View style={{ gap: 8 }}>
+          <T size={13} color={C.muted}>
+            Other costs: flights, transport, shopping ({trip.currency})
+          </T>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <TextInput
+              value={other}
+              onChangeText={setOther}
+              placeholder="0"
+              placeholderTextColor={C.faint}
+              keyboardType="decimal-pad"
+              maxLength={10}
+              autoFocus
+              accessibilityLabel={`Other costs in ${trip.currency}`}
+              onSubmitEditing={save}
+              style={[styles.input, { flex: 1 }]}
+            />
+            <PressableScale onPress={save} disabled={busy} haptic="firm" style={[styles.smallBtn, { backgroundColor: C.primary, borderColor: C.primary, paddingHorizontal: 16 }]}>
+              <T size={13} weight="700" color={C.white}>
+                Save
+              </T>
+            </PressableScale>
+          </View>
+        </View>
+      ) : (
+        <PressableScale
+          onPress={() => {
+            smooth();
+            setOther(otherCents ? String(otherCents / 100) : '');
+            setEditing(true);
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="Edit other costs"
+          style={styles.between}
+        >
+          <T color={C.muted} style={{ flex: 1 }}>
+            Other costs (flights, transport…)
+          </T>
+          <T weight="700" color={otherCents ? C.ink : C.primary}>
+            {otherCents ? money(otherCents, trip.currency) : '+ Add'}
+          </T>
+          {otherCents ? <Ionicons name="pencil" size={13} color={C.muted} style={{ marginLeft: 6 }} /> : null}
+        </PressableScale>
+      )}
+      <View style={styles.rule} />
+      <View style={styles.between}>
+        <T size={16} weight="700">
+          Total so far
+        </T>
+        <T size={16} weight="700" color={C.primary}>
+          {costLabel(total.cents, trip.currency, total.estimated)}
         </T>
       </View>
-      <T size={13} color="#CBD5E1">
-        Say what you want. Romoa fills the day with places and services here. You can edit everything after.
-      </T>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-        {Array.from({ length: trip.day_count }, (_, i) => (
-          <PressableScale
-            key={i}
-            haptic="select"
-            onPress={() => setDay(i)}
-            style={[styles.aiDay, day === i ? { backgroundColor: C.white } : null]}
-          >
-            <T size={12} weight="700" color={day === i ? C.ink : '#E2E8F0'}>
-              Day {i + 1}
-            </T>
-          </PressableScale>
-        ))}
-      </ScrollView>
-      <TextInput
-        value={prompt}
-        onChangeText={setPrompt}
-        multiline
-        maxLength={300}
-        placeholder="A calm beach day with the kids, halal lunch and sunset photos"
-        placeholderTextColor="#94A3B8"
-        accessibilityLabel="Describe the day you want"
-        style={styles.aiInput}
-      />
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-        {AI_CHIPS.map((q) => (
-          <PressableScale key={q} haptic="select" onPress={() => setPrompt(q)} style={styles.aiChip}>
-            <T size={12} weight="600" color="#E2E8F0">
-              {q}
-            </T>
-          </PressableScale>
-        ))}
-      </ScrollView>
-      <PressableScale haptic="firm" onPress={go} disabled={busy || !prompt.trim()} style={styles.aiBtn}>
-        {busy ? (
-          <Animated.View style={{ transform: [{ rotate: spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] }) }] }}>
-            <Ionicons name="sync" size={16} color={C.ink} />
-          </Animated.View>
-        ) : (
-          <Ionicons name="sparkles" size={16} color={C.ink} />
-        )}
-        <T size={14} weight="700">
-          {busy ? 'Planning…' : `Plan Day ${day + 1}`}
+      {total.estimated ? (
+        <T size={12} color={C.faint}>
+          ≈ is Romoa's estimate from local prices. Tap the pencil on any activity to put in your own amount.
         </T>
-      </PressableScale>
-      {message ? (
-        <FadeIn>
-          <T size={13} color="#BBF7D0">
-            {message}
-          </T>
-        </FadeIn>
       ) : null}
-    </LinearGradient>
+    </View>
+  );
+}
+
+/** Top of your plans: opens the page where you pick a day and Romoa plans it. */
+function PlanDayButton({ trip }: { trip: TripDetail }) {
+  return (
+    <PressableScale
+      haptic="firm"
+      onPress={() => router.push({ pathname: '/plan-day', params: { day: String(Math.min(1, trip.day_count - 1)) } })}
+      scaleTo={0.98}
+      accessibilityRole="button"
+      accessibilityLabel="Plan a day for me"
+    >
+      <LinearGradient colors={['#0F172A', '#1E3A8A']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.planDayBtn}>
+        <View style={styles.planDayIcon}>
+          <Ionicons name="sparkles" size={20} color="#FDE68A" />
+        </View>
+        <View style={{ flex: 1 }}>
+          <T size={16} weight="700" color={C.white}>
+            Plan a day for me
+          </T>
+          <T size={12} color="#CBD5E1">
+            Pick a day, say what you want. Romoa fills it.
+          </T>
+        </View>
+        <Ionicons name="chevron-forward" size={20} color={C.white} />
+      </LinearGradient>
+    </PressableScale>
   );
 }
 
@@ -557,10 +628,19 @@ function Planner() {
             <View style={styles.track}>
               <Animated.View style={[styles.fill, { width: bar.interpolate({ inputRange: [0, 100], outputRange: ['0%', '100%'] }) }]} />
             </View>
+            <View style={styles.costPill}>
+              <Ionicons name="wallet-outline" size={16} color={C.primary} />
+              <T size={13} color={C.body} style={{ flex: 1 }}>
+                Trip cost so far
+              </T>
+              <T size={15} weight="700" color={C.primary}>
+                {costLabel(tripTotal(trip).cents, trip.currency, tripTotal(trip).estimated)}
+              </T>
+            </View>
           </View>
 
           {/* Pick a day, say what you want, Romoa fills it. */}
-          <PlanDay trip={trip} />
+          <PlanDayButton trip={trip} />
 
           <View>
             <Step n="1" color="#F59E0B">
@@ -689,28 +769,7 @@ function Planner() {
             ) : null}
           </View>
 
-          <View style={styles.cost}>
-            <T size={12} weight="700" color={C.faint} style={{ letterSpacing: 0.6 }}>
-              TRIP COST
-            </T>
-            <View style={styles.between}>
-              <T color={C.muted}>Stays</T>
-              <T weight="700">{money(trip.stay_cents, trip.currency)}</T>
-            </View>
-            <View style={styles.between}>
-              <T color={C.muted}>Services in your plan</T>
-              <T weight="700">{money(trip.services_cents, trip.currency)}</T>
-            </View>
-            <View style={styles.rule} />
-            <View style={styles.between}>
-              <T size={16} weight="700">
-                Total so far
-              </T>
-              <T size={16} weight="700" color={C.primary}>
-                {money(trip.stay_cents + trip.services_cents, trip.currency)}
-              </T>
-            </View>
-          </View>
+          <TripCost trip={trip} />
 
           <PressableScale onPress={() => router.push({ pathname: '/memories', params: { trip: trip.id } })} scaleTo={0.98} style={styles.memories}>
             <LinearGradient colors={['#FDBA74', '#F472B6', '#7C3AED']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.memoriesArt}>
@@ -1005,6 +1064,9 @@ export default function Profile() {
 }
 
 const styles = StyleSheet.create({
+  planDayBtn: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 20 },
+  planDayIcon: { width: 42, height: 42, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.14)', alignItems: 'center', justifyContent: 'center' },
+  costPill: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 14, backgroundColor: '#EFF6FF' },
   magic: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, borderRadius: 22, backgroundColor: C.primary },
   magicIcon: { width: 44, height: 44, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.18)', alignItems: 'center', justifyContent: 'center' },
   between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },

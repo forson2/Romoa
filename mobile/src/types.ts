@@ -179,6 +179,8 @@ export interface PlanItem {
   business_id: string | null;
   place_id: number | null;
   cost_cents: number;
+  /** The amount is Romoa's estimate (a meal, a service's "from" price), not one you typed. */
+  cost_estimated?: boolean;
   done: boolean;
   memory_note: string;
   /** Added by "Plan for me" rather than by you. */
@@ -205,7 +207,15 @@ export interface TripDetail extends Trip {
   bookings: Booking[];
   currency: string;
   stay_cents: number;
+  /** Everything in the day plans: services, activities, meals. */
   services_cents: number;
+  /** No stay booked yet: a typical stay here for these nights. */
+  stay_estimate_cents?: number;
+  /** Flights, transport, shopping: what you added yourself. */
+  other_cents?: number;
+  total_cents?: number;
+  /** Part of the total is Romoa's estimate. */
+  estimated?: boolean;
 }
 
 export interface StayCard {

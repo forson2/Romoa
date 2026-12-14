@@ -6,7 +6,7 @@ import { Animated, Easing, Modal, Pressable, ScrollView, StyleSheet, View } from
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { api, errorMessage } from './api';
-import { addDays, dayName, monthName, parseDate } from './format';
+import { addDays, dayName, money, monthName, parseDate } from './format';
 import { tripLabel, useTrips } from './trips';
 import type { PlanKind, TripDetail } from './types';
 import { C, PressableScale, T, haptic, useToast } from './ui';
@@ -205,3 +205,31 @@ const styles = StyleSheet.create({
   dayDone: { borderColor: '#86EFAC', backgroundColor: '#F0FDF4' },
   dayNum: { width: 32, height: 32, borderRadius: 16, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },
 });
+
+// ---------- what the trip will roughly cost ----------
+/** Everything in one day's plan. */
+export function dayCost(trip: TripDetail, day: number): { cents: number; estimated: boolean } {
+  const items = trip.items.filter((i) => i.day === day);
+  return { cents: items.reduce((n, i) => n + i.cost_cents, 0), estimated: items.some((i) => i.cost_estimated && i.cost_cents > 0) };
+}
+
+/** The whole trip: stay (booked, or a typical one) + day plans + other costs. */
+export function tripTotal(trip: TripDetail): { cents: number; estimated: boolean } {
+  const cents = trip.total_cents ?? trip.stay_cents + (trip.stay_estimate_cents ?? 0) + trip.services_cents + (trip.other_cents ?? 0);
+  return { cents, estimated: !!trip.estimated };
+}
+
+/** "≈ $120" for Romoa's estimates, "$120" for amounts you typed or paid. */
+export function costLabel(cents: number, currency: string, estimated: boolean): string {
+  const m = money(Math.round(cents / 100) * 100, currency);
+  return estimated ? `≈ ${m}` : m;
+}
+
+/** "12.50" → 1250. Null when it isn't a sensible amount. */
+export function parseAmount(text: string): number | null {
+  const clean = text.replace(/[^\d.,]/g, '').replace(/,/g, '');
+  if (!clean) return 0;
+  const n = Number(clean);
+  if (!Number.isFinite(n) || n < 0 || n > 1_000_000) return null;
+  return Math.round(n * 100);
+}

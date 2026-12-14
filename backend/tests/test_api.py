@@ -620,3 +620,20 @@ def test_admin_section(client, admin, amina):
     assert any(p["me"] for p in people)
     log = client.get("/admin/activity", headers=admin).json()
     assert any("Suspended" in a["text"] for a in log)
+
+
+def test_trip_cost_estimates_and_edits(client, amina):
+    trip = {"destination_slug": "mombasa", "start_date": "2027-03-01", "end_date": "2027-03-04", "adults": 2, "kids": 1}
+    t = client.post("/trips", json=trip, headers=amina).json()
+    assert t["stay_estimate_cents"] > 0 and t["estimated"] is True
+    t = client.post(f"/trips/{t['id']}/plan-day", json={"day": 1, "prompt": "beach day, halal lunch, spa"}, headers=amina).json()
+    meals = [i for i in t["items"] if i["title"].endswith("lunch nearby")]
+    assert meals and meals[0]["cost_cents"] > 0 and meals[0]["cost_estimated"]
+    assert t["total_cents"] == t["stay_estimate_cents"] + t["services_cents"] + t["other_cents"]
+    t = client.patch(f"/trips/{t['id']}/items/{meals[0]['id']}", json={"cost_cents": 1500}, headers=amina).json()
+    mine = next(i for i in t["items"] if i["id"] == meals[0]["id"])
+    assert mine["cost_cents"] == 1500 and mine["cost_estimated"] is False
+    t = client.patch(f"/trips/{t['id']}", json={"other_cents": 40000}, headers=amina).json()
+    assert t["other_cents"] == 40000
+    assert client.patch(f"/trips/{t['id']}", json={"other_cents": -1}, headers=amina).status_code == 422
+    client.delete(f"/trips/{t['id']}", headers=amina)

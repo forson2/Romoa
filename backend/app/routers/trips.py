@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import time
 from uuid import UUID
 
@@ -14,11 +15,11 @@ from .bookings import BOOKING_COLS, BOOKING_FROM
 
 router = APIRouter(prefix="/trips", tags=["trips"])
 
-_TRIP_COLS = """t.id, t.start_date, t.end_date, t.day_count, t.adults, t.kids, t.checks, t.created_at,
+_TRIP_COLS = """t.id, t.start_date, t.end_date, t.day_count, t.adults, t.kids, t.checks, t.created_at, t.other_cents,
   json_build_object('slug', d.slug, 'name', d.name, 'country', d.country, 'lat', d.lat, 'lng', d.lng) AS destination,
   (SELECT count(*) FROM plan_items p WHERE p.trip_id = t.id)::int AS item_count"""
 _TRIP_FROM = "FROM trips t JOIN destinations d ON d.id = t.destination_id"
-_ITEM_COLS = """p.id, p.day, p.at, p.title, p.note, p.kind, p.business_id, p.place_id, p.cost_cents,
+_ITEM_COLS = """p.id, p.day, p.at, p.title, p.note, p.kind, p.business_id, p.place_id, p.cost_cents, p.cost_estimated,
   (p.done_at IS NOT NULL) AS done, p.memory_note, p.suggested, coalesce(b.lat, pl.lat) AS lat, coalesce(b.lng, pl.lng) AS lng"""
 _ITEM_FROM = "FROM plan_items p LEFT JOIN businesses b ON b.id = p.business_id LEFT JOIN places pl ON pl.id = p.place_id"
 
@@ -44,18 +45,63 @@ def trip_detail(conn: Connection, trip_id: UUID, user: dict) -> dict:
     live = [b for b in trip["bookings"] if b["status"] not in ("cancelled", "refunded")]
     trip["stay_cents"] = sum(b["total_cents"] for b in live)
     trip["services_cents"] = sum(i["cost_cents"] for i in trip["items"])
-    trip["currency"] = (
-        live[0]["currency"]
-        if live
-        else (
-            conn.execute(
-                """SELECT coalesce(min(currency), 'USD') AS c FROM businesses
-               WHERE destination_id = %s AND status = 'verified'""",
-                (trip["destination_id"],),
-            ).fetchone()["c"]
-        )
-    )
+    trip["currency"] = live[0]["currency"] if live else _currency(conn, trip["destination_id"])
+    # No stay booked yet: count a typical stay here so the total is closer to the real trip.
+    nights = max(trip["day_count"] - 1, 1)
+    trip["stay_estimate_cents"] = 0 if live else _typical_stay(conn, trip["destination_id"], trip["currency"]) * nights
+    trip["total_cents"] = trip["stay_cents"] + trip["stay_estimate_cents"] + trip["services_cents"] + trip["other_cents"]
+    trip["estimated"] = trip["stay_estimate_cents"] > 0 or any(i["cost_estimated"] for i in trip["items"])
     return trip
+
+
+# ---------- what the trip will roughly cost ----------
+def _currency(conn: Connection, destination_id: int) -> str:
+    return conn.execute(
+        "SELECT coalesce(min(currency), 'USD') AS c FROM businesses WHERE destination_id = %s AND status = 'verified'",
+        (destination_id,),
+    ).fetchone()["c"]
+
+
+def _typical_stay(conn: Connection, destination_id: int, currency: str) -> int:
+    """A typical night here: the middle of each stay's cheapest room."""
+    row = conn.execute(
+        """SELECT percentile_disc(0.5) WITHIN GROUP (ORDER BY p) AS n FROM (
+             SELECT min(r.price_cents) AS p FROM rooms r JOIN businesses b ON b.id = r.business_id
+             WHERE b.destination_id = %s AND b.status = 'verified' AND b.currency = %s AND r.is_active
+             GROUP BY b.id) x""",
+        (destination_id, currency),
+    ).fetchone()
+    return int(row["n"] or 0)
+
+
+MEAL_WORDS = ("lunch", "dinner", "plate", "ramen", "udon", "menu", "pilau", "biryani", "meal")
+
+
+def _meals(conn: Connection, destination_id: int, currency: str, adults: int, kids: int) -> dict[str, int]:
+    """A rough lunch and dinner for the whole group, from the local prices we show travellers.
+    Kids count as half. Empty when we have no meal prices in the trip's currency."""
+    info = conn.execute("SELECT local_info FROM destinations WHERE id = %s", (destination_id,)).fetchone()["local_info"] or {}
+    if isinstance(info, str):
+        info = json.loads(info)
+    mids = sorted(
+        (r["low"] + r["high"]) / 2
+        for s in info.get("prices", [])
+        for r in s.get("rows", [])
+        if isinstance(r.get("low"), int | float)
+        and isinstance(r.get("high"), int | float)
+        and any(w in str(r.get("item", "")).lower() for w in MEAL_WORDS)
+    )
+    if not mids:
+        return {}
+    meal = mids[len(mids) // 2]
+    if currency == info.get("currency"):
+        per = meal
+    elif currency == "USD" and info.get("usd_rate"):
+        per = meal * float(info["usd_rate"])
+    else:
+        return {}
+    people = adults + kids / 2
+    return {"lunch": round(per * people * 100), "dinner": round(per * 1.5 * people * 100)}
 
 
 @router.get("", response_model=list[TripOut])
@@ -127,7 +173,8 @@ def add_item(trip_id: UUID, body: PlanItemIn, conn: Conn, user: VerifiedUser) ->
     _check_day(trip, body.day)
     if conn.execute("SELECT count(*) AS n FROM plan_items WHERE trip_id = %s", (trip_id,)).fetchone()["n"] >= 300:
         raise api_error(status.HTTP_409_CONFLICT, "plan_full", "This plan is full.")
-    cost = 0
+    cost = body.cost_cents or 0
+    estimated = False
     kind = body.kind
     if body.business_id is not None:
         biz = conn.execute(
@@ -140,7 +187,8 @@ def add_item(trip_id: UUID, body: PlanItemIn, conn: Conn, user: VerifiedUser) ->
             raise api_error(status.HTTP_422_UNPROCESSABLE_ENTITY, "invalid_reference", "That place isn't in this trip's destination.")
         if not biz["is_stay"]:
             kind = "photo" if biz["kind"] == "photographer" and body.kind == "photo" else "service"
-            cost = biz["price"] or 0
+            if body.cost_cents is None:
+                cost, estimated = biz["price"] or 0, bool(biz["price"])
         else:
             kind = "stay"
     if body.place_id is not None:
@@ -151,9 +199,9 @@ def add_item(trip_id: UUID, body: PlanItemIn, conn: Conn, user: VerifiedUser) ->
             raise api_error(status.HTTP_422_UNPROCESSABLE_ENTITY, "invalid_reference", "That place isn't in this trip's destination.")
         kind = place["kind"]
     conn.execute(
-        """INSERT INTO plan_items (trip_id, day, at, title, note, kind, business_id, place_id, cost_cents)
-           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
-        (trip_id, body.day, body.at, body.title, body.note, kind, body.business_id, body.place_id, cost),
+        """INSERT INTO plan_items (trip_id, day, at, title, note, kind, business_id, place_id, cost_cents, cost_estimated)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+        (trip_id, body.day, body.at, body.title, body.note, kind, body.business_id, body.place_id, cost, estimated),
     )
     return trip_detail(conn, trip_id, user)
 
@@ -168,6 +216,8 @@ def update_item(trip_id: UUID, item_id: int, body: PlanItemUpdate, conn: Conn, u
         _check_day(trip, fields["day"])
     done = fields.pop("done", None)
     sets = [f"{k} = %({k})s" for k in fields]
+    if "cost_cents" in fields:
+        sets.append("cost_estimated = false")
     if done is not None:
         sets.append("done_at = CASE WHEN %(done)s THEN coalesce(done_at, now()) END")
     if sets:
@@ -292,6 +342,7 @@ def suggest_day(
             "title": lunch,
             "note": "Suggested · keep it close and easy",
             "kind": "own",
+            "meal": "lunch",
             "place_id": None,
             "business_id": None,
         }
@@ -319,6 +370,7 @@ def suggest_day(
                 "title": "Dinner and an early night" if family else "Dinner",
                 "note": "Suggested · book ahead at weekends",
                 "kind": "own",
+                "meal": "dinner",
                 "place_id": None,
                 "business_id": None,
             }
@@ -343,10 +395,25 @@ def _planning(conn: Connection, trip: dict, user: dict) -> dict:
         "SELECT id, kind, name, tagline, duration_label, from_price_cents FROM search_services(%s, %s::text[])",
         (slug, list(user["needs"])),
     ).fetchall()
-    return {"kids": kids, "places": places, "services": services, "prices": {sv["id"]: sv["from_price_cents"] or 0 for sv in services}}
+    t = conn.execute("SELECT adults, kids FROM trips WHERE id = %s", (trip["id"],)).fetchone()
+    meals = _meals(conn, trip["destination_id"], _currency(conn, trip["destination_id"]), t["adults"], t["kids"])
+    return {
+        "kids": kids,
+        "places": places,
+        "services": services,
+        "prices": {sv["id"]: sv["from_price_cents"] or 0 for sv in services},
+        "meals": meals,
+    }
 
 
-def _insert(conn: Connection, trip_id: UUID, day: int, items: list[dict], prices: dict) -> None:
+def _cost(item: dict, ctx: dict) -> int:
+    """Romoa's estimate for one suggestion: a service's "from" price, or a meal for the group."""
+    if item["business_id"] and item["kind"] == "service":
+        return ctx["prices"].get(item["business_id"], 0)
+    return ctx["meals"].get(item.get("meal", ""), 0)
+
+
+def _insert(conn: Connection, trip_id: UUID, day: int, items: list[dict], ctx: dict) -> None:
     taken = {
         (r["title"], r["at"])
         for r in conn.execute("SELECT title, at FROM plan_items WHERE trip_id = %s AND day = %s", (trip_id, day)).fetchall()
@@ -355,8 +422,8 @@ def _insert(conn: Connection, trip_id: UUID, day: int, items: list[dict], prices
         if (item["title"], item["at"]) in taken:
             continue
         conn.execute(
-            """INSERT INTO plan_items (trip_id, day, at, title, note, kind, business_id, place_id, cost_cents, suggested)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, true)""",
+            """INSERT INTO plan_items (trip_id, day, at, title, note, kind, business_id, place_id, cost_cents, cost_estimated, suggested)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, true)""",
             (
                 trip_id,
                 day,
@@ -366,7 +433,8 @@ def _insert(conn: Connection, trip_id: UUID, day: int, items: list[dict], prices
                 item["kind"],
                 item["business_id"],
                 item["place_id"],
-                prices.get(item["business_id"], 0) if item["business_id"] and item["kind"] == "service" else 0,
+                _cost(item, ctx),
+                _cost(item, ctx) > 0,
             ),
         )
 
@@ -389,7 +457,7 @@ def plan_day(trip_id: UUID, body: PlanDayIn, conn: Conn, user: VerifiedUser) -> 
         )
     }
     items = suggest_day(body.prompt, list(user["needs"]), ctx["kids"], ctx["places"], ctx["services"], used_places=used)
-    _insert(conn, trip_id, body.day, items, ctx["prices"])
+    _insert(conn, trip_id, body.day, items, ctx)
     return trip_detail(conn, trip_id, user)
 
 
@@ -473,5 +541,5 @@ def plan_trip(trip_id: UUID, body: PlanTripIn, conn: Conn, user: VerifiedUser) -
             items = _trim(
                 suggest_day(prompt, list(user["needs"]), ctx["kids"], ctx["places"], ctx["services"], used_places, used_services), limit
             )
-        _insert(conn, trip_id, d, items, ctx["prices"])
+        _insert(conn, trip_id, d, items, ctx)
     return trip_detail(conn, trip_id, user)

@@ -236,17 +236,17 @@ export const api = {
   }) => request<TripDetail>('POST', '/trips', body),
   updateTrip: (
     id: string,
-    body: Partial<{ start_date: string | null; end_date: string | null; day_count: number; adults: number; kids: number; checks: CheckKey[] }>,
+    body: Partial<{ start_date: string | null; end_date: string | null; day_count: number; adults: number; kids: number; checks: CheckKey[]; other_cents: number }>,
   ) => request<TripDetail>('PATCH', `/trips/${encodeURIComponent(id)}`, body),
   deleteTrip: (id: string) => request<void>('DELETE', `/trips/${encodeURIComponent(id)}`),
   addPlanItem: (
     tripId: string,
-    body: { day: number; at: string; title: string; note?: string; kind?: PlanKind; business_id?: string | null; place_id?: number | null },
+    body: { day: number; at: string; title: string; note?: string; kind?: PlanKind; business_id?: string | null; place_id?: number | null; cost_cents?: number },
   ) => request<TripDetail>('POST', `/trips/${encodeURIComponent(tripId)}/items`, body),
   updatePlanItem: (
     tripId: string,
     itemId: number,
-    body: Partial<{ day: number; at: string; title: string; note: string; done: boolean; memory_note: string }>,
+    body: Partial<{ day: number; at: string; title: string; note: string; done: boolean; memory_note: string; cost_cents: number }>,
   ) =>
     request<TripDetail>('PATCH', `/trips/${encodeURIComponent(tripId)}/items/${itemId}`, body),
   deletePlanItem: (tripId: string, itemId: number) => request<TripDetail>('DELETE', `/trips/${encodeURIComponent(tripId)}/items/${itemId}`),

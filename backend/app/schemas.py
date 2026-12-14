@@ -604,6 +604,7 @@ class TripUpdate(BaseModel):
     adults: int | None = Field(default=None, ge=1, le=20)
     kids: int | None = Field(default=None, ge=0, le=20)
     checks: list[CheckKey] | None = None
+    other_cents: CostCents | None = None
 
     @field_validator("checks")
     @classmethod
@@ -643,6 +644,9 @@ class TripOut(Out):
     created_at: datetime
 
 
+CostCents = Annotated[int, Field(ge=0, le=100_000_000)]
+
+
 class PlanItemIn(BaseModel):
     day: int = Field(ge=0, le=30)
     at: time
@@ -651,6 +655,7 @@ class PlanItemIn(BaseModel):
     kind: PlanKind = "own"
     business_id: UUID | None = None
     place_id: int | None = None
+    cost_cents: CostCents | None = Field(default=None, description="What you expect to spend; a service's price is used if left out")
 
 
 class PlanItemUpdate(BaseModel):
@@ -660,6 +665,7 @@ class PlanItemUpdate(BaseModel):
     note: ShortText | None = None
     done: bool | None = None
     memory_note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] | None = None
+    cost_cents: CostCents | None = Field(default=None, description="Your own amount; it replaces Romoa's estimate")
 
 
 class PlanItemOut(Out):
@@ -672,6 +678,7 @@ class PlanItemOut(Out):
     business_id: UUID | None
     place_id: int | None
     cost_cents: int
+    cost_estimated: bool = Field(default=False, description="The amount is Romoa's estimate, not yours")
     done: bool
     memory_note: str
     suggested: bool = False
@@ -684,7 +691,11 @@ class TripDetail(TripOut):
     bookings: list[BookingOut] = Field(description="Your stay bookings in this destination during the trip")
     currency: str
     stay_cents: int = Field(description="Stays booked for this trip, not counting cancelled ones")
-    services_cents: int = Field(description="Services added to the plan")
+    services_cents: int = Field(description="Everything in the day plans: services, activities, meals")
+    stay_estimate_cents: int = Field(0, description="No stay booked yet: a typical stay here for these nights")
+    other_cents: int = Field(0, description="Other costs you added yourself (flights, transport, shopping)")
+    total_cents: int = Field(0, description="Stay (booked or estimate) + day plans + other costs")
+    estimated: bool = Field(False, description="Part of the total is Romoa's estimate")
 
 
 class PlanDayIn(BaseModel):
