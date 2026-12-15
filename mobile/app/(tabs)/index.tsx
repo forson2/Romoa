@@ -16,6 +16,7 @@ import { C, FadeIn, type IconName, PressableScale, Skeleton, T, haptic, smooth, 
 import { useAsync } from '../../src/useAsync';
 import { type DayWeather, forecast } from '../../src/weather';
 
+// ---------- small helpers ----------
 
 function greeting(): string {
   const h = new Date().getHours();
@@ -66,6 +67,7 @@ function Check({ on }: { on: boolean }) {
   );
 }
 
+// ---------- the top card ----------
 
 function TripCard({ trip }: { trip: TripDetail }) {
   const stay = trip.bookings.find(LIVE);
@@ -114,6 +116,7 @@ function TripCard({ trip }: { trip: TripDetail }) {
   );
 }
 
+/** The trip card for a stay you booked without making a trip. */
 function BookingCard({ b }: { b: Booking }) {
   const days = daysUntil(b.check_in);
   const when = b.status === 'checked_in' ? 'Happening now' : days <= 0 ? 'Today' : days === 1 ? 'Tomorrow' : `in ${days} days`;
@@ -167,7 +170,10 @@ function PlanCta() {
         </T>
       </View>
     </PressableScale>
+  );
+}
 
+/** During the trip: what you're doing now and what's next. */
 function TodayCard({ trip, day, weather }: { trip: TripDetail; day: number; weather?: DayWeather }) {
   const { run } = useTrips();
   const toast = useToast();

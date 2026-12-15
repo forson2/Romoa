@@ -61,8 +61,27 @@ import type {
   User,
   Visibility,
 } from './types';
+import Constants from 'expo-constants';
 
-export const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8000').replace(/\/+$/, '');
+/**
+ * Where the backend is.
+ * While developing, the server runs on the same computer as Expo, so we use the address Expo itself
+ * was opened from. That keeps working when the computer's Wi-Fi address changes.
+ * A real (non-local) address in EXPO_PUBLIC_API_URL always wins, e.g. https://api.romoa.app.
+ */
+function findApiUrl(): string {
+  const fromEnv = (process.env.EXPO_PUBLIC_API_URL ?? '').replace(/\/+$/, '');
+  const local = !fromEnv || /^https?:\/\/(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(fromEnv);
+  const hostUri = Constants.expoConfig?.hostUri ?? '';
+  const host = hostUri.split(':')[0];
+  if (__DEV__ && local && host) {
+    const port = fromEnv.match(/:(\d+)$/)?.[1] ?? '8000';
+    return `http://${host}:${port}`;
+  }
+  return fromEnv || 'http://localhost:8000';
+}
+
+export const API_URL = findApiUrl();
 
 export class ApiError extends Error {
   constructor(
