@@ -1,4 +1,28 @@
 import type {
+  ActiveAlert,
+  AdminAnalytics,
+  AdminDestDetail,
+  AdminDestIn,
+  AdminDestRow,
+  AdminDisputeDetail,
+  AdminDisputeRow,
+  AdminHealth,
+  AdminHelpDetail,
+  AdminHelpList,
+  AdminMoney,
+  AdminPersonDetail,
+  AdminPersonRow,
+  AdminToday,
+  AlertKind,
+  AlertOut,
+  AlertReach,
+  DestStatus,
+  Dispute,
+  DisputeOutcome,
+  DisputeReason,
+  HelpKind,
+  HelpTicket,
+  PeopleTab,
   AdminActivity,
   AdminBizDetail,
   AdminBizRow,
@@ -182,6 +206,53 @@ export const api = {
     admins: () => request<AdminPerson[]>('GET', '/admin/admins'),
     fee: () => request<{ bps: number; percent: number }>('GET', '/admin/settings/fee'),
     setFee: (bps: number) => request<{ bps: number; percent: number }>('PUT', '/admin/settings/fee', { bps }),
+
+    today: () => request<AdminToday>('GET', '/admin/today'),
+    money: () => request<AdminMoney>('GET', '/admin/money'),
+    statement: async (month?: string): Promise<string> => {
+      const res = await fetch(`${API_URL}/admin/money/statement${month ? `?month=${month}` : ''}`, {
+        headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+      });
+      if (!res.ok) throw new ApiError(res.status, 'http_error', 'Could not get the statement. Please try again.');
+      return res.text();
+    },
+    disputes: (tab: 'open' | 'decided') =>
+      request<{ held_cents: number; open: number; decided: number; items: AdminDisputeRow[] }>('GET', '/admin/disputes', undefined, { tab }),
+    dispute: (id: number) => request<AdminDisputeDetail>('GET', `/admin/disputes/${id}`),
+    decide: (id: number, body: { outcome: DisputeOutcome; refund_cents: number; payer: 'place' | 'romoa'; note: string }) =>
+      request<AdminDisputeDetail>('POST', `/admin/disputes/${id}/decide`, body),
+    help: (tab: 'open' | 'mine' | 'solved', kind: HelpKind | 'all') => request<AdminHelpList>('GET', '/admin/help', undefined, { tab, kind }),
+    helpTicket: (id: number) => request<AdminHelpDetail>('GET', `/admin/help/${id}`),
+    helpReply: (id: number, body: string, solve: boolean) => request<AdminHelpDetail>('POST', `/admin/help/${id}/reply`, { body, solve }),
+    helpStatus: (id: number, solved: boolean) =>
+      request<AdminHelpDetail>('POST', `/admin/help/${id}/status`, undefined, { solved: String(solved) }),
+    helpTake: (id: number) => request<AdminHelpDetail>('POST', `/admin/help/${id}/take`),
+    people: (tab: PeopleTab, q: string) => request<AdminPersonRow[]>('GET', '/admin/people', undefined, { tab, q }),
+    person: (id: string) => request<AdminPersonDetail>('GET', `/admin/people/${id}`),
+    warnPerson: (id: string, note: string) => request<AdminPersonDetail>('POST', `/admin/people/${id}/warn`, { note }),
+    suspendPerson: (id: string, note: string) => request<AdminPersonDetail>('POST', `/admin/people/${id}/suspend`, { note }),
+    unsuspendPerson: (id: string) => request<AdminPersonDetail>('POST', `/admin/people/${id}/unsuspend`),
+    health: (tab: 'low' | 'hidden' | 'all') => request<AdminHealth>('GET', '/admin/health', undefined, { tab }),
+    warnPlace: (id: string, note: string) => request<AdminHealth>('POST', `/admin/health/${id}/warn`, { note }),
+    alertReach: (slug: string) => request<AlertReach>('GET', '/admin/alerts/reach', undefined, { slug }),
+    alerts: () => request<AlertOut[]>('GET', '/admin/alerts'),
+    sendAlert: (body: { destination_slug: string; kind: AlertKind; body: string; to_now: boolean; to_soon: boolean; to_biz: boolean }) =>
+      request<AlertOut>('POST', '/admin/alerts', body),
+    analytics: (days: 7 | 30 | 90) => request<AdminAnalytics>('GET', '/admin/analytics', undefined, { days }),
+    destinations: () => request<AdminDestRow[]>('GET', '/admin/destinations'),
+    destination: (slug: string) => request<AdminDestDetail>('GET', `/admin/destinations/${encodeURIComponent(slug)}`),
+    createDestination: (body: AdminDestIn) => request<AdminDestDetail>('POST', '/admin/destinations', body),
+    saveDestination: (slug: string, body: AdminDestIn) => request<AdminDestDetail>('PUT', `/admin/destinations/${encodeURIComponent(slug)}`, body),
+    deleteDestination: (slug: string) => request<void>('DELETE', `/admin/destinations/${encodeURIComponent(slug)}`),
+    publish: (slug: string, status: DestStatus, notify: boolean) =>
+      request<AdminDestDetail>('POST', `/admin/destinations/${encodeURIComponent(slug)}/publish`, { status, notify }),
+    addDestPhoto: (slug: string, data: string, content_type: 'image/jpeg' | 'image/png' | 'image/webp', caption = '', credit = '') =>
+      request<AdminDestDetail>('POST', `/admin/destinations/${encodeURIComponent(slug)}/photos`, { data, content_type, caption, credit }),
+    editDestPhoto: (slug: string, id: number, caption: string, credit: string) =>
+      request<AdminDestDetail>('PATCH', `/admin/destinations/${encodeURIComponent(slug)}/photos/${id}`, { caption, credit }),
+    deleteDestPhoto: (slug: string, id: number) => request<AdminDestDetail>('DELETE', `/admin/destinations/${encodeURIComponent(slug)}/photos/${id}`),
+    orderDestPhotos: (slug: string, ids: number[]) =>
+      request<AdminDestDetail>('PUT', `/admin/destinations/${encodeURIComponent(slug)}/photos`, { ids }),
   },
   register: (body: { email: string; password: string; full_name: string; account: 'traveller' | 'business' }) =>
     request<TokenOut>('POST', '/auth/register', body),
@@ -213,6 +284,20 @@ export const api = {
       rating == null ? undefined : { rating },
     ),
   saved: () => request<SavedItem[]>('GET', '/me/saved'),
+  follow: (slug: string, on: boolean) =>
+    request<{ followed: boolean; follow_count: number }>(on ? 'PUT' : 'DELETE', `/destinations/${encodeURIComponent(slug)}/follow`),
+  myAlerts: () => request<ActiveAlert[]>('GET', '/me/alerts'),
+
+  // ---------- problems with a booking, and help from Romoa ----------
+  dispute: (bookingId: string) => request<Dispute | null>('GET', `/bookings/${encodeURIComponent(bookingId)}/dispute`),
+  openDispute: (bookingId: string, body: { reason: DisputeReason; ask: 'full' | 'part'; ask_cents: number | null; text: string; photos: string[] }) =>
+    request<Dispute>('POST', `/bookings/${encodeURIComponent(bookingId)}/dispute`, body),
+  uploadAny: (data: string, content_type: 'image/jpeg' | 'image/png' | 'image/webp') =>
+    request<{ url: string }>('POST', '/me/photo-upload', { data, content_type }),
+  helpList: () => request<HelpTicket[]>('GET', '/help'),
+  helpAsk: (body: { kind: HelpKind; subject: string; body: string; booking_ref: string }) => request<HelpTicket>('POST', '/help', body),
+  helpTicket: (id: number) => request<HelpTicket>('GET', `/help/${id}`),
+  helpSend: (id: number, body: string) => request<HelpTicket>('POST', `/help/${id}/messages`, { body }),
   deleteComment: (id: number) => request<void>('DELETE', `/comments/${id}`),
   helpful: (id: number, on: boolean) =>
     request<{ helpful: boolean; helpful_count: number }>(on ? 'PUT' : 'DELETE', `/comments/${id}/helpful`),
@@ -387,6 +472,9 @@ export const api = {
       if (!res.ok) throw new ApiError(res.status, 'http_error', 'Could not get the statement. Please try again.');
       return res.text();
     },
+    dispute: (bookingId: string) => request<Dispute | null>('GET', `/business/bookings/${bookingId}/dispute`),
+    answerDispute: (bookingId: string, body: { text: string; offer_cents: number | null; photos: string[] }) =>
+      request<Dispute>('POST', `/business/bookings/${bookingId}/dispute/answer`, body),
     team: () => request<TeamMember[]>('GET', '/business/team'),
     addStaff: (email: string) => request<TeamMember[]>('POST', '/business/team', { email }),
     removeStaff: (id: string) => request<TeamMember[]>('DELETE', `/business/team/${id}`),

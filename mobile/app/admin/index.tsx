@@ -1,38 +1,50 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 
-import { AdminHeader, useAdminCounts, usd, when } from '../../src/admin';
+import {
+  AdminScreen,
+  AdminTop,
+  Bar,
+  IconTile,
+  O,
+  OButton,
+  OCard,
+  OTitle,
+  type Tone,
+  TONE,
+  blueShadow,
+  minutes,
+  scoreTone,
+  useAdminCounts,
+  usd,
+} from '../../src/admin';
 import { api, errorMessage } from '../../src/api';
 import { useAuth } from '../../src/auth';
-import type { AdminOverview, AdminRange } from '../../src/types';
-import { C, Card, ErrorState, FadeIn, type IconName, PressableScale, Screen, Segmented, Skeleton, T, smooth } from '../../src/ui';
+import type { AdminToday } from '../../src/types';
+import { ErrorState, FadeIn, type IconName, PressableScale, Skeleton, T, smooth } from '../../src/ui';
 
-const RANGE_LABEL: Record<AdminRange, string> = { today: 'yesterday', week: 'last week', month: 'the 4 weeks before' };
-
-function change(now: number, before: number, range: AdminRange): { text: string; ink: string } {
-  if (before === 0) return { text: now ? 'New this period' : 'No bookings yet', ink: C.faint };
-  const pct = Math.round(((now - before) / before) * 100);
-  return { text: `${pct >= 0 ? '+' : ''}${pct}% vs ${RANGE_LABEL[range]}`, ink: pct >= 0 ? C.green : C.red };
-}
-
-const payday = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' });
+const greeting = () => {
+  const h = new Date().getHours();
+  return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+};
+const go = (path: string) => router.navigate(path as never);
+const weekday = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'long' });
 
 export default function AdminHome() {
   const { user } = useAuth();
   const counts = useAdminCounts();
-  const [range, setRange] = useState<AdminRange>('week');
-  const [data, setData] = useState<AdminOverview | null>(null);
+  const [data, setData] = useState<AdminToday | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
-  const load = useCallback(async (r: AdminRange) => {
+  const load = useCallback(async () => {
     setError(null);
     try {
-      const o = await api.admin.overview(r);
+      const t = await api.admin.today();
       smooth();
-      setData(o);
+      setData(t);
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -40,237 +52,240 @@ export default function AdminHome() {
 
   useFocusEffect(
     useCallback(() => {
-      load(range);
+      load();
       counts.refresh();
-    }, [load, range, counts.refresh]),
+    }, [load, counts.refresh]),
   );
 
-  const refresh = async () => {
-    setRefreshing(true);
-    await load(range);
-    counts.refresh();
-    setRefreshing(false);
-  };
-
   const first = user?.full_name.split(' ')[0] ?? '';
-  const todo: { n: string; label: string; note: string; icon: IconName; go: string; bg: string; ink: string; sub: string }[] = data
-    ? [
-        {
-          n: String(data.todo.waiting),
-          label: data.todo.waiting === 1 ? 'Business to check' : 'Businesses to check',
-          note:
-            data.todo.oldest_wait_hours == null
-              ? 'Nothing waiting'
-              : `Oldest waiting ${data.todo.oldest_wait_hours >= 48 ? `${Math.floor(data.todo.oldest_wait_hours / 24)} days` : `${data.todo.oldest_wait_hours} h`}`,
-          icon: 'storefront',
-          go: '/admin/businesses',
-          bg: C.primary,
-          ink: '#FFFFFF',
-          sub: '#BFDBFE',
-        },
-        {
-          n: String(data.todo.reports),
-          label: data.todo.reports === 1 ? 'Open report' : 'Open reports',
-          note: data.todo.report_note ? `Latest: “${data.todo.report_note}”` : 'All clear',
-          icon: 'flag',
-          go: '/admin/reports',
-          bg: '#FEF2F2',
-          ink: '#991B1B',
-          sub: '#B91C1C',
-        },
-        {
-          n: usd(data.todo.payouts_cents),
-          label: `Payouts ${payday(data.todo.payday)}`,
-          note: data.todo.payouts_count ? `To ${data.todo.payouts_count} ${data.todo.payouts_count === 1 ? 'business' : 'businesses'}` : 'Nothing left to send',
-          icon: 'wallet',
-          go: '/admin/more',
-          bg: '#DCFCE7',
-          ink: '#14532D',
-          sub: '#15803D',
-        },
-      ]
-    : [];
-
-  const max = data ? Math.max(1, ...data.bars.map((b) => b.n)) : 1;
-  const topPlace = data ? Math.max(1, ...data.places.map((p) => p.n)) : 1;
-  const c = data ? change(data.stats.bookings, data.stats.bookings_prev, range) : null;
 
   return (
-    <Screen padTop={false} refreshing={refreshing} onRefresh={refresh}>
-      <AdminHeader title={`Hi ${first}`} sub={`Romoa admin · ${user?.admin_level === 'owner' ? 'Owner' : 'Support'}`} />
-
+    <AdminScreen
+      refreshing={refreshing}
+      onRefresh={async () => {
+        setRefreshing(true);
+        await load();
+        counts.refresh();
+        setRefreshing(false);
+      }}
+    >
+      <AdminTop />
       {error && !data ? (
-        <ErrorState message={error} onRetry={() => load(range)} />
+        <ErrorState message={error} onRetry={load} />
       ) : !data ? (
-        <View style={{ padding: 20, gap: 12 }}>
-          <Skeleton style={{ height: 96 }} />
-          <Skeleton style={{ height: 96 }} />
-          <Skeleton style={{ height: 220 }} />
+        <View style={{ padding: 20, gap: 14 }}>
+          <Skeleton style={{ height: 290, borderRadius: 28 }} />
+          <Skeleton style={{ height: 150 }} />
+          <Skeleton style={{ height: 150 }} />
         </View>
       ) : (
-        <View style={{ padding: 20, gap: 18 }}>
-          <FadeIn style={{ gap: 10 }}>
-            <T size={13} weight="700" color={C.faint}>
-              TO DO
-            </T>
-            {todo.map((t) => (
-              <PressableScale
-                key={t.label}
-                onPress={() => router.navigate(t.go as never)}
-                accessibilityRole="button"
-                accessibilityLabel={`${t.n} ${t.label}`}
-                scaleTo={0.98}
-                style={[styles.todo, { backgroundColor: t.bg }]}
-              >
-                <Ionicons name={t.icon} size={22} color={t.ink} />
-                <View style={{ flex: 1, gap: 1 }}>
-                  <T size={16} weight="700" color={t.ink}>
-                    {t.n} · {t.label}
+        <View style={{ padding: 20, gap: 22 }}>
+          <FadeIn>
+            <View style={[styles.banner, blueShadow]}>
+              <View style={styles.bubble} />
+              <View style={styles.hello}>
+                <Ionicons name="sunny-outline" size={14} color={O.white} />
+                <T size={12} weight="700" color={O.white}>
+                  {greeting()}, {first}
+                </T>
+              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <T size={14} weight="600" color="rgba(255,255,255,0.85)">
+                    Romoa is holding
                   </T>
-                  <T size={13} color={t.sub} lines={1}>
-                    {t.note}
+                  <T size={38} weight="700" color={O.white} style={{ fontWeight: '800', letterSpacing: -1, lineHeight: 44 }} lines={1}>
+                    {usd(data.holding_cents)}
+                  </T>
+                  <T size={13} color="rgba(255,255,255,0.85)">
+                    for {data.holding_count} {data.holding_count === 1 ? 'trip' : 'trips'} · next payout {weekday(data.payday)}
                   </T>
                 </View>
-                <Ionicons name="chevron-forward" size={18} color={t.sub} />
+                <View style={styles.ring} accessibilityLabel={`${data.to_places_pct} percent goes to the places`}>
+                  <T size={16} weight="700" color={O.white}>
+                    {data.to_places_pct}%
+                  </T>
+                </View>
+              </View>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <View style={styles.box}>
+                  <T size={11} color="rgba(255,255,255,0.8)">
+                    Romoa's share
+                  </T>
+                  <T size={17} weight="700" color={O.white}>
+                    {usd(data.fee_cents)}
+                  </T>
+                </View>
+                <View style={styles.box}>
+                  <T size={11} color="rgba(255,255,255,0.8)">
+                    On hold
+                  </T>
+                  <T size={17} weight="700" color={O.white}>
+                    {usd(data.on_hold_cents)}
+                  </T>
+                </View>
+              </View>
+              <PressableScale onPress={() => go('/admin/money')} accessibilityRole="button" style={styles.whiteBtn}>
+                <T size={15} weight="700" color={O.blue}>
+                  See where it goes
+                </T>
+                <Ionicons name="arrow-forward" size={17} color={O.blue} />
               </PressableScale>
-            ))}
-          </FadeIn>
-
-          <FadeIn index={1} style={{ gap: 12 }}>
-            <Segmented
-              options={[
-                { key: 'today', label: 'Today' },
-                { key: 'week', label: 'Week' },
-                { key: 'month', label: '4 weeks' },
-              ]}
-              value={range}
-              onChange={(r) => {
-                setRange(r);
-                load(r);
-              }}
-            />
-            <View style={styles.grid}>
-              <Stat label="Paid bookings" value={String(data.stats.bookings)} note={c?.text ?? ''} ink={c?.ink ?? C.faint} />
-              <Stat label="Paid by travellers" value={usd(data.stats.paid_cents)} note="Held until check-in" />
-              <Stat label="Romoa fees" value={usd(data.stats.fee_cents)} note={`Fee is ${data.fee_percent}%`} />
-              <Stat
-                label="New sign-ups"
-                value={String(data.stats.travellers + data.stats.businesses)}
-                note={`${data.stats.travellers} travellers · ${data.stats.businesses} businesses`}
-              />
             </View>
           </FadeIn>
 
-          <FadeIn index={2}>
-            <Card style={{ padding: 16, gap: 12 }}>
-              <T size={15} weight="700">
-                Paid bookings
-              </T>
-              <View style={styles.bars} accessibilityLabel={data.bars.map((b) => `${b.label}: ${b.n}`).join(', ')}>
-                {data.bars.map((b, i) => (
-                  <View key={b.label} style={{ flex: 1, alignItems: 'center', gap: 6 }}>
-                    <T size={11} weight="700" color={C.faint}>
-                      {b.n || ''}
-                    </T>
-                    <View
-                      style={{
-                        width: '70%',
-                        height: Math.max(6, Math.round((b.n / max) * 96)),
-                        borderRadius: 6,
-                        backgroundColor: i === data.bars.length - 1 ? C.primary : '#BFDBFE',
-                      }}
-                    />
-                    <T size={11} color={C.faint} lines={1}>
-                      {b.label}
-                    </T>
-                  </View>
-                ))}
-              </View>
-            </Card>
+          <FadeIn index={1} style={{ gap: 12 }}>
+            <OTitle title="Tools" action="See all" onAction={() => go('/admin/more')} />
+            <View style={styles.grid}>
+              <Tool icon="stats-chart" title="Analytics" sub={`${data.travellers.toLocaleString('en-US')} travellers`} to="/admin/analytics" />
+              <Tool
+                icon="location"
+                title="Destinations"
+                sub={`${data.destinations} live${data.drafts ? ` · ${data.drafts} draft${data.drafts === 1 ? '' : 's'}` : ''}`}
+                to="/admin/destinations"
+              />
+              <Tool icon="people" title="People" sub={data.flagged ? `${data.flagged} flagged` : 'Look up anyone'} to="/admin/people" />
+              <Tool icon="megaphone" title="Travel alerts" sub={data.last_alert ? `last: ${data.last_alert}` : 'Tell a whole city'} to="/admin/alerts" />
+            </View>
           </FadeIn>
 
-          {data.places.length ? (
-            <FadeIn index={3}>
-              <Card style={{ padding: 16, gap: 10 }}>
-                <T size={15} weight="700">
-                  Where people book
-                </T>
-                {data.places.map((p) => (
-                  <View key={p.name} style={{ gap: 4 }}>
-                    <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                      <T size={14} weight="600">
-                        {p.name}
-                      </T>
-                      <T size={14} weight="700">
-                        {p.n}
-                      </T>
-                    </View>
-                    <View style={styles.track}>
-                      <View style={[styles.fill, { width: `${Math.round((p.n / topPlace) * 100)}%` }]} />
-                    </View>
-                  </View>
-                ))}
-              </Card>
+          <FadeIn index={2} style={{ gap: 12 }}>
+            <OTitle title="Needs you" action="See all" onAction={() => go('/admin/disputes')} />
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -20 }} contentContainerStyle={styles.needs}>
+              <Need n={data.disputes} label={data.disputes === 1 ? 'Dispute' : 'Disputes'} icon="scale" tone="red"
+                sub={data.disputes ? `${usd(data.disputes_held_cents)} held` : 'All settled'} to="/admin/disputes" />
+              <Need n={data.reports} label="Safety" icon="shield" tone="red" sub={data.report_age ? `${data.report_age} ago` : 'No reports'} to="/admin/reports" />
+              <Need n={data.waiting} label="To check" icon="storefront" tone="blue"
+                sub={data.oldest_wait_hours == null ? 'Nothing waiting' : `oldest ${data.oldest_wait_hours >= 48 ? `${Math.floor(data.oldest_wait_hours / 24)} days` : `${data.oldest_wait_hours} h`}`}
+                to="/admin/businesses" />
+              <Need n={data.help_open} label="Help" icon="chatbubbles" tone="blue"
+                sub={data.first_reply_minutes == null ? 'No questions yet' : `first reply ${minutes(data.first_reply_minutes)}`} to="/admin/help" />
+            </ScrollView>
+          </FadeIn>
+
+          {data.top_dispute ? (
+            <FadeIn index={3} style={{ gap: 12 }}>
+              <OCard style={styles.dispute}>
+                <IconTile icon="scale" tone="red" size={52} />
+                <View style={{ flex: 1, gap: 3 }}>
+                  <T size={16} weight="700">
+                    {data.top_dispute.title}
+                  </T>
+                  <T size={13} color={O.muted} lines={2}>
+                    “{data.top_dispute.quote}” {data.top_dispute.both_answered ? 'Both sides have answered.' : 'Waiting for the place to answer.'}
+                  </T>
+                </View>
+              </OCard>
+              <OButton big icon="scale" label="Decide this dispute" onPress={() => router.push(`/admin-dispute/${data.top_dispute?.id}` as never)} />
             </FadeIn>
           ) : null}
 
           <FadeIn index={4}>
-            <Card style={{ padding: 16, gap: 4 }}>
-              <T size={15} weight="700" style={{ marginBottom: 6 }}>
-                What admins did
-              </T>
-              {data.activity.length === 0 ? (
-                <T size={14} color={C.muted}>
-                  Nothing yet.
-                </T>
-              ) : (
-                data.activity.map((a, i) => (
-                  <View key={`${a.at}${i}`} style={styles.act}>
-                    <View style={[styles.who, { backgroundColor: a.mine ? '#0F172A' : '#0E7490' }]}>
-                      <T size={12} weight="700" color="#FFFFFF">
-                        {a.who.slice(0, 1).toUpperCase()}
-                      </T>
-                    </View>
-                    <T size={13} style={{ flex: 1 }} lines={2}>
-                      {a.mine ? `You · ${a.text}` : `${a.who} · ${a.text}`}
+            <PressableScale onPress={() => go('/admin/health')} scaleTo={0.98} accessibilityRole="button" accessibilityLabel="Place health">
+              <OCard style={{ padding: 18, gap: 4 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 6 }}>
+                  <IconTile icon="pulse" tone="amber" size={44} />
+                  <View style={{ flex: 1 }}>
+                    <T size={16} weight="700">
+                      Place health
                     </T>
-                    <T size={11} color={C.faint}>
-                      {when(a.at)}
+                    <T size={13} color={O.muted}>
+                      {data.health_average == null ? 'No live places yet' : `Average ${data.health_average} · these need a look`}
                     </T>
                   </View>
-                ))
-              )}
-            </Card>
+                  <Ionicons name="chevron-forward" size={18} color={O.blue} />
+                </View>
+                {data.health_low.map((p) => (
+                  <View key={p.id} style={styles.health}>
+                    <T size={14} weight="600" style={{ flex: 1 }} lines={1}>
+                      {p.name}
+                    </T>
+                    <View style={{ width: 80 }}>
+                      <Bar pct={p.score} color={TONE[scoreTone(p.score)][0]} />
+                    </View>
+                    <T size={15} weight="700" style={{ width: 28, textAlign: 'right' }}>
+                      {p.score}
+                    </T>
+                  </View>
+                ))}
+              </OCard>
+            </PressableScale>
           </FadeIn>
         </View>
       )}
-    </Screen>
+    </AdminScreen>
   );
 }
 
-function Stat({ label, value, note, ink = C.faint }: { label: string; value: string; note: string; ink?: string }) {
+function Tool({ icon, title, sub, to }: { icon: IconName; title: string; sub: string; to: string }) {
   return (
-    <Card style={styles.stat}>
-      <T size={12} weight="700" color={C.faint}>
-        {label}
-      </T>
-      <T size={22} weight="700" lines={1}>
-        {value}
-      </T>
-      <T size={11} weight="600" color={ink} lines={2}>
-        {note}
-      </T>
-    </Card>
+    <PressableScale onPress={() => go(to)} accessibilityRole="button" accessibilityLabel={title} outerStyle={styles.toolOuter} scaleTo={0.97}>
+      <OCard style={styles.tool}>
+        <IconTile icon={icon} size={42} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <T size={14} weight="700" lines={1}>
+            {title}
+          </T>
+          <T size={12} color={O.muted} lines={2}>
+            {sub}
+          </T>
+        </View>
+      </OCard>
+    </PressableScale>
+  );
+}
+
+function Need({ n, label, icon, tone, sub, to }: { n: number; label: string; icon: IconName; tone: Tone; sub: string; to: string }) {
+  return (
+    <PressableScale onPress={() => go(to)} accessibilityRole="button" accessibilityLabel={`${n} ${label}. ${sub}`} scaleTo={0.97}>
+      <OCard style={styles.need}>
+        <IconTile icon={icon} tone={n ? tone : 'green'} />
+        <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
+          <T size={26} weight="700" style={{ fontWeight: '800' }}>
+            {n}
+          </T>
+          <T size={15} weight="700" lines={1}>
+            {label}
+          </T>
+        </View>
+        <T size={12} color={O.muted} lines={1}>
+          {sub}
+        </T>
+      </OCard>
+    </PressableScale>
   );
 }
 
 const styles = StyleSheet.create({
-  todo: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 20 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  stat: { width: '48%', flexGrow: 1, padding: 14, gap: 2 },
-  bars: { flexDirection: 'row', alignItems: 'flex-end', height: 140 },
-  track: { height: 8, borderRadius: 4, backgroundColor: '#EFF6FF', overflow: 'hidden' },
-  fill: { height: 8, borderRadius: 4, backgroundColor: C.primary },
-  act: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, borderTopWidth: 1, borderTopColor: '#F1F5F9' },
-  who: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  banner: { borderRadius: 28, backgroundColor: O.blue, padding: 20, gap: 16, overflow: 'hidden' },
+  bubble: { position: 'absolute', width: 260, height: 260, borderRadius: 130, right: -90, top: -110, backgroundColor: 'rgba(255,255,255,0.10)' },
+  hello: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+  },
+  ring: { width: 72, height: 72, borderRadius: 36, borderWidth: 7, borderColor: 'rgba(255,255,255,0.9)', alignItems: 'center', justifyContent: 'center' },
+  box: { flex: 1, padding: 12, borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.16)', gap: 2 },
+  whiteBtn: {
+    alignSelf: 'flex-start',
+    minHeight: 50,
+    paddingHorizontal: 20,
+    borderRadius: 999,
+    backgroundColor: O.white,
+    flexDirection: 'row',
+    gap: 8,
+    alignItems: 'center',
+  },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  toolOuter: { width: '47%', flexGrow: 1 },
+  tool: { padding: 14, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 74 },
+  needs: { gap: 12, paddingHorizontal: 20, paddingVertical: 4 },
+  need: { width: 140, padding: 16, gap: 8 },
+  dispute: { padding: 18, flexDirection: 'row', alignItems: 'center', gap: 14 },
+  health: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, borderTopWidth: 1, borderTopColor: O.line },
 });

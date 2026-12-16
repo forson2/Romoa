@@ -124,6 +124,23 @@ class KnowItem(BaseModel):
     value: str
 
 
+class DestPhoto(Out):
+    id: int
+    url: str
+    caption: str
+    credit: str
+    position: int
+
+
+class ActiveAlert(Out):
+    id: int
+    kind: Literal["safety", "weather", "info"]
+    body: str
+    destination: str
+    destination_slug: str
+    created_at: datetime
+
+
 class DestinationOut(Out):
     slug: str
     name: str
@@ -151,11 +168,26 @@ class DestinationCard(DestinationOut):
     rating: float | None = Field(description="Average traveller rating, 1-5")
     rating_count: int
     my_rating: int | None
+    status: Literal["soon", "live"] = "live"
+    opens_on: date | None = None
+    region: str = ""
+    cover_url: str | None = None
+    followed: bool = False
+    follow_count: int = 0
 
 
 class DestinationDetail(DestinationCard):
     emergency: list[Emergency]
     know: list[KnowItem]
+    photos: list[DestPhoto] = Field(default_factory=list)
+    good_for: list[str] = Field(default_factory=list)
+    safety: Literal["normal", "care", "avoid"] = "normal"
+    alert: ActiveAlert | None = None
+
+
+class FollowOut(BaseModel):
+    followed: bool
+    follow_count: int
 
 
 # ---------- stays ----------
@@ -568,6 +600,7 @@ class GuestBookingOut(BookingOut):
     unread: int = 0
     last_message: str = ""
     last_message_at: datetime | None = None
+    dispute_status: Literal["open", "answered", "decided", "withdrawn"] | None = None
 
 
 # ---------- trips and day plans ----------
@@ -809,7 +842,7 @@ class PriceReportIn(BaseModel):
 
 class NotificationOut(BaseModel):
     key: str
-    kind: Literal["pay", "trip", "memory", "social", "rate"]
+    kind: Literal["pay", "trip", "memory", "social", "rate", "alert", "news", "help"]
     icon: str
     title: str
     body: str
@@ -1270,3 +1303,483 @@ class AdminPerson(Out):
     last_seen_at: datetime | None
     me: bool
     active: bool
+
+
+# ---------- admin tools: destinations ----------
+DestStatus = Literal["draft", "soon", "live"]
+GoodFor = Literal["families", "couples", "solo_women", "friends", "older", "stepfree"]
+Safety = Literal["normal", "care", "avoid"]
+SmallText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
+
+
+class AdminSpot(BaseModel):
+    id: int | None = None
+    tag: Annotated[str, StringConstraints(strip_whitespace=True, max_length=30)] = ""
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)]
+    note: SmallText = ""
+
+
+class AdminDestIn(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=80)]
+    country: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=80)]
+    region: Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)] = ""
+    opens_on: date | None = None
+    tagline: Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)] = ""
+    summary: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1200)] = ""
+    interests: list[Interest] = Field(default_factory=list, max_length=4)
+    good_for: list[GoodFor] = Field(default_factory=list)
+    months: list[Annotated[int, Field(ge=1, le=12)]] = Field(default_factory=list)
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lng: float | None = Field(default=None, ge=-180, le=180)
+    weather: SmallText = ""
+    plugs: SmallText = ""
+    currency: Annotated[str, StringConstraints(strip_whitespace=True, to_upper=True, pattern=r"^([A-Za-z]{3})?$")] = ""
+    per_usd: float | None = Field(default=None, gt=0, le=1_000_000, description="Local money for 1 US dollar")
+    pay_with: SmallText = ""
+    language: SmallText = ""
+    hello: SmallText = ""
+    getting_there: SmallText = ""
+    entry: SmallText = ""
+    safety: Safety = "normal"
+    prices: list[PriceGroup] = Field(default_factory=list, max_length=12)
+    emergency: list[Emergency] = Field(default_factory=list, max_length=8)
+    spots: list[AdminSpot] = Field(default_factory=list, max_length=30)
+
+    @field_validator("interests", "good_for", "months")
+    @classmethod
+    def _unique(cls, v: list) -> list:
+        return list(dict.fromkeys(v))
+
+    @model_validator(mode="after")
+    def _pin(self) -> AdminDestIn:
+        if (self.lat is None) != (self.lng is None):
+            raise ValueError("Give both latitude and longitude, or neither.")
+        return self
+
+
+class AdminDestCheck(BaseModel):
+    key: str
+    label: str
+    done: bool
+    optional: bool = False
+    step: int
+
+
+class AdminDestRow(Out):
+    slug: str
+    name: str
+    country: str
+    status: DestStatus
+    opens_on: date | None
+    cover_url: str | None
+    places: int
+    photo_count: int
+    followers: int
+
+
+class AdminDestDetail(AdminDestIn):
+    slug: str
+    status: DestStatus
+    photos: list[DestPhoto]
+    places: int
+    followers: int
+    interested: int = Field(description="Travellers whose interests match this destination")
+    shown_at: datetime | None
+    live_at: datetime | None
+    announced_at: datetime | None
+    checks: list[AdminDestCheck]
+
+
+class AdminPublishIn(BaseModel):
+    status: DestStatus
+    notify: bool = False
+
+
+class AdminDestPhotoIn(PhotoUploadIn):
+    caption: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] = ""
+    credit: Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)] = ""
+
+
+class AdminPhotoEditIn(BaseModel):
+    caption: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] = ""
+    credit: Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)] = ""
+
+
+class AdminOrderIn(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=30)
+
+
+# ---------- disputes ----------
+DisputeReason = Literal["not_as_shown", "dirty", "unsafe", "closed", "charged_more", "other"]
+DisputeOutcome = Literal["guest", "split", "place", "custom"]
+MediaPath = Annotated[str, StringConstraints(pattern=r"^/media/[A-Za-z0-9_-]{16,64}\.(jpg|png|webp)$")]
+
+
+class DisputeIn(BaseModel):
+    reason: DisputeReason
+    ask: Literal["full", "part"] = "full"
+    ask_cents: int | None = Field(default=None, gt=0)
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=10, max_length=1000)]
+    photos: list[MediaPath] = Field(default_factory=list, max_length=4)
+
+
+class DisputeAnswerIn(BaseModel):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=10, max_length=1000)]
+    offer_cents: int | None = Field(default=None, ge=0)
+    photos: list[MediaPath] = Field(default_factory=list, max_length=4)
+
+
+class DisputeOut(Out):
+    id: int
+    status: Literal["open", "answered", "decided", "withdrawn"]
+    reason: DisputeReason
+    ask: Literal["full", "part"]
+    ask_cents: int | None
+    guest_text: str
+    guest_photos: list[str]
+    place_text: str
+    place_offer_cents: int | None
+    place_photos: list[str]
+    outcome: DisputeOutcome | None
+    refund_cents: int
+    decision_note: str
+    currency: str
+    total_cents: int
+    created_at: datetime
+    answered_at: datetime | None
+    decided_at: datetime | None
+
+
+class UploadOut(BaseModel):
+    url: str
+
+
+class AdminDisputeRow(Out):
+    id: int
+    booking_id: UUID
+    ref: str
+    guest: str
+    place: str
+    reason: DisputeReason
+    status: Literal["open", "answered", "decided", "withdrawn"]
+    held_cents: int
+    ask: Literal["full", "part"]
+    ask_cents: int | None
+    outcome: DisputeOutcome | None
+    refund_cents: int
+    created_at: datetime
+    decided_at: datetime | None
+
+
+class AdminDisputeList(BaseModel):
+    held_cents: int
+    open: int
+    decided: int
+    items: list[AdminDisputeRow]
+
+
+class AdminDisputeDetail(AdminDisputeRow):
+    business_id: UUID
+    check_in: date
+    check_out: date
+    currency: str
+    total_cents: int
+    fee_cents: int
+    payout_cents: int
+    room_name: str
+    room_price_cents: int
+    guest_note: str
+    place_note: str
+    guest_text: str
+    guest_photos: list[str]
+    place_text: str
+    place_offer_cents: int | None
+    place_photos: list[str]
+    payer: Literal["place", "romoa"] | None
+    decision_note: str
+    decided_by: str | None
+    fee_percent: float
+    lines: list[AdminLine]
+    events: list[AdminEvent]
+
+
+class AdminDecideIn(BaseModel):
+    outcome: DisputeOutcome
+    refund_cents: int = Field(ge=0)
+    payer: Literal["place", "romoa"] = "place"
+    note: Annotated[str, StringConstraints(strip_whitespace=True, min_length=10, max_length=600)]
+
+
+# ---------- help desk ----------
+HelpKind = Literal["booking", "payment", "account", "listing", "other"]
+
+
+class HelpIn(BaseModel):
+    kind: HelpKind
+    subject: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=120)]
+    body: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=2000)]
+    booking_ref: Annotated[str, StringConstraints(strip_whitespace=True, to_upper=True, max_length=20)] = ""
+
+
+class HelpMessageIn(BaseModel):
+    body: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+
+class HelpMsg(Out):
+    id: int
+    who: str
+    from_staff: bool
+    mine: bool
+    body: str
+    at: datetime
+
+
+class HelpTicketOut(Out):
+    id: int
+    kind: HelpKind
+    subject: str
+    booking_ref: str
+    status: Literal["open", "solved"]
+    created_at: datetime
+    last_at: datetime
+    last_from_staff: bool
+    messages: list[HelpMsg] = Field(default_factory=list)
+
+
+class AdminHelpRow(Out):
+    id: int
+    kind: HelpKind
+    subject: str
+    name: str
+    who: Literal["Traveller", "Business"]
+    booking_ref: str
+    status: Literal["open", "solved"]
+    created_at: datetime
+    last_at: datetime
+    waiting: bool = Field(description="The last message is from the person, so they are waiting for Romoa")
+    assigned_to_me: bool
+    assigned_name: str | None
+    preview: str
+
+
+class AdminHelpList(BaseModel):
+    open: int
+    mine: int
+    solved_today: int
+    first_reply_minutes: int | None
+    items: list[AdminHelpRow]
+
+
+class AdminHelpDetail(AdminHelpRow):
+    user_id: UUID
+    email: str
+    messages: list[HelpMsg]
+
+
+class AdminHelpReplyIn(HelpMessageIn):
+    solve: bool = False
+
+
+# ---------- people ----------
+PeopleTab = Literal["travellers", "business", "flagged"]
+
+
+class AdminPersonRow(Out):
+    id: UUID
+    name: str
+    email: str
+    role: Role
+    business_name: str | None
+    city: str | None
+    created_at: datetime
+    suspended: bool
+    warned: bool
+    reports: int
+    bookings: int
+
+
+class AdminSignal(BaseModel):
+    text: str
+    tone: Literal["green", "amber", "red"]
+
+
+class AdminPersonDetail(AdminPersonRow):
+    phone: str | None
+    email_verified: bool
+    warning: str
+    warned_at: datetime | None
+    suspended_at: datetime | None
+    trips: int
+    places: int
+    refunds: int
+    disputes: int
+    signals: list[AdminSignal]
+
+
+# ---------- place health ----------
+class AdminHealthPart(BaseModel):
+    label: str
+    weight: int
+    score: int
+    note: str
+
+
+class AdminHealthRow(BaseModel):
+    id: UUID
+    name: str
+    kind: Kind
+    city: str | None
+    status: ListingStatus
+    score: int
+    why: str
+    tip: str
+    parts: list[AdminHealthPart]
+    warned_at: datetime | None
+
+
+class AdminHealthBand(BaseModel):
+    label: str
+    n: int
+
+
+class AdminHealth(BaseModel):
+    average: int | None
+    live: int
+    bands: list[AdminHealthBand]
+    items: list[AdminHealthRow]
+
+
+# ---------- money ----------
+class AdminMoneyPlace(BaseModel):
+    business_id: UUID
+    name: str
+    bookings: int
+    held_cents: int
+    fee_cents: int
+    gets_cents: int
+    when: str
+    flag: Literal["ok", "hold", "details"]
+
+
+class AdminMoneyDay(BaseModel):
+    payday: date
+    cents: int
+
+
+class AdminMoneyMonth(BaseModel):
+    label: str
+    cents: int
+
+
+class AdminMoney(BaseModel):
+    holding_cents: int
+    holding_count: int
+    to_places_cents: int
+    fee_cents: int
+    on_hold_cents: int
+    on_hold_count: int
+    fee_percent: float
+    places: list[AdminMoneyPlace]
+    upcoming: list[AdminMoneyDay]
+    months: list[AdminMoneyMonth]
+    payouts: AdminPayouts
+    test_mode: bool
+
+
+# ---------- travel alerts ----------
+AlertKind = Literal["safety", "weather", "info"]
+
+
+class AlertReach(BaseModel):
+    now: int
+    soon: int
+    biz: int
+
+
+class AlertIn(BaseModel):
+    destination_slug: str
+    kind: AlertKind
+    body: Annotated[str, StringConstraints(strip_whitespace=True, min_length=10, max_length=180)]
+    to_now: bool = True
+    to_soon: bool = True
+    to_biz: bool = False
+
+
+class AlertOut(Out):
+    id: int
+    destination: str
+    kind: AlertKind
+    body: str
+    reach: int
+    read_pct: int | None
+    created_at: datetime
+    sent_by: str | None
+
+
+# ---------- analytics ----------
+class AdminHead(BaseModel):
+    label: str
+    value: str
+    note: str
+
+
+class AdminSignupDay(BaseModel):
+    label: str
+    travellers: int
+    businesses: int
+
+
+class AdminCount(BaseModel):
+    label: str
+    n: int
+
+
+class AdminAnalytics(BaseModel):
+    heads: list[AdminHead]
+    signups: list[AdminSignupDay]
+    funnel: list[AdminCount]
+    needs: list[AdminCount]
+    travellers_with_needs: int
+    destinations: list[AdminCount]
+    saved: list[AdminCount]
+    repeat_pct: int | None
+    cancel_pct: int | None
+
+
+# ---------- the admin's day ----------
+class AdminTopDispute(BaseModel):
+    id: int
+    title: str
+    quote: str
+    both_answered: bool
+
+
+class AdminLowPlace(BaseModel):
+    id: UUID
+    name: str
+    score: int
+
+
+class AdminToday(BaseModel):
+    holding_cents: int
+    holding_count: int
+    payday: date
+    fee_cents: int
+    on_hold_cents: int
+    to_places_pct: int
+    disputes: int
+    disputes_held_cents: int
+    top_dispute: AdminTopDispute | None
+    reports: int
+    report_age: str | None
+    waiting: int
+    oldest_wait_hours: int | None
+    help_open: int
+    first_reply_minutes: int | None
+    travellers: int
+    destinations: int
+    drafts: int
+    flagged: int
+    last_alert: str | None
+    health_average: int | None
+    health_low: list[AdminLowPlace]

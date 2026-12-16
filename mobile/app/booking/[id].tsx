@@ -311,6 +311,11 @@ export default function BookingScreen() {
               <Button title="Cancel booking" kind="ghost" icon="close-circle-outline" onPress={cancel} loading={busy === 'cancel'} />
             </FadeIn>
           ) : null}
+          {b.status === 'held' || b.status === 'checked_in' || b.status === 'completed' || b.refund_cents > 0 ? (
+            <FadeIn index={6}>
+              <Button title="Problem with this booking?" kind="ghost" icon="flag-outline" onPress={() => router.push(`/dispute/${b.id}` as never)} />
+            </FadeIn>
+          ) : null}
         </View>
       </Screen>
     </View>

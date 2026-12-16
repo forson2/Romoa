@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -192,6 +193,23 @@ export default function BizBookings() {
                     </T>
                     <T weight="700">{cash(b.total_cents, b.currency)}</T>
                   </View>
+                  {b.dispute_status ? (
+                    <PressableScale
+                      onPress={() => router.push(`/business-dispute/${b.id}` as never)}
+                      accessibilityRole="button"
+                      style={[styles.dispute, b.dispute_status === 'open' ? null : { backgroundColor: C.bg }]}
+                    >
+                      <Ionicons name="flag" size={16} color={b.dispute_status === 'open' ? C.redDark : C.muted} />
+                      <T size={13} weight="700" color={b.dispute_status === 'open' ? C.redDark : C.muted} style={{ flex: 1 }}>
+                        {b.dispute_status === 'open'
+                          ? 'The guest reported a problem · tell us your side'
+                          : b.dispute_status === 'answered'
+                            ? 'Problem report · Romoa is deciding'
+                            : 'Problem report · decided'}
+                      </T>
+                      <Ionicons name="chevron-forward" size={16} color={C.muted} />
+                    </PressableScale>
+                  ) : null}
                   {checking === b.id ? <CheckIn booking={b} onDone={replace} /> : null}
                   <View style={styles.row}>
                     <PressableScale
@@ -246,6 +264,7 @@ export default function BizBookings() {
 }
 
 const styles = StyleSheet.create({
+  dispute: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderRadius: 14, backgroundColor: C.redSoft },
   pad: { paddingHorizontal: 20, gap: 18 },
   between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10 },

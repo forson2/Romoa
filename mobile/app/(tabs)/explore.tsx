@@ -2,13 +2,13 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Image, RefreshControl, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { api } from '../../src/api';
+import { api, mediaUrl } from '../../src/api';
 import { useAuth } from '../../src/auth';
 import { money } from '../../src/format';
-import { INTEREST, SectionHead, countLabel, gradientFor, shadowBlue, shadowCard, shadowSoft } from '../../src/kit';
+import { INTEREST, SectionHead, countLabel, gradientFor, shadowBlue, shadowCard, shadowSoft, soonLabel } from '../../src/kit';
 import type { DestinationCard, Interest, Need } from '../../src/types';
 import { C, Chip, ErrorState, FadeIn, type IconName, PressableScale, Skeleton, T, smooth } from '../../src/ui';
 import { useAsync } from '../../src/useAsync';
@@ -34,8 +34,10 @@ const MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', '
 
 function DestinationBig({ d, rank, picked }: { d: DestinationCard; rank: number; picked: Need[] }) {
   const g = gradientFor(d.slug, rank - 1);
-  const fit =
-    d.fit_count != null && d.fit_count > 0
+  const soon = soonLabel(d);
+  const fit = soon
+    ? 'Places are joining now'
+    : d.fit_count != null && d.fit_count > 0
       ? `${d.fit_count} ${d.fit_count === 1 ? 'stay fits' : 'stays fit'} you`
       : `${d.stay_count} ${d.stay_count === 1 ? 'stay' : 'stays'}`;
   const meets = picked.length ? `✓ ${picked.map((p) => NEED_NAME[p] ?? p).join(' · ✓ ')}` : 'Pick your needs above to see how each place fits';
@@ -49,12 +51,13 @@ function DestinationBig({ d, rank, picked }: { d: DestinationCard; rank: number;
       style={[styles.big, shadowCard]}
     >
       <LinearGradient colors={g} start={{ x: 0.2, y: 0 }} end={{ x: 0.8, y: 1 }} style={styles.bigHero}>
+        {d.cover_url ? <Image source={{ uri: mediaUrl(d.cover_url) }} style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors /> : null}
         <View style={styles.bigCircle} />
         <View style={styles.between}>
-          <View style={styles.glassTag}>
-            <Ionicons name="trending-up" size={13} color={C.white} />
-            <T size={12} weight="700" color={C.white}>
-              #{rank} trending
+          <View style={[styles.glassTag, soon ? { backgroundColor: C.white } : null]}>
+            <Ionicons name={soon ? 'time-outline' : 'trending-up'} size={13} color={soon ? C.primary : C.white} />
+            <T size={12} weight="700" color={soon ? C.primary : C.white}>
+              {soon ?? `#${rank} trending`}
             </T>
           </View>
           {d.best_months ? (
@@ -140,10 +143,10 @@ export default function Explore() {
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState<Need[]>(() => (user?.needs ?? []).filter((n) => n in NEED_NAME));
 
-  
+  // Follow changes made on the "What matters to you" screen.
   useEffect(() => {
     setPicked((user?.needs ?? []).filter((n) => n in NEED_NAME));
-  }, [user?.needs.join(',')]); 
+  }, [user?.needs.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const all = places.data ?? [];
   const shown = useMemo(() => all.filter((d) => picked.every((p) => d.needs_available.includes(p))), [all, picked]);

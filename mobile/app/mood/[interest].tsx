@@ -110,7 +110,7 @@ export default function Mood() {
                     <View style={styles.row}>
                       <View style={styles.fit}>
                         <T size={12} weight="700" color={C.amberInk}>
-                          {d.fit_count ? `${d.fit_count} ${d.fit_count === 1 ? 'stay fits' : 'stays fit'} you` : `${d.stay_count} stays`}
+                          {d.status === 'soon' ? 'Coming soon' : d.fit_count ? `${d.fit_count} ${d.fit_count === 1 ? 'stay fits' : 'stays fit'} you` : `${d.stay_count} stays`}
                         </T>
                       </View>
                       {d.from_price_cents != null && d.currency ? (

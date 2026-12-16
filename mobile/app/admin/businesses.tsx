@@ -3,11 +3,11 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { AdminHeader, Tag, useAdminCounts } from '../../src/admin';
+import { AdminHeader, AdminScreen, OButton, OSeg, Tag, useAdminCounts } from '../../src/admin';
 import { api, errorMessage } from '../../src/api';
 import { KIND } from '../../src/format';
 import type { AdminBizRow, AdminBizTab } from '../../src/types';
-import { C, Empty, ErrorState, FadeIn, PressableScale, Screen, Segmented, Skeleton, T, smooth } from '../../src/ui';
+import { C, Empty, ErrorState, FadeIn, PressableScale, Skeleton, T, smooth } from '../../src/ui';
 
 const TAG: Record<AdminBizTab, { label: string; bg: string; ink: string }> = {
   waiting: { label: 'Waiting', bg: '#FEF3C7', ink: '#92400E' },
@@ -51,8 +51,7 @@ export default function AdminBusinesses() {
   );
 
   return (
-    <Screen
-      padTop={false}
+    <AdminScreen
       refreshing={refreshing}
       onRefresh={async () => {
         setRefreshing(true);
@@ -60,9 +59,10 @@ export default function AdminBusinesses() {
         setRefreshing(false);
       }}
     >
-      <AdminHeader title="Businesses" sub="Check them before travellers can book" />
+      <AdminHeader title="Places" sub="Check new places before travellers can book them" />
       <View style={{ padding: 20, gap: 14 }}>
-        <Segmented
+        <OButton tone="soft" icon="pulse" label="Place health · scores for every live place" onPress={() => router.navigate('/admin/health' as never)} />
+        <OSeg
           options={(['waiting', 'live', 'suspended'] as AdminBizTab[]).map((k) => ({
             key: k,
             label: `${k === 'waiting' ? 'To check' : TAG[k].label}${data ? ` · ${data.counts[k]}` : ''}`,
@@ -131,7 +131,7 @@ export default function AdminBusinesses() {
           })
         )}
       </View>
-    </Screen>
+    </AdminScreen>
   );
 }
 

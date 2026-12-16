@@ -88,11 +88,41 @@ export interface DestinationCard extends Destination {
   rating: number | null;
   rating_count: number;
   my_rating: number | null;
+  /** "soon": travellers can look and ask to be told when it opens, but not plan trips or book yet. */
+  status?: 'soon' | 'live';
+  opens_on?: string | null;
+  region?: string;
+  cover_url?: string | null;
+  followed?: boolean;
+  follow_count?: number;
+}
+
+export interface DestPhoto {
+  id: number;
+  url: string;
+  caption: string;
+  credit: string;
+  position: number;
+}
+
+export type AlertKind = 'safety' | 'weather' | 'info';
+
+export interface ActiveAlert {
+  id: number;
+  kind: AlertKind;
+  body: string;
+  destination: string;
+  destination_slug: string;
+  created_at: string;
 }
 
 export interface DestinationDetail extends DestinationCard {
   emergency: { label: string; number: string }[];
   know: { label: string; value: string }[];
+  photos?: DestPhoto[];
+  good_for?: string[];
+  safety?: 'normal' | 'care' | 'avoid';
+  alert?: ActiveAlert | null;
 }
 
 export type TravellerType = '' | 'family' | 'halal' | 'solo' | 'couple' | 'friends' | 'access';
@@ -426,7 +456,7 @@ export interface LocalInfo {
   recent_reports: { item: string; amount: number; currency: string; note: string; created_at: string }[];
 }
 
-export type NotificationKind = 'pay' | 'trip' | 'memory' | 'social' | 'rate' | 'weather';
+export type NotificationKind = 'pay' | 'trip' | 'memory' | 'social' | 'rate' | 'weather' | 'alert' | 'news' | 'help';
 
 export interface AppNotification {
   key: string;
@@ -483,6 +513,8 @@ export interface GuestBooking extends Booking {
   unread: number;
   last_message: string;
   last_message_at: string | null;
+  /** The guest reported a problem with this booking. */
+  dispute_status?: 'open' | 'answered' | 'decided' | 'withdrawn' | null;
 }
 
 export interface ChatMessage {
@@ -720,4 +752,333 @@ export interface AdminPerson {
   last_seen_at: string | null;
   me: boolean;
   active: boolean;
+}
+
+// ---------- disputes, help ----------
+export type DisputeReason = 'not_as_shown' | 'dirty' | 'unsafe' | 'closed' | 'charged_more' | 'other';
+export type DisputeOutcome = 'guest' | 'split' | 'place' | 'custom';
+export type DisputeStatus = 'open' | 'answered' | 'decided' | 'withdrawn';
+
+export interface Dispute {
+  id: number;
+  status: DisputeStatus;
+  reason: DisputeReason;
+  ask: 'full' | 'part';
+  ask_cents: number | null;
+  guest_text: string;
+  guest_photos: string[];
+  place_text: string;
+  place_offer_cents: number | null;
+  place_photos: string[];
+  outcome: DisputeOutcome | null;
+  refund_cents: number;
+  decision_note: string;
+  currency: string;
+  total_cents: number;
+  created_at: string;
+  answered_at: string | null;
+  decided_at: string | null;
+}
+
+export type HelpKind = 'booking' | 'payment' | 'account' | 'listing' | 'other';
+
+export interface HelpMsg {
+  id: number;
+  who: string;
+  from_staff: boolean;
+  mine: boolean;
+  body: string;
+  at: string;
+}
+
+export interface HelpTicket {
+  id: number;
+  kind: HelpKind;
+  subject: string;
+  booking_ref: string;
+  status: 'open' | 'solved';
+  created_at: string;
+  last_at: string;
+  last_from_staff: boolean;
+  messages: HelpMsg[];
+}
+
+// ---------- admin tools ----------
+export interface AdminToday {
+  holding_cents: number;
+  holding_count: number;
+  payday: string;
+  fee_cents: number;
+  on_hold_cents: number;
+  to_places_pct: number;
+  disputes: number;
+  disputes_held_cents: number;
+  top_dispute: { id: number; title: string; quote: string; both_answered: boolean } | null;
+  reports: number;
+  report_age: string | null;
+  waiting: number;
+  oldest_wait_hours: number | null;
+  help_open: number;
+  first_reply_minutes: number | null;
+  travellers: number;
+  destinations: number;
+  drafts: number;
+  flagged: number;
+  last_alert: string | null;
+  health_average: number | null;
+  health_low: { id: string; name: string; score: number }[];
+}
+
+export interface AdminMoney {
+  holding_cents: number;
+  holding_count: number;
+  to_places_cents: number;
+  fee_cents: number;
+  on_hold_cents: number;
+  on_hold_count: number;
+  fee_percent: number;
+  places: { business_id: string; name: string; bookings: number; held_cents: number; fee_cents: number; gets_cents: number; when: string; flag: 'ok' | 'hold' | 'details' }[];
+  upcoming: { payday: string; cents: number }[];
+  months: { label: string; cents: number }[];
+  payouts: AdminPayouts;
+  test_mode: boolean;
+}
+
+export interface AdminDisputeRow {
+  id: number;
+  booking_id: string;
+  ref: string;
+  guest: string;
+  place: string;
+  reason: DisputeReason;
+  status: DisputeStatus;
+  held_cents: number;
+  ask: 'full' | 'part';
+  ask_cents: number | null;
+  outcome: DisputeOutcome | null;
+  refund_cents: number;
+  created_at: string;
+  decided_at: string | null;
+}
+
+export interface AdminLine {
+  who: string;
+  from_guest: boolean;
+  body: string;
+  at: string;
+}
+
+export interface AdminDisputeDetail extends AdminDisputeRow {
+  business_id: string;
+  check_in: string;
+  check_out: string;
+  currency: string;
+  total_cents: number;
+  fee_cents: number;
+  payout_cents: number;
+  room_name: string;
+  room_price_cents: number;
+  guest_note: string;
+  place_note: string;
+  guest_text: string;
+  guest_photos: string[];
+  place_text: string;
+  place_offer_cents: number | null;
+  place_photos: string[];
+  payer: 'place' | 'romoa' | null;
+  decision_note: string;
+  decided_by: string | null;
+  fee_percent: number;
+  lines: AdminLine[];
+  events: { text: string; at: string }[];
+}
+
+export interface AdminHelpRow {
+  id: number;
+  kind: HelpKind;
+  subject: string;
+  name: string;
+  who: 'Traveller' | 'Business';
+  booking_ref: string;
+  status: 'open' | 'solved';
+  created_at: string;
+  last_at: string;
+  waiting: boolean;
+  assigned_to_me: boolean;
+  assigned_name: string | null;
+  preview: string;
+}
+
+export interface AdminHelpDetail extends AdminHelpRow {
+  user_id: string;
+  email: string;
+  messages: HelpMsg[];
+}
+
+export interface AdminHelpList {
+  open: number;
+  mine: number;
+  solved_today: number;
+  first_reply_minutes: number | null;
+  items: AdminHelpRow[];
+}
+
+export type PeopleTab = 'travellers' | 'business' | 'flagged';
+
+export interface AdminPersonRow {
+  id: string;
+  name: string;
+  email: string;
+  role: 'traveller' | 'business' | 'admin';
+  business_name: string | null;
+  city: string | null;
+  created_at: string;
+  suspended: boolean;
+  warned: boolean;
+  reports: number;
+  bookings: number;
+}
+
+export interface AdminPersonDetail extends AdminPersonRow {
+  phone: string | null;
+  email_verified: boolean;
+  warning: string;
+  warned_at: string | null;
+  suspended_at: string | null;
+  trips: number;
+  places: number;
+  refunds: number;
+  disputes: number;
+  signals: { text: string; tone: 'green' | 'amber' | 'red' }[];
+}
+
+export interface AdminHealthPart {
+  label: string;
+  weight: number;
+  score: number;
+  note: string;
+}
+
+export interface AdminHealthRow {
+  id: string;
+  name: string;
+  kind: BusinessKind;
+  city: string | null;
+  status: 'draft' | 'pending_review' | 'verified' | 'suspended';
+  score: number;
+  why: string;
+  tip: string;
+  parts: AdminHealthPart[];
+  warned_at: string | null;
+}
+
+export interface AdminHealth {
+  average: number | null;
+  live: number;
+  bands: { label: string; n: number }[];
+  items: AdminHealthRow[];
+}
+
+export interface AlertReach {
+  now: number;
+  soon: number;
+  biz: number;
+}
+
+export interface AlertOut {
+  id: number;
+  destination: string;
+  kind: AlertKind;
+  body: string;
+  reach: number;
+  read_pct: number | null;
+  created_at: string;
+  sent_by: string | null;
+}
+
+export interface AdminAnalytics {
+  heads: { label: string; value: string; note: string }[];
+  signups: { label: string; travellers: number; businesses: number }[];
+  funnel: { label: string; n: number }[];
+  needs: { label: string; n: number }[];
+  travellers_with_needs: number;
+  destinations: { label: string; n: number }[];
+  saved: { label: string; n: number }[];
+  repeat_pct: number | null;
+  cancel_pct: number | null;
+}
+
+export type DestStatus = 'draft' | 'soon' | 'live';
+export type GoodFor = 'families' | 'couples' | 'solo_women' | 'friends' | 'older' | 'stepfree';
+
+export interface PriceRowIn {
+  item: string;
+  note: string;
+  low: number;
+  high: number;
+}
+
+export interface PriceGroupIn {
+  icon: string;
+  title: string;
+  rows: PriceRowIn[];
+}
+
+export interface AdminSpot {
+  id?: number | null;
+  tag: string;
+  name: string;
+  note: string;
+}
+
+export interface AdminDestIn {
+  name: string;
+  country: string;
+  region: string;
+  opens_on: string | null;
+  tagline: string;
+  summary: string;
+  interests: Interest[];
+  good_for: GoodFor[];
+  months: number[];
+  lat: number | null;
+  lng: number | null;
+  weather: string;
+  plugs: string;
+  currency: string;
+  per_usd: number | null;
+  pay_with: string;
+  language: string;
+  hello: string;
+  getting_there: string;
+  entry: string;
+  safety: 'normal' | 'care' | 'avoid';
+  prices: PriceGroupIn[];
+  emergency: { label: string; number: string }[];
+  spots: AdminSpot[];
+}
+
+export interface AdminDestRow {
+  slug: string;
+  name: string;
+  country: string;
+  status: DestStatus;
+  opens_on: string | null;
+  cover_url: string | null;
+  places: number;
+  photo_count: number;
+  followers: number;
+}
+
+export interface AdminDestDetail extends AdminDestIn {
+  slug: string;
+  status: DestStatus;
+  photos: DestPhoto[];
+  places: number;
+  followers: number;
+  interested: number;
+  shown_at: string | null;
+  live_at: string | null;
+  announced_at: string | null;
+  checks: { key: string; label: string; done: boolean; optional: boolean; step: number }[];
 }

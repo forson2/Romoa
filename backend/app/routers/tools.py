@@ -17,7 +17,7 @@ router = APIRouter(tags=["tools"])
 @router.get("/destinations/{slug}/local", response_model=LocalInfoOut)
 def local_info(slug: str, conn: Conn) -> dict:
     """Fair prices, essentials, customs and opening hours, for saving on the phone."""
-    d = conn.execute("SELECT id, slug, name, lat, lng, local_info FROM destinations WHERE slug = %s", (slug,)).fetchone()
+    d = conn.execute("SELECT id, slug, name, lat, lng, local_info FROM destinations WHERE slug = %s AND status <> 'draft'", (slug,)).fetchone()
     if d is None:
         raise api_error(status.HTTP_404_NOT_FOUND, "destination_not_found", "Destination not found.")
     info = d["local_info"] or {}
@@ -45,7 +45,7 @@ def local_info(slug: str, conn: Conn) -> dict:
 @router.post("/destinations/{slug}/prices", response_model=PriceReportOut, status_code=status.HTTP_201_CREATED)
 def report_price(slug: str, body: PriceReportIn, conn: Conn, user: VerifiedUser) -> dict:
     """Tell other travellers what you paid."""
-    d = conn.execute("SELECT id FROM destinations WHERE slug = %s", (slug,)).fetchone()
+    d = conn.execute("SELECT id FROM destinations WHERE slug = %s AND status <> 'draft'", (slug,)).fetchone()
     if d is None:
         raise api_error(status.HTTP_404_NOT_FOUND, "destination_not_found", "Destination not found.")
     recent = conn.execute(
@@ -62,7 +62,10 @@ def report_price(slug: str, body: PriceReportIn, conn: Conn, user: VerifiedUser)
 
 # ---------- notifications ----------
 _MILESTONES = (30, 14, 7, 3, 1, 0)
-_PREF_OF = {"pay": "pay", "trip": "trip", "memory": "trip", "rate": "trip", "social": "social"}
+_PREF_OF = {"pay": "pay", "trip": "trip", "memory": "trip", "rate": "trip", "social": "social", "news": "social"}
+# Travel alerts and answers from Romoa always show.
+_ALERT_ICON = {"safety": "⚠️", "weather": "🌧", "info": "ℹ️"}
+_ALERT_TITLE = {"safety": "Safety alert", "weather": "Weather", "info": "Good to know"}
 
 
 def _money(cents: int, currency: str) -> str:
@@ -214,8 +217,10 @@ def build_notifications(conn: Conn, user: dict, now: datetime | None = None) -> 
             }
         )
 
+    out += _admin_news(conn, uid, now)
+
     prefs = {**NotifyPrefs().model_dump(), **(user.get("notify_prefs") or {})}
-    out = [n for n in out if prefs.get(_PREF_OF[n["kind"]], True)]
+    out = [n for n in out if prefs.get(_PREF_OF.get(n["kind"], ""), True)]
     read = {
         r["key"]
         for r in conn.execute("SELECT key FROM notification_reads WHERE user_id = %s AND key = ANY(%s)", (uid, [n["key"] for n in out]))
@@ -223,6 +228,61 @@ def build_notifications(conn: Conn, user: dict, now: datetime | None = None) -> 
     for n in out:
         n["unread"] = n["key"] not in read
     return sorted(out, key=lambda n: n["at"], reverse=True)
+
+
+def _admin_news(conn: Conn, uid, now: datetime) -> list[dict]:
+    """What Romoa's team sent you: travel alerts, new and newly opened destinations, help answers, dispute decisions."""
+    out: list[dict] = []
+    for a in conn.execute(
+        """SELECT a.id, a.kind, a.body, a.created_at, d.name, d.slug FROM travel_alert_people ap
+           JOIN travel_alerts a ON a.id = ap.alert_id JOIN destinations d ON d.id = a.destination_id
+           WHERE ap.user_id = %s AND a.created_at > now() - interval '3 days'""",
+        (uid,),
+    ):
+        out.append({"key": f"alert:{a['id']}", "kind": "alert", "icon": _ALERT_ICON[a["kind"]],
+                    "title": f"{_ALERT_TITLE[a['kind']]} · {a['name']}", "body": a["body"], "action": f"See {a['name']}",
+                    "link": f"/destination/{a['slug']}", "at": a["created_at"]})
+    for d in conn.execute(
+        """SELECT d.id, d.name, d.slug, d.live_at FROM destination_follows f JOIN destinations d ON d.id = f.destination_id
+           WHERE f.user_id = %s AND d.status = 'live' AND d.live_at > now() - interval '30 days'""",
+        (uid,),
+    ):
+        out.append({"key": f"open:{d['id']}", "kind": "news", "icon": "🎉", "title": f"{d['name']} is open",
+                    "body": "You asked us to tell you. You can plan your trip and book places there now.",
+                    "action": f"See {d['name']}", "link": f"/destination/{d['slug']}", "at": d["live_at"]})
+    for d in conn.execute(
+        """SELECT d.id, d.name, d.slug, d.status, d.tagline, d.opens_on, d.announced_at FROM destinations d, users u
+           WHERE u.id = %(u)s AND d.status <> 'draft' AND d.announced_at > now() - interval '14 days'
+             AND u.created_at < d.announced_at AND u.role = 'traveller'
+             AND (d.interests && u.interests OR cardinality(u.interests) = 0)
+             AND NOT EXISTS (SELECT 1 FROM destination_follows f WHERE f.destination_id = d.id AND f.user_id = u.id)""",
+        {"u": uid},
+    ):
+        soon = d["status"] == "soon"
+        when = f" · opens {d['opens_on'].day} {d['opens_on']:%b}" if soon and d["opens_on"] else ""
+        out.append({"key": f"news:{d['id']}:{d['announced_at']:%Y%m%d}", "kind": "news", "icon": "✨",
+                    "title": f"New on Romoa: {d['name']}" if soon else f"{d['name']} is now on Romoa",
+                    "body": (d["tagline"] or "A new place to explore.") + when,
+                    "action": "Tell me when it opens" if soon else f"See {d['name']}", "link": f"/destination/{d['slug']}",
+                    "at": d["announced_at"]})
+    for t in conn.execute(
+        """SELECT t.id, t.subject, m.id AS msg, m.created_at FROM help_tickets t
+           JOIN LATERAL (SELECT id, from_staff, created_at FROM help_messages WHERE ticket_id = t.id ORDER BY id DESC LIMIT 1) m ON true
+           WHERE t.user_id = %s AND m.from_staff AND m.created_at > now() - interval '14 days'""",
+        (uid,),
+    ):
+        out.append({"key": f"help:{t['id']}:{t['msg']}", "kind": "help", "icon": "💬", "title": "Romoa answered your question",
+                    "body": t["subject"], "action": "Read the answer", "link": f"/help/{t['id']}", "at": t["created_at"]})
+    for x in conn.execute(
+        """SELECT dp.id, dp.booking_id, dp.refund_cents, dp.decided_at, bk.currency, b.name FROM disputes dp
+           JOIN bookings bk ON bk.id = dp.booking_id JOIN businesses b ON b.id = bk.business_id
+           WHERE bk.traveller_id = %s AND dp.status = 'decided' AND dp.decided_at > now() - interval '30 days'""",
+        (uid,),
+    ):
+        got = f"{_money(x['refund_cents'], x['currency'])} is on its way back to you." if x["refund_cents"] else "There is no refund this time."
+        out.append({"key": f"dispute:{x['id']}", "kind": "pay", "icon": "⚖️", "title": f"We decided on your problem at {x['name']}",
+                    "body": got, "action": "See why", "link": f"/booking/{x['booking_id']}", "at": x["decided_at"]})
+    return out
 
 
 @router.get("/me/notifications", response_model=list[NotificationOut])

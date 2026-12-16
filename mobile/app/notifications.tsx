@@ -21,6 +21,9 @@ const TINT: Record<AppNotification['kind'], string> = {
   rate: '#FEF9C3',
   social: '#DCFCE7',
   weather: '#E0F2FE',
+  alert: '#FEE2E2',
+  news: '#EDE9FE',
+  help: '#DBEAFE',
 };
 
 /** Rain warnings for upcoming trip days, worked out on the phone from the forecast. */
@@ -112,7 +115,7 @@ export default function Notifications() {
     }
   };
 
-  const shown = (items ?? []).filter((n) => (tab === 'all' ? true : tab === 'community' ? n.kind === 'social' : n.kind !== 'social'));
+  const shown = (items ?? []).filter((n) => (tab === 'all' ? true : tab === 'community' ? n.kind === 'social' || n.kind === 'news' : n.kind !== 'social' && n.kind !== 'news'));
   const unread = (items ?? []).filter((n) => n.unread);
   const today = shown.filter((n) => isToday(n.at));
   const earlier = shown.filter((n) => !isToday(n.at));

@@ -118,7 +118,7 @@ def my_trips(conn: Conn, user: VerifiedUser) -> list[dict]:
 
 @router.post("", response_model=TripDetail, status_code=status.HTTP_201_CREATED)
 def create_trip(body: TripIn, conn: Conn, user: VerifiedUser) -> dict:
-    dest = conn.execute("SELECT id FROM destinations WHERE slug = %s", (body.destination_slug,)).fetchone()
+    dest = conn.execute("SELECT id FROM destinations WHERE slug = %s AND status <> 'draft'", (body.destination_slug,)).fetchone()
     if dest is None:
         raise api_error(status.HTTP_404_NOT_FOUND, "destination_not_found", "Destination not found.")
     if conn.execute("SELECT count(*) AS n FROM trips WHERE user_id = %s", (user["id"],)).fetchone()["n"] >= 50:

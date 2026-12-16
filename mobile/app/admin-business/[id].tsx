@@ -4,12 +4,12 @@ import { useCallback, useEffect, useState } from 'react';
 import { Image, Modal, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { AdminHeader, SmallButton, Tag } from '../../src/admin';
+import { AdminHeader, AdminScreen, O, OCard, SmallButton, Tag } from '../../src/admin';
 import { api, errorMessage, mediaUrl } from '../../src/api';
 import { dialog } from '../../src/dialog';
 import { KIND, needInfo } from '../../src/format';
 import type { AdminBizDetail } from '../../src/types';
-import { C, Card, ErrorState, FadeIn, Loading, PressableScale, Screen, T, haptic, smooth, useToast } from '../../src/ui';
+import { C, ErrorState, FadeIn, Loading, PressableScale, T, haptic, smooth, useToast } from '../../src/ui';
 
 const DOCS: { kind: 'reg' | 'id' | 'tax'; label: string; sub: string }[] = [
   { kind: 'reg', label: 'Business registration', sub: 'Business permit or certificate' },
@@ -74,7 +74,7 @@ export default function AdminBusiness() {
 
   if (!b) {
     return (
-      <View style={{ flex: 1, backgroundColor: C.bg }}>
+      <View style={{ flex: 1, backgroundColor: O.bg }}>
         <AdminHeader title="Business" onBack={back} />
         {error ? <ErrorState message={error} onRetry={load} /> : <Loading />}
       </View>
@@ -115,8 +115,8 @@ export default function AdminBusiness() {
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: C.bg }}>
-      <Screen padTop={false} bottomSpace={40}>
+    <View style={{ flex: 1, backgroundColor: O.bg }}>
+      <AdminScreen bottomSpace={40}>
         <AdminHeader title={b.name} sub={`${KIND[b.kind] ?? b.kind} · ${b.city ?? 'No city'}`} onBack={back} right={<Tag label={st.label} bg={st.bg} ink={st.ink} />} />
         <View style={{ padding: 20, gap: 14 }}>
           {b.status === 'draft' && b.review_note ? (
@@ -131,7 +131,7 @@ export default function AdminBusiness() {
           ) : null}
 
           <FadeIn>
-            <Card style={{ padding: 16, gap: 8 }}>
+            <OCard style={{ padding: 16, gap: 8 }}>
               <Line label="Owner" value={`${b.owner_name} · ${b.owner_email}`} />
               {b.phone ? <Line label="Phone" value={b.phone} /> : null}
               {b.address ? <Line label="Address" value={b.address} /> : null}
@@ -142,11 +142,11 @@ export default function AdminBusiness() {
                   {b.about}
                 </T>
               ) : null}
-            </Card>
+            </OCard>
           </FadeIn>
 
           <FadeIn index={1}>
-            <Card style={{ padding: 16, gap: 10 }}>
+            <OCard style={{ padding: 16, gap: 10 }}>
               <T size={15} weight="700">
                 Documents
               </T>
@@ -188,11 +188,11 @@ export default function AdminBusiness() {
                   </View>
                 );
               })}
-            </Card>
+            </OCard>
           </FadeIn>
 
           <FadeIn index={2}>
-            <Card style={{ padding: 16, gap: 10 }}>
+            <OCard style={{ padding: 16, gap: 10 }}>
               <T size={15} weight="700">
                 Photos · {b.photo_count}
                 {b.photo_count < 3 ? ' (3 needed)' : ''}
@@ -248,7 +248,7 @@ export default function AdminBusiness() {
                   />
                 </View>
               ) : null}
-            </Card>
+            </OCard>
           </FadeIn>
 
           {mode !== 'none' ? (
@@ -290,7 +290,7 @@ export default function AdminBusiness() {
             </FadeIn>
           ) : null}
         </View>
-      </Screen>
+      </AdminScreen>
 
       {mode === 'none' && b.status !== 'draft' ? (
         <View style={[styles.bar, { paddingBottom: Math.max(insets.bottom, 12) }]}>

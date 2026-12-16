@@ -91,6 +91,9 @@ export default function BizDashboard() {
               Profile
             </T>
           </PressableScale>
+          <PressableScale onPress={() => router.push('/help' as never)} style={styles.logoutBtn} accessibilityRole="button" accessibilityLabel="Help from Romoa">
+            <Ionicons name="help-buoy-outline" size={20} color={C.muted} />
+          </PressableScale>
           <PressableScale onPress={logOut} style={styles.logoutBtn} accessibilityRole="button" accessibilityLabel="Log out">
             <Ionicons name="log-out-outline" size={20} color={C.muted} />
           </PressableScale>

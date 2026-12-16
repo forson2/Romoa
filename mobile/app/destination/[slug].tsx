@@ -2,10 +2,11 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useRef, useState } from 'react';
-import { Animated, Keyboard, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Animated, Image, Keyboard, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { api, errorMessage } from '../../src/api';
+import { AlertBanner, ComingSoon } from '../../src/ComingSoon';
+import { api, errorMessage, mediaUrl } from '../../src/api';
 import { useAuth } from '../../src/auth';
 import { KIND, money, needInfo } from '../../src/format';
 import { INTEREST, SPOT, SectionHead, TRAVELLER, ago, countLabel, gradientFor, serviceMeta, shadowCard, shadowSoft } from '../../src/kit';
@@ -73,6 +74,7 @@ export default function DestinationScreen() {
     );
   }
   const d = dest.data;
+  if (d.status === 'soon') return <ComingSoon d={d} />;
   const isLiked = liked?.on ?? d.liked;
   const likeCount = liked?.count ?? d.like_count;
   const isSaved = saved ?? d.saved;
@@ -179,9 +181,15 @@ export default function DestinationScreen() {
       >
         <Animated.View style={[{ height: HERO }, heroStyle]}>
           <LinearGradient colors={g} start={{ x: 0.2, y: 0 }} end={{ x: 0.8, y: 1 }} style={StyleSheet.absoluteFill} />
-          <View style={styles.sun} />
-          <View style={[styles.hill, { left: -80, bottom: -170 }]} />
-          <View style={[styles.hill, { right: -90, bottom: -190, opacity: 0.25 }]} />
+          {d.cover_url ? (
+            <Image source={{ uri: mediaUrl(d.cover_url) }} style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />
+          ) : (
+            <>
+              <View style={styles.sun} />
+              <View style={[styles.hill, { left: -80, bottom: -170 }]} />
+              <View style={[styles.hill, { right: -90, bottom: -190, opacity: 0.25 }]} />
+            </>
+          )}
           <View style={[styles.tags, { top: insets.top + 70 }]}>
             {d.interests.slice(0, 4).map((i) => (
               <View key={i} style={styles.glassTag}>
@@ -194,6 +202,7 @@ export default function DestinationScreen() {
         </Animated.View>
 
         <View style={styles.sheet}>
+          {d.alert ? <AlertBanner kind={d.alert.kind} body={d.alert.body} /> : null}
           <FadeIn style={{ gap: 6 }}>
             <T size={30} weight="700" style={{ letterSpacing: -0.8, lineHeight: 36 }}>
               {d.name}

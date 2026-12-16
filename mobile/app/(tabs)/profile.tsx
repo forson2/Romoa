@@ -922,6 +922,7 @@ function Settings() {
   const soon = (what: string) => toast(`${what} is coming soon.`, 'info');
   const rows: { label: string; value?: string; onPress: () => void; danger?: boolean }[] = [
     { label: 'Travel style & budget', value: 'Edit', onPress: () => router.push('/needs') },
+    { label: 'Help from Romoa', value: 'Ask us', onPress: () => router.push('/help' as never) },
     { label: 'Trip reminders', value: 'On', onPress: () => soon('Changing reminders') },
     { label: 'Currency', value: 'USD', onPress: () => soon('Choosing a currency') },
     { label: 'Language', value: 'English', onPress: () => soon('More languages') },

@@ -2,13 +2,13 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { AdminHeader, SmallButton, Tag, when } from '../../src/admin';
+import { AdminHeader, AdminScreen, O, OCard, SmallButton, Tag, when } from '../../src/admin';
 import { api, errorMessage } from '../../src/api';
 import { cash, shortDates } from '../../src/business';
 import { dialog } from '../../src/dialog';
 import { STATUS } from '../../src/format';
 import type { AdminBookingDetail } from '../../src/types';
-import { C, Card, ErrorState, FadeIn, Loading, PressableScale, Screen, T, haptic, smooth, useToast } from '../../src/ui';
+import { C, ErrorState, FadeIn, Loading, PressableScale, T, haptic, smooth, useToast } from '../../src/ui';
 
 const SHARES = [25, 50, 100];
 
@@ -38,7 +38,7 @@ export default function AdminBooking() {
 
   if (!b) {
     return (
-      <View style={{ flex: 1, backgroundColor: C.bg }}>
+      <View style={{ flex: 1, backgroundColor: O.bg }}>
         <AdminHeader title="Booking" onBack={back} />
         {error ? <ErrorState message={error} onRetry={load} /> : <Loading />}
       </View>
@@ -79,7 +79,7 @@ export default function AdminBooking() {
     );
 
   return (
-    <Screen padTop={false} bottomSpace={40}>
+    <AdminScreen bottomSpace={40}>
       <AdminHeader title={b.ref} sub={`${b.guest} · ${b.place}`} onBack={back} right={<Tag label={s.label} bg={s.bg} ink={s.fg} />} />
       <View style={{ padding: 20, gap: 14 }}>
         <FadeIn style={styles.grid}>
@@ -103,7 +103,7 @@ export default function AdminBooking() {
         </FadeIn>
 
         <FadeIn index={1}>
-          <Card style={{ padding: 16, gap: 10 }}>
+          <OCard style={{ padding: 16, gap: 10 }}>
             <T size={15} weight="700">
               What happened
             </T>
@@ -124,12 +124,12 @@ export default function AdminBooking() {
                 </View>
               ))
             )}
-          </Card>
+          </OCard>
         </FadeIn>
 
         {b.can_refund ? (
           <FadeIn index={2}>
-            <Card style={{ padding: 16, gap: 12 }}>
+            <OCard style={{ padding: 16, gap: 12 }}>
               <T size={15} weight="700">
                 Refund the guest
               </T>
@@ -160,11 +160,11 @@ export default function AdminBooking() {
                 })}
               </View>
               <SmallButton label={`Refund ${money(amount)}`} tone="red" onPress={refund} disabled={busy || amount <= 0} />
-            </Card>
+            </OCard>
           </FadeIn>
         ) : null}
       </View>
-    </Screen>
+    </AdminScreen>
   );
 }
 

@@ -476,6 +476,7 @@ def _payout_rows(conn: Connection) -> dict:
             FROM bookings bk JOIN businesses b ON b.id = bk.business_id JOIN users o ON o.id = b.owner_id
             LEFT JOIN payouts_sent s ON s.owner_id = b.owner_id AND s.payday = %s
             WHERE {EARNED} AND bk.payout_cents > 0 AND {PAYDAY} = %s
+              AND NOT EXISTS (SELECT 1 FROM disputes dp WHERE dp.booking_id = bk.id AND dp.status IN ('open', 'answered'))
             GROUP BY b.owner_id, o.business_name, o.full_name, o.payout, s.sent_at
             ORDER BY s.sent_at IS NOT NULL, cents DESC""",
         (payday, payday),

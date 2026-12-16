@@ -3,12 +3,12 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 
-import { AdminHeader, Tag } from '../../src/admin';
+import { AdminHeader, AdminScreen, Tag } from '../../src/admin';
 import { api, errorMessage } from '../../src/api';
 import { cash, shortDates } from '../../src/business';
 import { STATUS } from '../../src/format';
 import type { AdminBookingRow } from '../../src/types';
-import { C, Empty, ErrorState, PressableScale, Screen, Skeleton, T, smooth } from '../../src/ui';
+import { C, Empty, ErrorState, PressableScale, Skeleton, T, smooth } from '../../src/ui';
 
 export default function AdminBookings() {
   const [q, setQ] = useState('');
@@ -45,8 +45,8 @@ export default function AdminBookings() {
   }, [q, load]);
 
   return (
-    <Screen padTop={false}>
-      <AdminHeader title="Bookings" sub="Look up any booking, decide refunds" />
+    <AdminScreen>
+      <AdminHeader title="Bookings" sub="Look up any booking, decide refunds" onBack={() => router.navigate('/admin/more' as never)} />
       <View style={{ padding: 20, gap: 14 }}>
         <View style={styles.search}>
           <Ionicons name="search" size={18} color={C.muted} />
@@ -107,7 +107,7 @@ export default function AdminBookings() {
           </View>
         )}
       </View>
-    </Screen>
+    </AdminScreen>
   );
 }
 

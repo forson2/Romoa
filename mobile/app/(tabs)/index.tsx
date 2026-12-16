@@ -3,13 +3,14 @@ import * as Location from 'expo-location';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, Linking, RefreshControl, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Animated, Easing, Image, Linking, RefreshControl, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { api, errorMessage } from '../../src/api';
+import { AlertBanner } from '../../src/ComingSoon';
+import { api, errorMessage, mediaUrl } from '../../src/api';
 import { useAuth } from '../../src/auth';
 import { addDays, dayName, hhmm, isoDate, money, parseDate, shortDate } from '../../src/format';
-import { SectionHead, countLabel, dateRange, daysUntil, gradientFor, haversine, serviceMeta, shadowBlue, shadowCard, shadowSoft } from '../../src/kit';
+import { SectionHead, countLabel, dateRange, daysUntil, gradientFor, haversine, serviceMeta, shadowBlue, shadowCard, shadowSoft, soonLabel } from '../../src/kit';
 import { checklist, todayIndex, useTrips } from '../../src/trips';
 import type { Booking, DestinationCard, Interest, PlanItem, SavedItem, TripDetail } from '../../src/types';
 import { C, FadeIn, type IconName, PressableScale, Skeleton, T, haptic, smooth, useToast } from '../../src/ui';
@@ -359,7 +360,8 @@ function TrendCard({ d, rank, x, index }: { d: DestinationCard; rank: number; x:
     outputRange: [0.96, 1, 0.96],
     extrapolate: 'clamp',
   });
-  const fit = d.fit_count && d.fit_count > 0 ? `${d.fit_count} ${d.fit_count === 1 ? 'stay fits' : 'stays fit'} you` : `${d.stay_count} ${d.stay_count === 1 ? 'stay' : 'stays'}`;
+  const soon = soonLabel(d);
+  const fit = soon ?? (d.fit_count && d.fit_count > 0 ? `${d.fit_count} ${d.fit_count === 1 ? 'stay fits' : 'stays fit'} you` : `${d.stay_count} ${d.stay_count === 1 ? 'stay' : 'stays'}`);
   return (
     <Animated.View style={{ transform: [{ scale }] }}>
       <PressableScale
@@ -370,12 +372,13 @@ function TrendCard({ d, rank, x, index }: { d: DestinationCard; rank: number; x:
         style={[styles.trend, shadowCard]}
       >
         <LinearGradient colors={gradientFor(d.slug, rank - 1)} start={{ x: 0.3, y: 0 }} end={{ x: 0.7, y: 1 }} style={StyleSheet.absoluteFill} />
+        {d.cover_url ? <Image source={{ uri: mediaUrl(d.cover_url) }} style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors /> : null}
         <View style={styles.trendCircle} />
         <LinearGradient colors={['rgba(15,23,42,0)', 'rgba(15,23,42,0.55)']} style={styles.trendShade} />
         <View style={styles.rank}>
-          <Ionicons name="trending-up" size={13} color={C.white} />
+          <Ionicons name={soon ? 'time-outline' : 'trending-up'} size={13} color={C.white} />
           <T size={12} weight="700" color={C.white}>
-            #{rank}
+            {soon ? 'Soon' : `#${rank}`}
           </T>
         </View>
         <View style={styles.trendText}>
@@ -982,6 +985,7 @@ export default function Home() {
   }, [tripList, places.data]);
 
   const notes = useAsync(() => api.notifications().catch(() => []), []);
+  const alerts = useAsync(() => api.myAlerts().catch(() => []), [user?.id]);
   const unread = (notes.data ?? []).filter((n) => n.unread).length;
   const convos = useAsync(() => api.conversations().catch(() => []), []);
   const newMessages = (convos.data ?? []).reduce((n, c) => n + c.unread, 0);
@@ -998,6 +1002,7 @@ export default function Home() {
       saved.reload(true);
       notes.reload(true);
       convos.reload(true);
+      alerts.reload(true);
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []),
   );
@@ -1082,6 +1087,12 @@ export default function Home() {
           </PressableScale>
         </View>
       </FadeIn>
+
+      {(alerts.data ?? []).map((a) => (
+        <PressableScale key={a.id} onPress={() => router.push(`/destination/${a.destination_slug}`)} scaleTo={0.98} accessibilityRole="button" style={{ paddingHorizontal: 24 }}>
+          <AlertBanner kind={a.kind} body={`${a.destination}: ${a.body}`} />
+        </PressableScale>
+      ))}
 
       <FadeIn index={1} style={{ paddingHorizontal: 24, gap: 8, zIndex: 5 }}>
         <View style={[styles.search, shadowSoft]}>

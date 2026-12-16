@@ -198,3 +198,11 @@ const styles = StyleSheet.create({
   headIcon: { width: 28, height: 28, borderRadius: 10, backgroundColor: '#FFEDD5', alignItems: 'center', justifyContent: 'center' },
   tag: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 9, alignSelf: 'flex-start' },
 });
+
+/** "Coming soon · opens 1 Feb" for a destination that isn't open yet, otherwise null. */
+export function soonLabel(d: { status?: 'soon' | 'live'; opens_on?: string | null }): string | null {
+  if (d.status !== 'soon') return null;
+  if (!d.opens_on) return 'Coming soon';
+  const when = new Date(`${d.opens_on}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  return `Coming soon · opens ${when}`;
+}

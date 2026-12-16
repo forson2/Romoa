@@ -8,10 +8,12 @@ from fastapi import APIRouter, Query, status
 
 from ..deps import Conn, OptionalUser, VerifiedUser, api_error
 from ..schemas import (
+    ActiveAlert,
     CommentIn,
     CommentOut,
     DestinationCard,
     DestinationDetail,
+    FollowOut,
     HelpfulOut,
     LikeOut,
     MapOut,
@@ -42,7 +44,10 @@ def needs_for(needs: list[str] | None, user: dict | None) -> list[str]:
 # One row per destination with everything a card or the details page shows.
 _CARD_SQL = """
 SELECT d.slug, d.name, d.country, d.city, d.summary, d.lat, d.lng, d.interests, d.tagline, d.best_months,
-       d.emergency, d.know,
+       d.emergency, d.know, d.status, d.opens_on, d.region, d.good_for, d.safety,
+       (SELECT p.url FROM destination_photos p WHERE p.destination_id = d.id ORDER BY p.position, p.id LIMIT 1) AS cover_url,
+       EXISTS (SELECT 1 FROM destination_follows f WHERE f.destination_id = d.id AND f.user_id = %(uid)s) AS followed,
+       (SELECT count(*) FROM destination_follows f WHERE f.destination_id = d.id)::int AS follow_count,
        count(b.id) FILTER (WHERE b.status = 'verified')::int AS stay_count,
        CASE WHEN cardinality(%(needs)s::text[]) = 0 THEN NULL
             ELSE (count(b.id) FILTER (WHERE b.status = 'verified'
@@ -66,9 +71,9 @@ SELECT d.slug, d.name, d.country, d.city, d.summary, d.lat, d.lng, d.interests, 
        (SELECT r.rating FROM destination_ratings r WHERE r.destination_id = d.id AND r.user_id = %(uid)s)::int AS my_rating
 FROM destinations d
 LEFT JOIN businesses b ON b.destination_id = d.id AND romoa_is_stay(b.kind)
-WHERE %(slug)s::text IS NULL OR d.slug = %(slug)s
+WHERE d.status <> 'draft' AND (%(slug)s::text IS NULL OR d.slug = %(slug)s)
 GROUP BY d.id
-ORDER BY recent_bookings DESC, like_count DESC, stay_count DESC, d.name
+ORDER BY d.status = 'live' DESC, recent_bookings DESC, like_count DESC, stay_count DESC, d.name
 """
 
 
@@ -77,10 +82,14 @@ def _uid(user: dict | None):
 
 
 def _destination_id(conn: Conn, slug: str) -> int:
-    row = conn.execute("SELECT id FROM destinations WHERE slug = %s", (slug,)).fetchone()
+    row = conn.execute("SELECT id FROM destinations WHERE slug = %s AND status <> 'draft'", (slug,)).fetchone()
     if row is None:
         raise api_error(status.HTTP_404_NOT_FOUND, "destination_not_found", "Destination not found.")
     return row["id"]
+
+
+ALERT_SQL = """SELECT a.id, a.kind, a.body, d.name AS destination, d.slug AS destination_slug, a.created_at
+  FROM travel_alerts a JOIN destinations d ON d.id = a.destination_id"""
 
 
 @router.get("/destinations", response_model=list[DestinationCard])
@@ -94,7 +103,49 @@ def get_destination(slug: str, conn: Conn, user: OptionalUser, needs: NeedsQuery
     row = conn.execute(_CARD_SQL, {"needs": needs_for(needs, user), "uid": _uid(user), "slug": slug}).fetchone()
     if row is None:
         raise api_error(status.HTTP_404_NOT_FOUND, "destination_not_found", "Destination not found.")
+    row["photos"] = conn.execute(
+        """SELECT p.id, p.url, p.caption, p.credit, p.position FROM destination_photos p JOIN destinations d ON d.id = p.destination_id
+           WHERE d.slug = %s ORDER BY p.position, p.id""",
+        (slug,),
+    ).fetchall()
+    # A travel alert from the last day shows at the top of the page.
+    row["alert"] = conn.execute(
+        ALERT_SQL + " WHERE d.slug = %s AND a.created_at > now() - interval '24 hours' ORDER BY a.created_at DESC LIMIT 1", (slug,)
+    ).fetchone()
     return row
+
+
+@router.put("/destinations/{slug}/follow", response_model=FollowOut)
+def follow_destination(slug: str, conn: Conn, user: VerifiedUser) -> dict:
+    """Tell me when a coming-soon destination opens."""
+    dest_id = _destination_id(conn, slug)
+    conn.execute("INSERT INTO destination_follows (destination_id, user_id) VALUES (%s, %s) ON CONFLICT DO NOTHING", (dest_id, user["id"]))
+    return _follow_state(conn, dest_id, user["id"])
+
+
+@router.delete("/destinations/{slug}/follow", response_model=FollowOut)
+def unfollow_destination(slug: str, conn: Conn, user: VerifiedUser) -> dict:
+    dest_id = _destination_id(conn, slug)
+    conn.execute("DELETE FROM destination_follows WHERE destination_id = %s AND user_id = %s", (dest_id, user["id"]))
+    return _follow_state(conn, dest_id, user["id"])
+
+
+def _follow_state(conn: Conn, dest_id: int, user_id) -> dict:
+    return conn.execute(
+        """SELECT EXISTS (SELECT 1 FROM destination_follows WHERE destination_id = %(d)s AND user_id = %(u)s) AS followed,
+                  (SELECT count(*) FROM destination_follows WHERE destination_id = %(d)s)::int AS follow_count""",
+        {"d": dest_id, "u": user_id},
+    ).fetchone()
+
+
+@router.get("/me/alerts", response_model=list[ActiveAlert])
+def my_alerts(conn: Conn, user: VerifiedUser) -> list[dict]:
+    """Travel alerts sent to you in the last day, for the top of Home."""
+    return conn.execute(
+        ALERT_SQL + """ JOIN travel_alert_people ap ON ap.alert_id = a.id
+           WHERE ap.user_id = %s AND a.created_at > now() - interval '24 hours' ORDER BY a.created_at DESC LIMIT 3""",
+        (user["id"],),
+    ).fetchall()
 
 
 @router.get("/destinations/{slug}/stays", response_model=list[StayCard])
@@ -133,7 +184,8 @@ def places_in_destination(slug: str, conn: Conn, lat: Lat = None, lng: Lng = Non
 def destination_map(slug: str, conn: Conn, user: OptionalUser, needs: NeedsQuery = None, lat: Lat = None, lng: Lng = None) -> dict:
     """Everything to pin on the map at once. Distances are from lat/lng when you send them."""
     dest = conn.execute(
-        "SELECT id, slug, name, country, city, summary, lat, lng, interests FROM destinations WHERE slug = %s", (slug,)
+        "SELECT id, slug, name, country, city, summary, lat, lng, interests FROM destinations WHERE slug = %s AND status <> 'draft'",
+        (slug,),
     ).fetchone()
     if dest is None:
         raise api_error(status.HTTP_404_NOT_FOUND, "destination_not_found", "Destination not found.")

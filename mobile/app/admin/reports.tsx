@@ -2,11 +2,11 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { AdminHeader, SmallButton, Tag, useAdminCounts, when } from '../../src/admin';
+import { AdminHeader, AdminScreen, OCard, OSeg, SmallButton, Tag, useAdminCounts, when } from '../../src/admin';
 import { api, errorMessage } from '../../src/api';
 import { dialog } from '../../src/dialog';
 import type { AdminReport, ReportOutcome } from '../../src/types';
-import { C, Card, Empty, ErrorState, FadeIn, PressableScale, Screen, Segmented, Skeleton, T, haptic, smooth, useToast } from '../../src/ui';
+import { C, Empty, ErrorState, FadeIn, PressableScale, Skeleton, T, haptic, smooth, useToast } from '../../src/ui';
 
 const OUTCOME: Record<ReportOutcome, string> = {
   dismiss: 'Dismissed · nothing to do',
@@ -76,8 +76,7 @@ export default function AdminReports() {
   };
 
   return (
-    <Screen
-      padTop={false}
+    <AdminScreen
       refreshing={refreshing}
       onRefresh={async () => {
         setRefreshing(true);
@@ -85,9 +84,9 @@ export default function AdminReports() {
         setRefreshing(false);
       }}
     >
-      <AdminHeader title="Reports" sub="From chats between travellers and places" />
+      <AdminHeader title="Safety reports" sub="From chats between travellers and places" onBack={() => router.navigate('/admin/more' as never)} />
       <View style={{ padding: 20, gap: 14 }}>
-        <Segmented
+        <OSeg
           options={[
             { key: 'open', label: `Open${data ? ` · ${data.open}` : ''}` },
             { key: 'done', label: 'Done' },
@@ -111,7 +110,7 @@ export default function AdminReports() {
             const t = tone(r.reason);
             return (
               <FadeIn key={r.id} index={Math.min(i, 5)}>
-                <Card style={{ padding: 14, gap: 10 }}>
+                <OCard style={{ padding: 14, gap: 10 }}>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                     <Tag label={r.reason} bg={t.bg} ink={t.ink} />
                     <T size={12} color={C.faint}>
@@ -171,13 +170,13 @@ export default function AdminReports() {
                       <SmallButton label="Suspend" tone="red" onPress={() => confirm(r, 'suspend')} disabled={busy === r.id} flex />
                     </View>
                   )}
-                </Card>
+                </OCard>
               </FadeIn>
             );
           })
         )}
       </View>
-    </Screen>
+    </AdminScreen>
   );
 }
 

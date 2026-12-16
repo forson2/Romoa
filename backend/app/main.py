@@ -18,7 +18,22 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from . import db
 from .config import get_settings
 from .errors import error_body, psycopg_error_handler
-from .routers import admin, auth, bookings, business, conversations, destinations, memories, stays, tools, trips
+from .routers import (
+    admin,
+    admin_destinations,
+    admin_tools,
+    auth,
+    bookings,
+    business,
+    conversations,
+    destinations,
+    disputes,
+    help,
+    memories,
+    stays,
+    tools,
+    trips,
+)
 
 logging.basicConfig(level=logging.INFO)
 
@@ -70,7 +85,8 @@ def create_app() -> FastAPI:
     app.add_exception_handler(RequestValidationError, validation_error_handler)
     app.add_exception_handler(psycopg.Error, psycopg_error_handler)
 
-    for module in (auth, tools, destinations, stays, bookings, conversations, business, admin, trips, memories):
+    for module in (auth, tools, destinations, stays, bookings, conversations, business, disputes, help, admin, admin_tools,
+                   admin_destinations, trips, memories):
         app.include_router(module.router)
     app.include_router(stays.services_router)
     # Uploaded memory photos. Names are long and random, so they can't be guessed.

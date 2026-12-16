@@ -29,6 +29,8 @@ RULE_STATUS: dict[str, int] = {
     "cannot_book_own_listing": 422,
     "amount_mismatch": 400,
     "bad_amount": 422,
+    "dispute_not_found": 404,
+    "destination_not_open": 409,
 }
 
 

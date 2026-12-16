@@ -77,7 +77,7 @@ def _own_listing(conn: Connection, listing_id: UUID, user: dict) -> None:
 
 
 def _destination_id(conn: Connection, slug: str) -> int:
-    row = conn.execute("SELECT id FROM destinations WHERE slug = %s", (slug,)).fetchone()
+    row = conn.execute("SELECT id FROM destinations WHERE slug = %s AND status <> 'draft'", (slug,)).fetchone()
     if row is None:
         raise api_error(status.HTTP_422_UNPROCESSABLE_ENTITY, "destination_not_found", "Unknown destination.")
     return row["id"]
@@ -388,7 +388,8 @@ GUEST_COLS = f"""{BOOKING_COLS}, u.full_name AS guest_name, u.phone AS guest_pho
   COALESCE((SELECT m.body FROM messages m JOIN conversations c ON c.id = m.conversation_id
             WHERE c.traveller_id = bk.traveller_id AND c.business_id = bk.business_id ORDER BY m.id DESC LIMIT 1), '') AS last_message,
   (SELECT m.created_at FROM messages m JOIN conversations c ON c.id = m.conversation_id
-   WHERE c.traveller_id = bk.traveller_id AND c.business_id = bk.business_id ORDER BY m.id DESC LIMIT 1) AS last_message_at"""
+   WHERE c.traveller_id = bk.traveller_id AND c.business_id = bk.business_id ORDER BY m.id DESC LIMIT 1) AS last_message_at,
+  (SELECT dp.status FROM disputes dp WHERE dp.booking_id = bk.id) AS dispute_status"""
 GUEST_FROM = f"{BOOKING_FROM} JOIN users u ON u.id = bk.traveller_id"
 
 
@@ -714,7 +715,7 @@ def earnings(user: TeamUser, conn: Conn) -> dict:
     for back in range(3, -1, -1):
         start = monday - timedelta(weeks=back)
         cents = sum(r["payout_cents"] for r in rows if _earned(r) and start <= r["check_in"] < start + timedelta(days=7))
-        weeks.append({"label": start.strftime("%-d %b"), "cents": cents})
+        weeks.append({"label": f"{start.day} {start:%b}", "cents": cents})
 
     payout = conn.execute("SELECT payout FROM users WHERE id = %s", (user["owner_id"],)).fetchone()["payout"]
     fee_bps = conn.execute("SELECT (value #>> '{}')::int AS v FROM settings WHERE key = 'platform_fee_bps'").fetchone()
