@@ -1,33 +1,48 @@
-import { useFocusEffect } from 'expo-router';
+/** Money: what you earned, what Romoa is holding until guests check in, what's ready for payday and what was paid. */
+import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Share, StyleSheet, TextInput, View } from 'react-native';
+import { Pressable, Share, StyleSheet, TextInput, View } from 'react-native';
 
 import { api, errorMessage } from '../../src/api';
-import { cash, shortDates } from '../../src/business';
-import type { Earnings } from '../../src/types';
-import { C, Card, ErrorState, FadeIn, H1, PressableScale, Screen, Segmented, Skeleton, T, haptic, smooth, useToast } from '../../src/ui';
+import { cash } from '../../src/business';
+import { PAYOUT_WAYS, type PayoutMethod, payoutProblem, payoutWay } from '../../src/payouts';
+import type { MoneyData, MoneyRow } from '../../src/types';
+import { C, ErrorState, FadeIn, H1, PressableScale, Screen, Skeleton, T, haptic, smooth, useToast } from '../../src/ui';
 
+type Pot = 'held' | 'ready' | 'paid';
+const POT: Record<Pot, { label: string; dot: string; title: string; sub: string }> = {
+  held: { label: 'Romoa holds', dot: '#FDE68A', title: 'Money Romoa is holding', sub: "Guests paid, but haven't checked in yet. It's safe with Romoa." },
+  ready: { label: 'Ready for you', dot: '#FFFFFF', title: 'Ready for your next payout', sub: 'Guests checked in. Paid to you every Friday.' },
+  paid: { label: 'Paid to you', dot: '#86EFAC', title: 'Paid to you', sub: 'Sent on payday to where you get paid.' },
+};
+const STEPS = [
+  ['Guest pays Romoa', 'When they book: card, PayPal, phone wallet or mobile money. Never cash.'],
+  ['Romoa holds it safely', 'Until the guest arrives. If you cancel, the guest gets it back.'],
+  ['Guest checks in', 'You tap Check in, or it happens on the day if nobody complains.'],
+  ['Released to you', "Minus Romoa's fee."],
+  ['Paid every Friday', 'To your bank, PayPal, debit card or mobile money.'],
+];
 const day = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 
-export default function BizEarnings() {
+export default function BizMoney() {
   const toast = useToast();
-  const [data, setData] = useState<Earnings | null>(null);
+  const [data, setData] = useState<MoneyData | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [period, setPeriod] = useState<'months' | 'weeks'>('months');
-  const [refundsOpen, setRefundsOpen] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [method, setMethod] = useState<'mpesa' | 'bank'>('mpesa');
-  const [account, setAccount] = useState('');
+  const [pot, setPot] = useState<Pot>('held');
+  const [open, setOpen] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [method, setMethod] = useState<PayoutMethod>('bank');
+  const [account, setAccount] = useState('');
 
   const load = useCallback(async () => {
     setError(null);
     try {
-      const e = await api.biz.earnings();
+      const m = await api.biz.money();
       smooth();
-      setData(e);
-      if (e.payout.method) setMethod(e.payout.method);
+      setData(m);
+      if (m.payout.method) setMethod(m.payout.method);
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -39,10 +54,11 @@ export default function BizEarnings() {
   );
 
   const savePayout = async () => {
+    const problem = payoutProblem(method, account);
+    if (problem) return toast(problem, 'info');
     try {
-      const p = await api.biz.setPayout(method, account);
+      const p = await api.biz.setPayout(method, account.trim());
       haptic.success();
-      smooth();
       setData((d) => (d ? { ...d, payout: p } : d));
       setEditing(false);
       setAccount('');
@@ -51,7 +67,6 @@ export default function BizEarnings() {
       toast(errorMessage(e), 'error');
     }
   };
-
   const shareStatement = async () => {
     setSharing(true);
     try {
@@ -64,13 +79,13 @@ export default function BizEarnings() {
     }
   };
 
-  const bars = data ? (period === 'months' ? data.months : data.weeks) : [];
-  const max = Math.max(1, ...bars.map((b) => b.cents));
+  const total = data ? data.pots.reduce((n, p) => n + p.cents, 0) : 0;
+  const rows = data ? data.rows.filter((r) => (pot === 'held' ? r.state === 'held' || r.state === 'hold' : r.state === pot)) : [];
+  const at = pot === 'held' ? 1 : pot === 'ready' ? 3 : 4;
 
   return (
     <Screen
       background={C.page}
-      bottomSpace={120}
       refreshing={refreshing}
       onRefresh={async () => {
         setRefreshing(true);
@@ -80,38 +95,153 @@ export default function BizEarnings() {
     >
       <View style={styles.pad}>
         <FadeIn style={{ gap: 2 }}>
-          <H1>Earnings</H1>
-          <T color={C.muted}>Guests pay through Romoa's payment partner</T>
+          <H1>Money</H1>
+          <T color={C.muted}>From the guest's payment to you, step by step</T>
         </FadeIn>
 
         {error && !data ? (
           <ErrorState message={error} onRetry={load} />
         ) : !data ? (
-          <View style={{ gap: 12 }}>
-            <Skeleton style={{ height: 190 }} />
-            <Skeleton style={{ height: 220 }} />
-          </View>
+          <Skeleton style={{ height: 260, borderRadius: 24 }} />
         ) : (
           <>
             <FadeIn index={1} style={styles.hero}>
-              <T size={13} weight="700" color="#BFDBFE">
-                Ready to pay out
+              <View>
+                <T size={13} weight="700" color="#BFDBFE">
+                  You earned in {data.month_label}
+                </T>
+                <T size={38} weight="700" color={C.white} style={{ lineHeight: 46 }}>
+                  {cash(data.month_earn_cents, data.currency)}
+                </T>
+                <T size={12} color="#DBEAFE">
+                  after Romoa's {data.fee_percent}% fee · from {data.month_bookings} booking{data.month_bookings === 1 ? '' : 's'}
+                </T>
+              </View>
+              <View style={styles.stack}>
+                {data.pots.map((p) => (
+                  <View key={p.key} style={{ flex: total ? p.cents / total : 1 / 3, backgroundColor: POT[p.key].dot }} />
+                ))}
+              </View>
+              <View style={styles.pots}>
+                {data.pots.map((p) => {
+                  const on = p.key === pot;
+                  return (
+                    <PressableScale
+                      key={p.key}
+                      onPress={() => {
+                        haptic.select();
+                        setOpen(null);
+                        setPot(p.key);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: on }}
+                      outerStyle={{ flex: 1 }}
+                      style={[styles.pot, on ? styles.potOn : null]}
+                    >
+                      <View style={styles.potHead}>
+                        <View style={[styles.dot, { backgroundColor: POT[p.key].dot }]} />
+                        <T size={11} weight="700" color="#DBEAFE" lines={1}>
+                          {POT[p.key].label}
+                        </T>
+                      </View>
+                      <T size={18} weight="700" color={C.white} lines={1}>
+                        {cash(p.cents, data.currency)}
+                      </T>
+                      <T size={11} color="#BFDBFE" lines={2}>
+                        {p.key === 'held'
+                          ? `${p.count} guest${p.count === 1 ? '' : 's'} not checked in`
+                          : p.key === 'ready'
+                            ? data.next_payout
+                              ? `paid ${day(data.next_payout)}`
+                              : 'nothing waiting'
+                            : 'this month'}
+                      </T>
+                    </PressableScale>
+                  );
+                })}
+              </View>
+            </FadeIn>
+
+            <View style={styles.card}>
+              <T weight="700" style={{ marginBottom: 6 }}>
+                How your money moves
               </T>
-              <T size={36} weight="700" color={C.white}>
-                {cash(data.ready_cents, data.currency)}
+              {STEPS.map(([title, body], i) => {
+                const done = i <= at;
+                const now = i === at;
+                return (
+                  <View key={title} style={{ flexDirection: 'row', gap: 12 }}>
+                    <View style={{ alignItems: 'center' }}>
+                      <View style={[styles.stepDot, { backgroundColor: now ? C.primary : done ? C.sky : '#F1F5F9' }]}>
+                        <T size={13} weight="700" color={now ? C.white : done ? C.primary : C.faint}>
+                          {done && !now ? '✓' : i + 1}
+                        </T>
+                      </View>
+                      {i < STEPS.length - 1 ? <View style={[styles.stepLine, { backgroundColor: i < at ? '#BFDBFE' : C.line }]} /> : null}
+                    </View>
+                    <View style={{ flex: 1, paddingBottom: 10 }}>
+                      <T size={14} weight="700">
+                        {title}
+                      </T>
+                      <T size={12} color={C.muted}>
+                        {body}
+                      </T>
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+
+            <View style={{ gap: 2 }}>
+              <T size={19} weight="700">
+                {POT[pot].title}
               </T>
-              <T size={13} color="#DBEAFE">
-                {data.next_payout ? `Next payout ${day(data.next_payout)}` : 'Nothing waiting right now'}
-                {data.payout.masked ? ` to ${data.payout.masked}` : ''}
+              <T size={13} color={C.muted}>
+                {POT[pot].sub}
               </T>
+            </View>
+            {rows.length === 0 ? (
+              <View style={styles.card}>
+                <T size={13} color={C.muted}>
+                  Nothing here right now.
+                </T>
+              </View>
+            ) : (
+              <View style={[styles.card, { padding: 0, gap: 0, overflow: 'hidden' }]}>
+                {rows.map((r) => (
+                  <MoneyLine key={`${r.ref}-${r.state}`} r={r} currency={data.currency} fee={data.fee_percent} open={open === r.ref} onPress={() => setOpen(open === r.ref ? null : r.ref)} />
+                ))}
+              </View>
+            )}
+
+            <View style={styles.card}>
+              <View style={styles.between}>
+                <T weight="700">Where we send your money</T>
+                {!editing && data.payout.method ? (
+                  <Pressable onPress={() => setEditing(true)} accessibilityRole="button" hitSlop={8}>
+                    <T size={13} weight="700" color={C.primary}>
+                      Change
+                    </T>
+                  </Pressable>
+                ) : null}
+              </View>
               {editing || !data.payout.method ? (
-                <View style={{ gap: 8 }}>
-                  <View style={styles.row}>
-                    {(['mpesa', 'bank'] as const).map((m) => (
-                      <PressableScale key={m} onPress={() => setMethod(m)} style={[styles.method, method === m && styles.methodOn]}>
-                        <T weight="700" color={method === m ? C.primary : C.white}>
-                          {method === m ? '✓ ' : ''}
-                          {m === 'mpesa' ? 'M-Pesa' : 'Bank'}
+                <View style={{ gap: 10 }}>
+                  <View style={styles.methods}>
+                    {PAYOUT_WAYS.map((w) => (
+                      <PressableScale
+                        key={w.key}
+                        onPress={() => {
+                          setMethod(w.key);
+                          setAccount('');
+                        }}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected: method === w.key }}
+                        outerStyle={{ width: '48%', flexGrow: 1 }}
+                        style={[styles.method, method === w.key && styles.methodOn]}
+                      >
+                        <T size={14} weight="700" color={method === w.key ? C.primary : C.ink}>
+                          {w.label}
                         </T>
                       </PressableScale>
                     ))}
@@ -119,159 +249,44 @@ export default function BizEarnings() {
                   <TextInput
                     value={account}
                     onChangeText={setAccount}
-                    placeholder={method === 'mpesa' ? 'M-Pesa number, e.g. 0712 345 678' : 'Bank name and account number'}
-                    placeholderTextColor="#93C5FD"
-                    keyboardType={method === 'mpesa' ? 'phone-pad' : 'default'}
-                    style={styles.heroField}
+                    placeholder={payoutWay(method).field}
+                    accessibilityLabel={payoutWay(method).field}
+                    placeholderTextColor={C.slate}
+                    keyboardType={payoutWay(method).keyboard}
+                    autoCapitalize="none"
+                    style={styles.field}
                   />
-                  <PressableScale onPress={savePayout} disabled={account.trim().length < 4} style={[styles.save, account.trim().length < 4 && { opacity: 0.6 }]}>
-                    <T weight="700" color={C.primary}>
+                  {payoutWay(method).note ? (
+                    <T size={12} color={C.faint}>
+                      {payoutWay(method).note}
+                    </T>
+                  ) : null}
+                  <PressableScale onPress={savePayout} disabled={!account.trim()} style={[styles.save, !account.trim() && { opacity: 0.5 }]}>
+                    <T weight="700" color={C.white}>
                       Save payout details
                     </T>
                   </PressableScale>
                 </View>
               ) : (
-                <PressableScale onPress={() => { smooth(); setEditing(true); }}>
-                  <T size={13} weight="700" color={C.white}>
-                    Change where we send your money ›
-                  </T>
-                </PressableScale>
+                <T color={C.muted}>{data.payout.masked}</T>
               )}
-              <T size={12} color="#BFDBFE">
-                Money for a booking is released after the guest checks in, and paid out the Friday after.
-              </T>
-            </FadeIn>
+            </View>
 
-            <Card style={{ padding: 16, gap: 14 }}>
-              <View style={styles.between}>
-                <View>
-                  <T weight="700">{period === 'months' ? 'Last 6 months' : 'Last 4 weeks'}</T>
-                  <T size={13} color={C.muted}>
-                    What you earned, after fees
-                  </T>
-                </View>
-                <View style={{ width: 150 }}>
-                  <Segmented<'months' | 'weeks'>
-                    value={period}
-                    onChange={(p) => {
-                      smooth();
-                      setPeriod(p);
-                    }}
-                    options={[
-                      { key: 'weeks', label: 'Weeks' },
-                      { key: 'months', label: 'Months' },
-                    ]}
-                  />
-                </View>
-              </View>
-              <View style={styles.chart}>
-                {bars.map((b, i) => {
-                  const last = i === bars.length - 1;
-                  return (
-                    <View key={b.label} style={styles.barCol}>
-                      <T size={10} weight="700" color={last ? C.primary : C.muted}>
-                        {b.cents ? cash(b.cents, data.currency) : ''}
-                      </T>
-                      <View style={[styles.bar, { height: Math.max(4, Math.round((b.cents / max) * 110)), backgroundColor: last ? C.primary : '#BFDBFE' }]} />
-                      <T size={11} weight="700" color={C.muted}>
-                        {b.label}
-                      </T>
-                    </View>
-                  );
-                })}
-              </View>
-            </Card>
-
-            <Card style={{ padding: 16, gap: 10 }}>
-              <T weight="700">{data.month_label} so far</T>
-              <View style={styles.between}>
-                <T color={C.muted}>{data.month_bookings} bookings</T>
-                <T weight="700">{cash(data.month_gross_cents, data.currency)}</T>
-              </View>
-              {data.month_refund_cents ? (
-                <PressableScale onPress={() => { smooth(); setRefundsOpen((v) => !v); }} style={styles.between}>
-                  <T color={C.muted}>
-                    Refunds · {data.month_refunds.length} <T weight="700" color={C.primary}>{refundsOpen ? '▴' : '▾'}</T>
-                  </T>
-                  <T weight="700" color={C.red}>
-                    − {cash(data.month_refund_cents, data.currency)}
-                  </T>
-                </PressableScale>
-              ) : null}
-              {refundsOpen
-                ? data.month_refunds.map((r) => (
-                    <FadeIn key={`${r.guest_name}-${r.check_in}`} style={styles.refund}>
-                      <T size={12} color={C.body}>
-                        {r.guest_name} · {r.room_name} · {shortDates(r.check_in, r.check_out)}: {r.why} → {cash(r.cents, data.currency)}
-                      </T>
-                    </FadeIn>
-                  ))
-                : null}
-              <View style={styles.between}>
-                <T color={C.muted}>Romoa fee · {data.fee_percent}%</T>
-                <T weight="700">− {cash(data.month_fee_cents, data.currency)}</T>
-              </View>
-              <View style={styles.line} />
-              <View style={styles.between}>
-                <T size={15} weight="700">
-                  You earn
-                </T>
-                <T size={15} weight="700">
-                  {cash(data.month_earn_cents, data.currency)}
-                </T>
-              </View>
-              {data.waiting_count ? (
-                <View style={[styles.between, styles.waiting]}>
-                  <T size={13} color="#78350F">
-                    Waiting for check-in · {data.waiting_count} guest{data.waiting_count > 1 ? 's' : ''}
-                  </T>
-                  <T size={13} weight="700" color="#78350F">
-                    {cash(data.waiting_cents, data.currency)}
-                  </T>
-                </View>
-              ) : null}
-              <PressableScale onPress={shareStatement} disabled={sharing} style={styles.statement}>
-                <T weight="700" color={C.white}>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <PressableScale onPress={shareStatement} disabled={sharing} outerStyle={{ flex: 1 }} style={styles.btnBlue}>
+                <T size={13} weight="700" color={C.white}>
                   {sharing ? 'Getting it…' : `⬇ ${data.month_label} statement`}
                 </T>
               </PressableScale>
-              <T size={12} color={C.faint}>
-                Every booking, refund and fee as a spreadsheet file (CSV). Share it to email, WhatsApp or your files.
-              </T>
-            </Card>
-
-            <View style={{ gap: 10 }}>
-              <T size={19} weight="700">
-                Payouts
-              </T>
-              <Card style={{ paddingVertical: 4 }}>
-                {data.payouts.length === 0 ? (
-                  <T color={C.muted} style={{ padding: 16 }}>
-                    Your first payout shows here after a guest checks in.
-                  </T>
-                ) : (
-                  data.payouts.map((p, i) => (
-                    <View key={p.date} style={[styles.payout, i > 0 && styles.divider]}>
-                      <View style={{ flex: 1 }}>
-                        <T weight="700">{day(p.date)}</T>
-                        <T size={12} color={C.muted}>
-                          {data.payout.masked || 'Add payout details above'}
-                        </T>
-                      </View>
-                      <View style={{ alignItems: 'flex-end' }}>
-                        <T weight="700">{cash(p.cents, data.currency)}</T>
-                        <T size={12} weight="700" color={p.sent ? C.green : C.amberInk}>
-                          {p.sent ? '✓ Sent' : 'Scheduled'}
-                        </T>
-                      </View>
-                    </View>
-                  ))
-                )}
-              </Card>
-              <T size={12} color={C.faint}>
-                Payouts are sent by Romoa's licensed payment partner. Test mode shows the schedule only; no money moves.
-              </T>
+              <PressableScale onPress={() => router.push('/help' as never)} outerStyle={{ flex: 1 }} style={styles.btnLine}>
+                <T size={13} weight="700">
+                  A payment looks wrong
+                </T>
+              </PressableScale>
             </View>
+            <T size={12} color={C.faint}>
+              Payments go through Romoa's licensed payment partner. Romoa never asks guests to pay you in cash or outside the app.
+            </T>
           </>
         )}
       </View>
@@ -279,22 +294,88 @@ export default function BizEarnings() {
   );
 }
 
+function MoneyLine({ r, currency, fee, open, onPress }: { r: MoneyRow; currency: string; fee: number; open: boolean; onPress: () => void }) {
+  const status = {
+    held: { text: r.release_on ? `Held · releases ${day(r.release_on)}` : 'Held', ink: C.amberInk },
+    hold: { text: 'On hold · complaint or dispute', ink: C.redDark },
+    ready: { text: r.release_on ? `Payday ${day(r.release_on)}` : 'Ready', ink: C.primary },
+    paid: { text: r.release_on ? `✓ Paid ${day(r.release_on)}` : '✓ Paid', ink: C.green },
+  }[r.state];
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityState={{ expanded: open }} style={styles.line}>
+      <View style={styles.between}>
+        <View style={{ flex: 1 }}>
+          <T size={14} weight="700">
+            {r.guest_name}
+          </T>
+          <T size={12} color={C.muted}>
+            {r.what}
+          </T>
+        </View>
+        <View style={{ alignItems: 'flex-end' }}>
+          <T size={15} weight="700">
+            {cash(r.you_cents, currency)}
+          </T>
+          <T size={11} weight="700" color={status.ink}>
+            {status.text}
+          </T>
+        </View>
+      </View>
+      {open ? (
+        <View style={styles.breakdown}>
+          <View style={styles.between}>
+            <T size={13} color={C.muted}>
+              Guest paid Romoa
+            </T>
+            <T size={13} weight="700">
+              {cash(r.paid_cents, currency)}
+            </T>
+          </View>
+          <View style={styles.between}>
+            <T size={13} color={C.muted}>
+              Romoa fee ({fee}%)
+            </T>
+            <T size={13} weight="700" color={C.redDark}>
+              − {cash(r.fee_cents, currency)}
+            </T>
+          </View>
+          <View style={[styles.between, { paddingTop: 6, borderTopWidth: 1, borderTopColor: C.line }]}>
+            <T size={13} color={C.muted}>
+              You get
+            </T>
+            <T size={13} weight="700">
+              {cash(r.you_cents, currency)}
+            </T>
+          </View>
+          <T size={12} weight="700" color={status.ink}>
+            {r.note}
+          </T>
+        </View>
+      ) : null}
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
   pad: { paddingHorizontal: 20, gap: 18 },
-  hero: { padding: 18, borderRadius: 24, backgroundColor: '#1D4ED8', gap: 10 },
-  row: { flexDirection: 'row', gap: 8 },
-  method: { flex: 1, height: 42, borderRadius: 12, borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.35)', backgroundColor: 'rgba(255,255,255,0.12)', alignItems: 'center', justifyContent: 'center' },
-  methodOn: { backgroundColor: C.white, borderColor: C.white },
-  heroField: { height: 46, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.12)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.35)', paddingHorizontal: 12, color: C.white, fontSize: 15 },
-  save: { height: 44, borderRadius: 12, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' },
-  between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
-  chart: { height: 160, flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
-  barCol: { flex: 1, alignItems: 'center', justifyContent: 'flex-end', gap: 4 },
-  bar: { width: '100%', borderTopLeftRadius: 8, borderTopRightRadius: 8 },
-  refund: { padding: 10, borderRadius: 12, backgroundColor: C.bg },
-  line: { height: 1, backgroundColor: C.line },
-  waiting: { padding: 10, borderRadius: 12, backgroundColor: '#FFFBEB' },
-  statement: { height: 46, borderRadius: 12, backgroundColor: C.primary, alignItems: 'center', justifyContent: 'center', marginTop: 4 },
-  payout: { flexDirection: 'row', alignItems: 'center', padding: 14 },
-  divider: { borderTopWidth: 1, borderTopColor: C.line },
+  hero: { padding: 18, borderRadius: 24, backgroundColor: C.primary, gap: 14 },
+  stack: { height: 12, borderRadius: 6, overflow: 'hidden', flexDirection: 'row', backgroundColor: 'rgba(255,255,255,0.15)' },
+  pots: { flexDirection: 'row', gap: 8 },
+  pot: { padding: 10, borderRadius: 16, borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.2)', backgroundColor: 'rgba(255,255,255,0.06)', gap: 3 },
+  potOn: { borderColor: C.white, backgroundColor: 'rgba(255,255,255,0.18)' },
+  potHead: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  dot: { width: 8, height: 8, borderRadius: 4 },
+  card: { padding: 16, borderRadius: 22, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, gap: 10 },
+  stepDot: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  stepLine: { flex: 1, width: 2, minHeight: 12 },
+  between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
+  line: { padding: 14, gap: 10, borderBottomWidth: 1, borderBottomColor: '#F1F5F9' },
+  breakdown: { padding: 12, borderRadius: 12, backgroundColor: C.bg, gap: 6 },
+  methods: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  method: { height: 44, borderRadius: 12, borderWidth: 1.5, borderColor: C.edge, alignItems: 'center', justifyContent: 'center' },
+  methodOn: { borderColor: C.primary, backgroundColor: C.soft },
+  field: { height: 48, borderRadius: 12, borderWidth: 1.5, borderColor: C.edge, paddingHorizontal: 12, fontSize: 15, color: C.ink },
+  save: { height: 46, borderRadius: 12, backgroundColor: C.primary, alignItems: 'center', justifyContent: 'center' },
+  btnBlue: { height: 46, borderRadius: 14, backgroundColor: C.primary, alignItems: 'center', justifyContent: 'center' },
+  btnLine: { height: 46, borderRadius: 14, borderWidth: 1.5, borderColor: C.edge, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' },
 });

@@ -1,9 +1,9 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Image, Linking, ScrollView, StyleSheet, View } from 'react-native';
 
 import { AdminBack, AdminScreen, Field, O, OButton, OCard, Pill, Tag, when } from '../../src/admin';
-import { api, errorMessage } from '../../src/api';
+import { api, errorMessage, mediaUrl } from '../../src/api';
 import { dialog } from '../../src/dialog';
 import { HELP_KIND, SAVED_ANSWERS } from '../../src/helpdesk';
 import type { AdminHelpDetail } from '../../src/types';
@@ -59,6 +59,40 @@ export default function HelpTicket() {
     <AdminScreen bottomSpace={40}>
       <AdminBack title={t.subject} sub={`${t.name} · ${t.who} · ${t.email}`} right={<Tag label={t.status === 'open' ? 'Open' : 'Solved'} tone={t.status === 'open' ? 'blue' : 'green'} />} />
       <View style={{ padding: 20, gap: 16 }}>
+        {t.mode === 'complaint' ? (
+          <OCard style={{ padding: 16, gap: 10 }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              {t.urgent ? <Tag label="URGENT" tone="red" /> : null}
+              <Tag label={`Complaint · ${t.topic || k.label}`} tone="red" />
+              {t.about ? <Tag label={`About: ${t.about}`} tone="grey" /> : null}
+            </View>
+            {t.wants ? (
+              <View style={styles.wants}>
+                <T size={13} color={O.amber}>
+                  They want
+                </T>
+                <T size={13} weight="700" color={O.amber}>
+                  {t.wants}
+                </T>
+              </View>
+            ) : null}
+            {t.photos.length ? (
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                {t.photos.map((p) => (
+                  <Image key={p} source={{ uri: mediaUrl(p) }} style={styles.photo} accessibilityLabel="Photo they sent" />
+                ))}
+              </View>
+            ) : null}
+            {t.phone ? (
+              <OButton tone="blue" icon="call" label={`Call ${t.name.split(' ')[0]}`} onPress={() => Linking.openURL(`tel:${t.phone.replace(/[^\d+]/g, '')}`)} />
+            ) : null}
+            {t.booking_ref ? (
+              <T size={12} color={O.muted}>
+                Money for {t.booking_ref} stays with Romoa while this complaint is open, if it came from the guest. Payouts skip it.
+              </T>
+            ) : null}
+          </OCard>
+        ) : null}
         <View style={{ flexDirection: 'row', gap: 6 }}>
           <Tag label={k.label} tone={k.tone} />
           {t.booking_ref ? <Tag label={t.booking_ref} tone="grey" /> : null}
@@ -121,6 +155,8 @@ export default function HelpTicket() {
 }
 
 const styles = StyleSheet.create({
+  wants: { flexDirection: 'row', justifyContent: 'space-between', padding: 10, borderRadius: 12, backgroundColor: O.amberBg },
+  photo: { width: 64, height: 64, borderRadius: 12, backgroundColor: O.fill },
   bubble: { maxWidth: '88%', padding: 12, borderRadius: 16, gap: 4 },
   them: { alignSelf: 'flex-start', backgroundColor: O.fill },
   staff: { alignSelf: 'flex-end', backgroundColor: O.blue },

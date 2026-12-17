@@ -12,6 +12,16 @@ import { Tag } from '../../src/kit';
 import type { Dashboard } from '../../src/types';
 import { C, Card, ErrorState, FadeIn, PressableScale, Screen, Skeleton, T, smooth } from '../../src/ui';
 
+// The business tools. Staff see the ones for running the day; the rest stay with the owner.
+const TOOLS = [
+  { href: '/business-tools/calendar', icon: '📅', title: 'Calendar', sub: 'Book, close and price nights', bg: '#EFF6FF', staff: false },
+  { href: '/business-tools/deals', icon: '🏷️', title: 'Deals', sub: 'Long stay, early bird, last minute', bg: '#ECFDF5', staff: false },
+  { href: '/business-tools/updates', icon: '📣', title: 'Updates', sub: 'Tell travellers what is new', bg: '#FEF3C7', staff: false },
+  { href: '/business-tools/insights', icon: '📈', title: 'Views & bookings', sub: 'Visits and places nearby', bg: '#EEF2FF', staff: false },
+  { href: '/help', icon: '🛟', title: 'Help & complaints', sub: 'Tell Romoa about a problem', bg: '#FEF2F2', staff: true },
+  { href: '/business/listings?add=1', icon: '➕', title: 'Add a listing', sub: 'A room, tour or service', bg: '#F1F5F9', staff: false },
+];
+
 export default function BizDashboard() {
   const { me } = useBiz();
   const { signOut } = useAuth();
@@ -284,21 +294,35 @@ export default function BizDashboard() {
               </View>
             ) : null}
 
-            {owner ? (
-              <View style={{ gap: 12 }}>
-                <T size={19} weight="700">
-                  Quick actions
-                </T>
-                <View style={styles.row}>
-                  <PressableScale onPress={() => router.navigate({ pathname: '/business/listings', params: { add: '1' } })} style={styles.action}>
-                    <T weight="700">+ Add listing</T>
+            <View style={{ gap: 12 }}>
+              <T size={19} weight="700">
+                Tools
+              </T>
+              <View style={styles.tools}>
+                {TOOLS.filter((t) => owner || t.staff).map((t) => (
+                  <PressableScale
+                    key={t.title}
+                    onPress={() => router.push(t.href as never)}
+                    accessibilityRole="button"
+                    accessibilityLabel={t.title}
+                    outerStyle={styles.toolOuter}
+                    style={styles.tool}
+                  >
+                    <View style={[styles.toolIcon, { backgroundColor: t.bg }]}>
+                      <T size={19}>{t.icon}</T>
+                    </View>
+                    <View>
+                      <T size={14} weight="700">
+                        {t.title}
+                      </T>
+                      <T size={12} color={C.muted} style={{ lineHeight: 16 }}>
+                        {t.sub}
+                      </T>
+                    </View>
                   </PressableScale>
-                  <PressableScale onPress={() => router.navigate('/business/listings')} style={styles.action}>
-                    <T weight="700">Edit availability</T>
-                  </PressableScale>
-                </View>
+                ))}
               </View>
-            ) : null}
+            </View>
           </>
         )}
       </View>
@@ -328,5 +352,9 @@ const styles = StyleSheet.create({
   divider: { borderTopWidth: 1, borderTopColor: C.line },
   checkBtn: { height: 36, paddingHorizontal: 12, borderRadius: 12, backgroundColor: C.primary, alignItems: 'center', justifyContent: 'center' },
   action: { flex: 1, padding: 14, borderRadius: 18, backgroundColor: C.white, borderWidth: 1, borderColor: C.line },
+  tools: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  toolOuter: { width: '48%', flexGrow: 1 },
+  tool: { padding: 14, borderRadius: 18, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, gap: 8 },
+  toolIcon: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   field: { flex: 1, height: 44, borderRadius: 12, borderWidth: 1.5, borderColor: C.edge, paddingHorizontal: 12, fontSize: 15, color: C.ink, backgroundColor: C.white },
 });

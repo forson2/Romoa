@@ -1,10 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { api, errorMessage } from '../../src/api';
+import { api, errorMessage, mediaUrl } from '../../src/api';
 import { dialog } from '../../src/dialog';
 import { HELP_KIND } from '../../src/helpdesk';
 import { ago } from '../../src/kit';
@@ -65,12 +65,33 @@ export default function HelpThread() {
             {t.subject}
           </T>
           <T size={12} color={C.muted}>
-            {HELP_KIND[t.kind].label}
-            {t.booking_ref ? ` · ${t.booking_ref}` : ''} · {t.status === 'solved' ? 'Solved' : 'Open'}
+            {t.mode === 'complaint' ? `Complaint · ${t.topic || HELP_KIND[t.kind].label}` : HELP_KIND[t.kind].label}
+            {t.booking_ref ? ` · ${t.booking_ref}` : ''} · {t.status === 'solved' ? 'Solved' : t.messages.some((m) => m.from_staff) ? 'Looking into it' : 'Received'}
           </T>
         </View>
       </View>
       <ScrollView ref={scroll} contentContainerStyle={{ padding: 20, gap: 10 }} onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}>
+        {t.mode === 'complaint' && (t.photos.length || t.wants || t.urgent) ? (
+          <View style={styles.facts}>
+            {t.urgent ? (
+              <T size={12} weight="700" color={C.redDark}>
+                URGENT · the Romoa team sees this first
+              </T>
+            ) : null}
+            {t.wants ? (
+              <T size={13} color={C.muted}>
+                You asked for: <T size={13} weight="700">{t.wants}</T>
+              </T>
+            ) : null}
+            {t.photos.length ? (
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                {t.photos.map((p) => (
+                  <Image key={p} source={{ uri: mediaUrl(p) }} style={styles.photo} accessibilityLabel="Photo you sent" />
+                ))}
+              </View>
+            ) : null}
+          </View>
+        ) : null}
         {t.messages.map((m) => (
           <View key={m.id} style={[styles.bubble, m.from_staff ? styles.staff : styles.mine]}>
             <T size={12} weight="700" color={m.from_staff ? C.primary : 'rgba(255,255,255,0.85)'}>
@@ -107,6 +128,8 @@ export default function HelpThread() {
 
 const styles = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: C.line, backgroundColor: C.white },
+  facts: { padding: 12, borderRadius: 16, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, gap: 8 },
+  photo: { width: 64, height: 64, borderRadius: 12, backgroundColor: C.line },
   bubble: { maxWidth: '86%', padding: 12, borderRadius: 18, gap: 4 },
   staff: { alignSelf: 'flex-start', backgroundColor: C.white, borderWidth: 1, borderColor: C.line },
   mine: { alignSelf: 'flex-end', backgroundColor: C.primary },

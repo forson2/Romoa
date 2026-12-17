@@ -84,6 +84,14 @@ import type {
   TripDetail,
   User,
   Visibility,
+  BizUpdate,
+  CalendarData,
+  Deal,
+  HelpMode,
+  Insights,
+  MoneyData,
+  Pricing,
+  UpdateKind,
 } from './types';
 import Constants from 'expo-constants';
 
@@ -221,7 +229,13 @@ export const api = {
     dispute: (id: number) => request<AdminDisputeDetail>('GET', `/admin/disputes/${id}`),
     decide: (id: number, body: { outcome: DisputeOutcome; refund_cents: number; payer: 'place' | 'romoa'; note: string }) =>
       request<AdminDisputeDetail>('POST', `/admin/disputes/${id}/decide`, body),
-    help: (tab: 'open' | 'mine' | 'solved', kind: HelpKind | 'all') => request<AdminHelpList>('GET', '/admin/help', undefined, { tab, kind }),
+    help: (
+      tab: 'open' | 'mine' | 'solved',
+      kind: HelpKind | 'all',
+      mode: HelpMode | 'all' = 'all',
+      who: 'all' | 'traveller' | 'business' = 'all',
+      urgent = false,
+    ) => request<AdminHelpList>('GET', '/admin/help', undefined, { tab, kind, mode, who, urgent: String(urgent) }),
     helpTicket: (id: number) => request<AdminHelpDetail>('GET', `/admin/help/${id}`),
     helpReply: (id: number, body: string, solve: boolean) => request<AdminHelpDetail>('POST', `/admin/help/${id}/reply`, { body, solve }),
     helpStatus: (id: number, solved: boolean) =>
@@ -295,7 +309,17 @@ export const api = {
   uploadAny: (data: string, content_type: 'image/jpeg' | 'image/png' | 'image/webp') =>
     request<{ url: string }>('POST', '/me/photo-upload', { data, content_type }),
   helpList: () => request<HelpTicket[]>('GET', '/help'),
-  helpAsk: (body: { kind: HelpKind; subject: string; body: string; booking_ref: string }) => request<HelpTicket>('POST', '/help', body),
+  helpAsk: (body: {
+    kind: HelpKind;
+    subject: string;
+    body: string;
+    booking_ref: string;
+    mode?: HelpMode;
+    topic?: string;
+    wants?: string;
+    urgent?: boolean;
+    photos?: string[];
+  }) => request<HelpTicket>('POST', '/help', body),
   helpTicket: (id: number) => request<HelpTicket>('GET', `/help/${id}`),
   helpSend: (id: number, body: string) => request<HelpTicket>('POST', `/help/${id}/messages`, { body }),
   deleteComment: (id: number) => request<void>('DELETE', `/comments/${id}`),
@@ -396,8 +420,24 @@ export const api = {
       request<{ kind: string; received: boolean }>('POST', '/business/documents', { kind, data, content_type }),
     documents: () => request<string[]>('GET', '/business/documents'),
     payout: () => request<Payout>('GET', '/business/payout'),
-    setPayout: (method: 'mpesa' | 'bank', account: string) => request<Payout>('PUT', '/business/payout', { method, account }),
+    setPayout: (method: 'bank' | 'paypal' | 'card' | 'mobile', account: string) => request<Payout>('PUT', '/business/payout', { method, account }),
     dashboard: () => request<Dashboard>('GET', '/business/dashboard'),
+    calendar: (listingId: string, roomId: string | null, month: string) =>
+      request<CalendarData>('GET', '/business/calendar', undefined, { listing_id: listingId, ...(roomId ? { room_id: roomId } : {}), month }),
+    setRoomClosed: (roomId: string, day: string, closed: boolean) => request<void>('PUT', `/business/rooms/${roomId}/closed`, { day, closed }),
+    setPricing: (listingId: string, p: Pricing) => request<Pricing>('PUT', `/business/listings/${listingId}/pricing`, p),
+    deals: (listingId: string) => request<Deal[]>('GET', `/business/listings/${listingId}/deals`),
+    saveDeals: (listingId: string, deals: Pick<Deal, 'kind' | 'is_on' | 'pct' | 'rule'>[]) =>
+      request<Deal[]>('PUT', `/business/listings/${listingId}/deals`, { deals }),
+    updates: (listingId: string) => request<BizUpdate[]>('GET', `/business/listings/${listingId}/updates`),
+    postUpdate: (
+      listingId: string,
+      body: { kind: UpdateKind; body: string; days: number; notify: boolean; full_from?: string; full_to?: string },
+    ) => request<BizUpdate>('POST', `/business/listings/${listingId}/updates`, body),
+    endUpdate: (id: number) => request<BizUpdate>('POST', `/business/updates/${id}/end`),
+    insights: (listingId: string, period: 'this' | 'last') =>
+      request<Insights>('GET', '/business/insights', undefined, { listing_id: listingId, period }),
+    money: () => request<MoneyData>('GET', '/business/money'),
 
     listings: () => request<Listing[]>('GET', '/business/listings'),
     createListing: (kind: BusinessKind, name: string, destination_slug: string) =>

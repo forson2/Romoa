@@ -148,10 +148,20 @@ def my_alerts(conn: Conn, user: VerifiedUser) -> list[dict]:
     ).fetchall()
 
 
+def _seen(conn: Conn, rows: list[dict]) -> None:
+    """Count places shown in a list. Strong fits for the traveller's needs count as found through Fit For Me."""
+    from .biz_tools import count_seen
+
+    count_seen(conn, [r for r in rows if (r.get("fit") or 0) >= 80], "fit")
+    count_seen(conn, [r for r in rows if (r.get("fit") or 0) < 80], "search")
+
+
 @router.get("/destinations/{slug}/stays", response_model=list[StayCard])
 def stays_in_destination(slug: str, conn: Conn, user: OptionalUser, needs: NeedsQuery = None) -> list[dict]:
     _destination_id(conn, slug)
-    return conn.execute("SELECT * FROM search_stays(%s, %s::text[])", (slug, needs_for(needs, user))).fetchall()
+    rows = conn.execute("SELECT * FROM search_stays(%s, %s::text[])", (slug, needs_for(needs, user))).fetchall()
+    _seen(conn, rows)
+    return rows
 
 
 @router.get("/destinations/{slug}/services", response_model=list[ServiceCard])
@@ -160,7 +170,9 @@ def services_in_destination(
 ) -> list[dict]:
     """Massage, photographers, guides, drivers and chefs. Pass lat/lng (e.g. your stay) to get distances."""
     _destination_id(conn, slug)
-    return conn.execute("SELECT * FROM search_services(%s, %s::text[], %s, %s)", (slug, needs_for(needs, user), lat, lng)).fetchall()
+    rows = conn.execute("SELECT * FROM search_services(%s, %s::text[], %s, %s)", (slug, needs_for(needs, user), lat, lng)).fetchall()
+    _seen(conn, rows)
+    return rows
 
 
 def _places(conn: Conn, dest_id: int, lat: float | None, lng: float | None) -> list[dict]:
@@ -190,7 +202,7 @@ def destination_map(slug: str, conn: Conn, user: OptionalUser, needs: NeedsQuery
     if dest is None:
         raise api_error(status.HTTP_404_NOT_FOUND, "destination_not_found", "Destination not found.")
     wanted = needs_for(needs, user)
-    return {
+    out = {
         "destination": dest,
         "stays": conn.execute("SELECT * FROM search_stays(%s, %s::text[], %s, %s, 20000)", (slug, wanted, lat, lng)).fetchall()
         if lat is not None and lng is not None
@@ -198,6 +210,10 @@ def destination_map(slug: str, conn: Conn, user: OptionalUser, needs: NeedsQuery
         "services": conn.execute("SELECT * FROM search_services(%s, %s::text[], %s, %s)", (slug, wanted, lat, lng)).fetchall(),
         "places": _places(conn, dest["id"], lat, lng),
     }
+    from .biz_tools import count_seen
+
+    count_seen(conn, out["stays"] + out["services"], "map")
+    return out
 
 
 # ---------- likes and saves ----------

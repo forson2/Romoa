@@ -36,11 +36,13 @@ from ..schemas import (
     PeopleTab,
 )
 from .admin import EARNED, PAID, PAYDAY, _fee_bps, _log, _money, _payday, payouts
+from .biz_tools import HELD_BACK
 from .help import messages as help_messages
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
-DISPUTED = "EXISTS (SELECT 1 FROM disputes dp WHERE dp.booking_id = bk.id AND dp.status IN ('open', 'answered'))"
+# Held back from payouts: an open dispute, or an open complaint from the guest about the booking.
+DISPUTED = HELD_BACK
 
 
 def _day(d: date) -> str:
@@ -96,7 +98,7 @@ def money(admin: AdminUser, conn: Conn) -> dict:
     for p in sorted(places.values(), key=lambda x: -x["held_cents"]):
         flag = "hold" if p["hold"] else "details" if p["details"] else "ok"
         nxt = min(p["paydays"]) if p["paydays"] else None
-        when = {"hold": "On hold · dispute", "details": "Needs payout details"}.get(flag) or (_day(nxt) if nxt else "")
+        when = {"hold": "On hold · dispute or complaint", "details": "Needs payout details"}.get(flag) or (_day(nxt) if nxt else "")
         out.append({k: v for k, v in p.items() if k not in ("paydays", "hold", "details")} | {"when": when, "flag": flag})
     days: dict[date, int] = {}
     for r in clear:
@@ -250,7 +252,11 @@ def decide(dispute_id: int, body: AdminDecideIn, admin: AdminUser, conn: Conn) -
 
 
 # ---------- help desk ----------
-HELP_ROW = """SELECT t.id, t.kind, t.subject, u.full_name AS name,
+HELP_ROW = """SELECT t.id, t.kind, t.subject, u.full_name AS name, t.mode, t.topic, t.wants, t.urgent, t.photos,
+  COALESCE(u.phone, '') AS phone,
+  COALESCE((SELECT CASE WHEN bk.traveller_id = t.user_id THEN b.name ELSE g.full_name END
+            FROM bookings bk JOIN businesses b ON b.id = bk.business_id JOIN users g ON g.id = bk.traveller_id
+            WHERE t.booking_ref <> '' AND bk.ref = t.booking_ref LIMIT 1), '') AS about,
   CASE WHEN u.role = 'business' THEN 'Business' ELSE 'Traveller' END AS who, t.booking_ref, t.status, t.created_at, t.last_at,
   COALESCE((SELECT NOT m.from_staff FROM help_messages m WHERE m.ticket_id = t.id ORDER BY m.id DESC LIMIT 1), true) AS waiting,
   (t.assigned_to = %(me)s) IS TRUE AS assigned_to_me, a.full_name AS assigned_name,
@@ -265,15 +271,22 @@ def help_desk(
     conn: Conn,
     tab: Literal["open", "mine", "solved"] = "open",
     kind: Literal["all", "booking", "payment", "account", "listing", "other"] = "all",
+    mode: Literal["all", "question", "complaint"] = "all",
+    who: Literal["all", "traveller", "business"] = "all",
+    urgent: bool = False,
 ) -> dict:
     where = {"open": "t.status = 'open'", "mine": "t.status = 'open' AND t.assigned_to = %(me)s", "solved": "t.status = 'solved'"}[tab]
-    order = "t.solved_at DESC" if tab == "solved" else "waiting DESC, t.last_at"
+    order = "t.solved_at DESC" if tab == "solved" else "t.urgent DESC, waiting DESC, t.last_at"
     items = conn.execute(
-        f"{HELP_ROW} WHERE {where} AND (%(kind)s = 'all' OR t.kind = %(kind)s) ORDER BY {order} LIMIT 100",
-        {"me": admin["id"], "kind": kind},
+        f"""{HELP_ROW} WHERE {where} AND (%(kind)s = 'all' OR t.kind = %(kind)s) AND (%(mode)s = 'all' OR t.mode = %(mode)s)
+              AND (%(who)s = 'all' OR (u.role = 'business') = (%(who)s = 'business')) AND (NOT %(urgent)s OR t.urgent)
+            ORDER BY {order} LIMIT 100""",
+        {"me": admin["id"], "kind": kind, "mode": mode, "who": who, "urgent": urgent},
     ).fetchall()
     s = conn.execute(
         """SELECT count(*) FILTER (WHERE status = 'open')::int AS open,
+                  count(*) FILTER (WHERE status = 'open' AND mode = 'complaint')::int AS complaints,
+                  count(*) FILTER (WHERE status = 'open' AND mode = 'complaint' AND urgent)::int AS urgent,
                   count(*) FILTER (WHERE status = 'open' AND assigned_to = %s)::int AS mine,
                   count(*) FILTER (WHERE status = 'solved' AND solved_at >= current_date)::int AS solved_today,
                   round(avg(extract(epoch FROM first_reply_at - created_at) / 60)

@@ -192,7 +192,7 @@ export default function Messages() {
         <View style={styles.safe}>
           <Ionicons name="shield-checkmark-outline" size={18} color={C.primary} />
           <T size={12} color="#1E3A8A" style={{ flex: 1, lineHeight: 17 }}>
-            Keep chats and payments in Romoa. If a place asks you to pay by M-Pesa or bank transfer outside the app, don't, and tap Report in the chat.
+            Keep chats and payments in Romoa. If a place asks you to pay by bank transfer, cash or mobile money outside the app, don't, and tap Report in the chat.
           </T>
         </View>
       </View>

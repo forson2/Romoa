@@ -10,19 +10,26 @@ import { ErrorState, FadeIn, PressableScale, Skeleton, T, smooth } from '../../s
 
 type Tab = 'open' | 'mine' | 'solved';
 type Kind = HelpKind | 'all';
+type Mode = 'complaint' | 'question';
+type Filter = 'all' | 'urgent' | 'traveller' | 'business';
 
 export default function Help() {
   const counts = useAdminCounts();
   const [tab, setTab] = useState<Tab>('open');
   const [kind, setKind] = useState<Kind>('all');
+  const [mode, setMode] = useState<Mode>('complaint');
+  const [filter, setFilter] = useState<Filter>('all');
   const [data, setData] = useState<AdminHelpList | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
-  const load = useCallback(async (t: Tab, k: Kind) => {
+  const load = useCallback(async (t: Tab, k: Kind, m: Mode = 'complaint', f: Filter = 'all') => {
     setError(null);
     try {
-      const d = await api.admin.help(t, k);
+      const d =
+        m === 'complaint'
+          ? await api.admin.help(t, 'all', 'complaint', f === 'traveller' || f === 'business' ? f : 'all', f === 'urgent')
+          : await api.admin.help(t, k, 'question');
       smooth();
       setData(d);
     } catch (e) {
@@ -31,9 +38,9 @@ export default function Help() {
   }, []);
   useFocusEffect(
     useCallback(() => {
-      load(tab, kind);
+      load(tab, kind, mode, filter);
       counts.refresh();
-    }, [load, tab, kind, counts.refresh]),
+    }, [load, tab, kind, mode, filter, counts.refresh]),
   );
 
   return (
@@ -41,12 +48,23 @@ export default function Help() {
       refreshing={refreshing}
       onRefresh={async () => {
         setRefreshing(true);
-        await load(tab, kind);
+        await load(tab, kind, mode, filter);
         setRefreshing(false);
       }}
     >
-      <AdminTop title="Help" sub="Questions from travellers and businesses" />
+      <AdminTop title="Help" sub="Complaints and questions from travellers and businesses" />
       <View style={{ padding: 20, gap: 16 }}>
+        <OSeg
+          options={[
+            { key: 'complaint', label: `Complaints${data ? ` ${data.complaints}` : ''}` },
+            { key: 'question', label: 'Questions' },
+          ]}
+          value={mode}
+          onChange={(m) => {
+            setMode(m);
+            setData(null);
+          }}
+        />
         <View style={{ flexDirection: 'row', gap: 10 }}>
           {[
             [String(data?.open ?? '–'), 'open now'],
@@ -72,22 +90,31 @@ export default function Help() {
           value={tab}
           onChange={(t) => {
             setTab(t);
-            load(t, kind);
           }}
         />
-        <OChips
-          options={[
-            { key: 'all' as Kind, label: 'All' },
-            ...(Object.keys(HELP_KIND) as HelpKind[]).map((k) => ({ key: k as Kind, label: `${HELP_KIND[k].label}s` })),
-          ]}
-          value={kind}
-          onChange={(k) => {
-            setKind(k);
-            load(tab, k);
-          }}
-        />
+        {mode === 'complaint' ? (
+          <OChips
+            options={[
+              { key: 'all' as Filter, label: 'All' },
+              { key: 'urgent' as Filter, label: `Urgent${data?.urgent ? ` ${data.urgent}` : ''}` },
+              { key: 'traveller' as Filter, label: 'From travellers' },
+              { key: 'business' as Filter, label: 'From businesses' },
+            ]}
+            value={filter}
+            onChange={setFilter}
+          />
+        ) : (
+          <OChips
+            options={[
+              { key: 'all' as Kind, label: 'All' },
+              ...(Object.keys(HELP_KIND) as HelpKind[]).map((k) => ({ key: k as Kind, label: `${HELP_KIND[k].label}s` })),
+            ]}
+            value={kind}
+            onChange={setKind}
+          />
+        )}
         {error && !data ? (
-          <ErrorState message={error} onRetry={() => load(tab, kind)} />
+          <ErrorState message={error} onRetry={() => load(tab, kind, mode, filter)} />
         ) : !data ? (
           <Skeleton style={{ height: 200 }} />
         ) : data.items.length === 0 ? (
@@ -119,8 +146,10 @@ export default function Help() {
                     <T size={12} color={O.muted} lines={1}>
                       {t.preview}
                     </T>
-                    <View style={{ flexDirection: 'row', gap: 6, marginTop: 2 }}>
-                      <Tag label={HELP_KIND[t.kind].label} tone={HELP_KIND[t.kind].tone} />
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
+                      {t.urgent ? <Tag label="URGENT" tone="red" /> : null}
+                      {t.mode === 'complaint' ? <Tag label={t.topic || 'Complaint'} tone="red" /> : <Tag label={HELP_KIND[t.kind].label} tone={HELP_KIND[t.kind].tone} />}
+                      {t.about ? <Tag label={`About ${t.about}`} tone="grey" /> : null}
                       {t.booking_ref ? <Tag label={t.booking_ref} tone="grey" /> : null}
                       {t.assigned_to_me ? <Tag label="Yours" tone="green" /> : t.assigned_name ? <Tag label={t.assigned_name.split(' ')[0]} tone="grey" /> : null}
                     </View>

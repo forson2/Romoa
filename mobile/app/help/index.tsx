@@ -1,26 +1,68 @@
-// Ask Romoa for help, and see your earlier questions. Works for travellers and businesses.
+// Help & complaints: tell Romoa about a problem, or ask a question, and follow your cases. Travellers and businesses.
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 
 import { api, errorMessage } from '../../src/api';
 import { useAuth } from '../../src/auth';
+import { Switch } from '../../src/toolsKit';
+import { shortDates } from '../../src/business';
 import { dialog } from '../../src/dialog';
+import { PhotoPicker } from '../../src/disputePhotos';
 import { HELP_KIND } from '../../src/helpdesk';
 import { ago } from '../../src/kit';
-import type { HelpKind, HelpTicket } from '../../src/types';
+import type { HelpKind, HelpMode, HelpTicket } from '../../src/types';
 import { Button, C, Card, Chip, ErrorState, FadeIn, H1, PressableScale, RoundButton, Screen, Skeleton, T, haptic, smooth } from '../../src/ui';
+
+type Topic = { label: string; kind: HelpKind };
+const TOPICS: Record<'traveller' | 'business', Topic[]> = {
+  traveller: [
+    { label: 'A place I booked', kind: 'booking' },
+    { label: 'A payment', kind: 'payment' },
+    { label: 'A booking', kind: 'booking' },
+    { label: 'Safety', kind: 'other' },
+    { label: 'Another traveller', kind: 'other' },
+    { label: 'The app', kind: 'account' },
+    { label: 'Something else', kind: 'other' },
+  ],
+  business: [
+    { label: 'A guest', kind: 'booking' },
+    { label: 'A payment', kind: 'payment' },
+    { label: 'A booking', kind: 'booking' },
+    { label: 'My listing', kind: 'listing' },
+    { label: 'Safety', kind: 'other' },
+    { label: 'The app', kind: 'account' },
+    { label: 'Something else', kind: 'other' },
+  ],
+};
+const WANTS = {
+  traveller: ['A refund', 'Romoa talks to the place', 'Just letting you know'],
+  business: ['Romoa talks to the guest', 'Pay me for damage', 'Just letting you know'],
+};
+const STEPS = ['Received', 'Looking into it', 'Solved'];
+
+interface BookingChoice {
+  ref: string;
+  label: string;
+  sub: string;
+}
 
 export default function HelpHome() {
   const { user } = useAuth();
   const business = user?.role === 'business';
+  const who = business ? 'business' : 'traveller';
   const [list, setList] = useState<HelpTicket[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [kind, setKind] = useState<HelpKind>('booking');
+  const [mode, setMode] = useState<HelpMode>('complaint');
+  const [topic, setTopic] = useState(0);
+  const [bookings, setBookings] = useState<BookingChoice[]>([]);
+  const [ref, setRef] = useState('');
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
-  const [ref, setRef] = useState('');
+  const [photos, setPhotos] = useState<string[]>([]);
+  const [want, setWant] = useState(0);
+  const [urgent, setUrgent] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -38,19 +80,48 @@ export default function HelpHome() {
       load();
     }, [load]),
   );
+  // Recent bookings to pick from, so nobody has to type a booking number.
+  useEffect(() => {
+    (async () => {
+      try {
+        if (business) {
+          const b = await api.biz.bookings();
+          setBookings(b.slice(0, 4).map((x) => ({ ref: x.ref, label: `${x.guest_name} · ${x.room_name}`, sub: `${shortDates(x.check_in, x.check_out)} · ${x.ref}` })));
+        } else {
+          const b = await api.bookings();
+          setBookings(b.slice(0, 4).map((x) => ({ ref: x.ref, label: `${x.business_name} · ${x.room_name}`, sub: `${shortDates(x.check_in, x.check_out)} · ${x.ref}` })));
+        }
+      } catch {
+        // No bookings to show; the person can still write without one.
+      }
+    })();
+  }, [business]);
 
-  const kinds: HelpKind[] = business ? ['booking', 'payment', 'listing', 'account', 'other'] : ['booking', 'payment', 'account', 'other'];
+  const complaint = mode === 'complaint';
+  const t = TOPICS[who][topic];
   const ok = subject.trim().length >= 3 && body.trim().length >= 2;
 
   const send = async () => {
     setBusy(true);
     try {
-      const t = await api.helpAsk({ kind, subject: subject.trim(), body: body.trim(), booking_ref: ref.trim() });
+      const x = await api.helpAsk({
+        kind: t.kind,
+        subject: subject.trim(),
+        body: body.trim(),
+        booking_ref: ref,
+        mode,
+        topic: t.label,
+        wants: complaint ? WANTS[who][want] : '',
+        urgent: complaint && urgent,
+        photos: complaint ? photos : [],
+      });
       haptic.success();
       setSubject('');
       setBody('');
       setRef('');
-      router.push(`/help/${t.id}` as never);
+      setPhotos([]);
+      setUrgent(false);
+      router.push(`/help/${x.id}` as never);
     } catch (e) {
       dialog("Couldn't send", errorMessage(e));
     } finally {
@@ -63,37 +134,133 @@ export default function HelpHome() {
       <View style={{ paddingHorizontal: 24, gap: 18 }}>
         <RoundButton icon="chevron-back" label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace(business ? '/business' : '/'))} />
         <View style={{ gap: 6 }}>
-          <H1>Help from Romoa</H1>
+          <H1>Help & complaints</H1>
           <T size={15} color={C.muted}>
-            Ask anything about a booking, a payment or your account. A real person answers, usually within the hour.
+            Tell Romoa about a problem, or ask anything. A real person answers, usually within 2 hours.
           </T>
         </View>
 
-        <Card style={{ padding: 16, gap: 12 }}>
-          <T size={16} weight="700">
-            Ask a question
+        <View style={styles.modes}>
+          {(
+            [
+              ['complaint', 'warning-outline', 'Make a complaint', 'Something went wrong', C.redSoft, '#F87171'],
+              ['question', 'chatbubble-ellipses-outline', 'Ask a question', 'Not sure how something works', C.soft, C.primary],
+            ] as const
+          ).map(([key, icon, title, sub, bg, line]) => {
+            const on = mode === key;
+            return (
+              <PressableScale
+                key={key}
+                onPress={() => setMode(key)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: on }}
+                outerStyle={{ flex: 1 }}
+                style={[styles.mode, on ? { backgroundColor: bg, borderColor: line } : null]}
+              >
+                <Ionicons name={icon} size={24} color={on ? line : C.muted} />
+                <T size={15} weight="700">
+                  {title}
+                </T>
+                <T size={12} color={C.muted} style={{ lineHeight: 16 }}>
+                  {sub}
+                </T>
+              </PressableScale>
+            );
+          })}
+        </View>
+
+        <Card style={{ padding: 16, gap: 14 }}>
+          <T size={14} weight="700">
+            {complaint ? 'What is it about?' : 'What is your question about?'}
           </T>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            {kinds.map((k) => (
-              <Chip key={k} label={HELP_KIND[k].label} on={kind === k} onPress={() => setKind(k)} />
+          <View style={styles.wrap}>
+            {TOPICS[who].map((x, i) => (
+              <Chip key={x.label} label={x.label} on={topic === i} onPress={() => setTopic(i)} />
             ))}
           </View>
-          <TextInput value={subject} onChangeText={(v) => setSubject(v.slice(0, 120))} placeholder="In a few words, e.g. Can I change my dates?" placeholderTextColor={C.faint} style={styles.input} accessibilityLabel="Subject" />
+
+          {bookings.length ? (
+            <>
+              <T size={14} weight="700">
+                Which booking?
+              </T>
+              <View style={{ gap: 6 }}>
+                {[...bookings, { ref: '', label: 'Not about a booking', sub: business ? 'Payouts, my account, the app…' : 'My account, the app…' }].map((b) => {
+                  const on = ref === b.ref;
+                  return (
+                    <PressableScale key={b.ref || 'none'} onPress={() => setRef(b.ref)} scaleTo={0.98} accessibilityRole="radio" accessibilityState={{ selected: on }} style={[styles.booking, on ? styles.bookingOn : null]}>
+                      <View style={{ flex: 1 }}>
+                        <T size={14} weight="700" lines={1}>
+                          {b.label}
+                        </T>
+                        <T size={12} color={C.faint}>
+                          {b.sub}
+                        </T>
+                      </View>
+                      <Ionicons name={on ? 'radio-button-on' : 'radio-button-off'} size={20} color={on ? C.primary : C.slate} />
+                    </PressableScale>
+                  );
+                })}
+              </View>
+            </>
+          ) : null}
+
+          <TextInput
+            value={subject}
+            onChangeText={(v) => setSubject(v.slice(0, 120))}
+            placeholder={complaint ? 'In a few words, e.g. No hot water in the room' : 'In a few words, e.g. How do refunds work?'}
+            placeholderTextColor={C.faint}
+            style={styles.input}
+            accessibilityLabel="Subject"
+          />
           <TextInput
             value={body}
             onChangeText={(v) => setBody(v.slice(0, 2000))}
-            placeholder="Tell us more"
+            placeholder={complaint ? 'What happened? When, where, and who was there.' : 'Tell us more'}
             placeholderTextColor={C.faint}
             multiline
             style={[styles.input, { minHeight: 110, textAlignVertical: 'top', paddingTop: 12 }]}
-            accessibilityLabel="Your question"
+            accessibilityLabel={complaint ? 'What happened' : 'Your question'}
           />
-          {kind === 'booking' || kind === 'payment' ? (
-            <TextInput value={ref} onChangeText={(v) => setRef(v.toUpperCase().slice(0, 20))} placeholder="Booking number (optional), e.g. RM-5390" placeholderTextColor={C.faint} autoCapitalize="characters" style={styles.input} accessibilityLabel="Booking number" />
+
+          {complaint ? (
+            <>
+              <T size={14} weight="700">
+                Photos or screenshots{' '}
+                <T size={14} color={C.faint}>
+                  · up to 4
+                </T>
+              </T>
+              <PhotoPicker photos={photos} onChange={setPhotos} />
+              <T size={14} weight="700">
+                What would make it right?
+              </T>
+              <View style={styles.wrap}>
+                {WANTS[who].map((w, i) => (
+                  <Chip key={w} label={w} on={want === i} onPress={() => setWant(i)} />
+                ))}
+              </View>
+              <View style={[styles.urgent, urgent ? { backgroundColor: C.redSoft } : null]}>
+                <View style={{ flex: 1 }}>
+                  <T size={14} weight="700">
+                    This is urgent
+                  </T>
+                  <T size={12} color={C.muted}>
+                    {business
+                      ? 'Safety, or a guest at your door right now. Urgent cases go to the top for the Romoa team.'
+                      : 'You feel unsafe, or you have nowhere to sleep tonight. Urgent cases go to the top for the Romoa team.'}
+                  </T>
+                </View>
+                <Switch on={urgent} onChange={setUrgent} label="This is urgent" danger />
+              </View>
+            </>
           ) : null}
-          <Button title="Send to Romoa" icon="send" onPress={send} loading={busy} disabled={!ok} />
+
+          <Button title={complaint ? 'Send complaint' : 'Send question'} icon="send" kind={complaint ? 'danger' : 'primary'} onPress={send} loading={busy} disabled={!ok} />
           <T size={12} color={C.muted}>
-            In danger right now? Use SOS on the Safety page or call the local emergency number.
+            {complaint
+              ? `Only the Romoa team sees this. ${business ? 'The guest' : 'The place'} sees only what Romoa decides to ask them.`
+              : 'In danger right now? Use SOS on the Safety page or call the local emergency number.'}
           </T>
         </Card>
 
@@ -104,32 +271,48 @@ export default function HelpHome() {
         ) : list.length ? (
           <View style={{ gap: 10 }}>
             <T size={17} weight="700">
-              Your questions
+              Your cases
             </T>
-            {list.map((t, i) => (
-              <FadeIn key={t.id} index={i}>
-                <PressableScale onPress={() => router.push(`/help/${t.id}` as never)} scaleTo={0.98} accessibilityRole="button" accessibilityLabel={t.subject}>
-                  <Card style={styles.row}>
-                    <View style={[styles.icon, { backgroundColor: t.status === 'solved' ? C.greenSoft : t.last_from_staff ? C.soft : '#F1F5F9' }]}>
-                      <Ionicons
-                        name={t.status === 'solved' ? 'checkmark' : t.last_from_staff ? 'chatbubble-ellipses' : 'time-outline'}
-                        size={18}
-                        color={t.status === 'solved' ? C.green : t.last_from_staff ? C.primary : C.muted}
-                      />
-                    </View>
-                    <View style={{ flex: 1, gap: 2 }}>
-                      <T size={15} weight="700" lines={1}>
-                        {t.subject}
-                      </T>
-                      <T size={12} color={t.last_from_staff && t.status === 'open' ? C.primary : C.muted} weight={t.last_from_staff && t.status === 'open' ? '700' : '400'}>
-                        {t.status === 'solved' ? 'Solved' : t.last_from_staff ? 'Romoa answered' : 'Waiting for Romoa'} · {ago(t.last_at)}
-                      </T>
-                    </View>
-                    <Ionicons name="chevron-forward" size={18} color={C.slate} />
-                  </Card>
-                </PressableScale>
-              </FadeIn>
-            ))}
+            {list.map((x, i) => {
+              const step = x.status === 'solved' ? 2 : x.last_from_staff ? 1 : 0;
+              return (
+                <FadeIn key={x.id} index={i}>
+                  <PressableScale onPress={() => router.push(`/help/${x.id}` as never)} scaleTo={0.98} accessibilityRole="button" accessibilityLabel={x.subject}>
+                    <Card style={{ padding: 14, gap: 10 }}>
+                      <View style={styles.between}>
+                        <View style={{ flex: 1 }}>
+                          <T size={11} weight="700" color={x.mode === 'complaint' ? C.redDark : C.primary}>
+                            {x.mode === 'complaint' ? 'COMPLAINT' : 'QUESTION'} · {(x.topic || HELP_KIND[x.kind].label).toUpperCase()}
+                            {x.urgent ? ' · URGENT' : ''}
+                          </T>
+                          <T size={15} weight="700" lines={1}>
+                            {x.subject}
+                          </T>
+                        </View>
+                        <T size={12} color={C.faint}>
+                          {ago(x.last_at)}
+                        </T>
+                      </View>
+                      <View style={styles.track}>
+                        {STEPS.map((s, k) => (
+                          <View key={s} style={{ flex: 1, gap: 4 }}>
+                            <View style={{ height: 5, borderRadius: 3, backgroundColor: k <= step ? (step === 2 ? C.green : C.primary) : C.line }} />
+                            <T size={11} weight="700" color={k <= step ? C.ink : C.slate}>
+                              {s}
+                            </T>
+                          </View>
+                        ))}
+                      </View>
+                      {x.last_from_staff && x.status === 'open' ? (
+                        <T size={12} weight="700" color={C.primary}>
+                          Romoa answered · tap to read
+                        </T>
+                      ) : null}
+                    </Card>
+                  </PressableScale>
+                </FadeIn>
+              );
+            })}
           </View>
         ) : null}
       </View>
@@ -138,7 +321,13 @@ export default function HelpHome() {
 }
 
 const styles = StyleSheet.create({
+  modes: { flexDirection: 'row', gap: 10 },
+  mode: { padding: 14, borderRadius: 20, borderWidth: 2, borderColor: C.line, backgroundColor: C.white, gap: 6 },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   input: { minHeight: 50, borderRadius: 14, borderWidth: 1.5, borderColor: C.line, backgroundColor: C.white, paddingHorizontal: 14, fontSize: 15, color: C.ink },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 },
-  icon: { width: 40, height: 40, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  booking: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 14, borderWidth: 1.5, borderColor: C.line, backgroundColor: C.white },
+  bookingOn: { borderColor: C.primary, backgroundColor: C.soft },
+  urgent: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 16, backgroundColor: C.bg },
+  between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 },
+  track: { flexDirection: 'row', gap: 4 },
 });

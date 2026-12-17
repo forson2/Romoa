@@ -8,7 +8,7 @@ const ALL: Record<string, TabMeta> = {
   listings: { label: 'Listings', icon: 'business-outline', iconOn: 'business' },
   bookings: { label: 'Bookings', icon: 'calendar-outline', iconOn: 'calendar' },
   inbox: { label: 'Inbox', icon: 'chatbubbles-outline', iconOn: 'chatbubbles' },
-  earnings: { label: 'Earnings', icon: 'wallet-outline', iconOn: 'wallet' },
+  earnings: { label: 'Money', icon: 'wallet-outline', iconOn: 'wallet' },
 };
 // Staff work the bookings and messages; listings and money stay with the owner.
 const STAFF: Record<string, TabMeta> = { index: ALL.index, bookings: ALL.bookings, inbox: ALL.inbox };

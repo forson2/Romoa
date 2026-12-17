@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Query, status
@@ -57,6 +57,10 @@ def load_stay(conn: Connection, stay_id: UUID, needs: list[str], include_inactiv
     ).fetchall()
     supported = set(biz["needs_supported"])
     biz["fit_items"] = [{"need": n, "met": n in supported} for n in _FIT_ORDER if n in needs]
+    from .biz_tools import stay_deals, stay_updates  # here to avoid a circular import
+
+    biz["deals"] = stay_deals(conn, stay_id)
+    biz["updates"] = stay_updates(conn, stay_id, count_seen=not include_inactive and biz["status"] == "verified")
     return biz
 
 
@@ -73,7 +77,11 @@ def stays_nearby(
     km: Annotated[float, Query(gt=0, le=50)] = 10,
     needs: NeedsQuery = None,
 ) -> list[dict]:
-    return conn.execute("SELECT * FROM search_stays(NULL, %s::text[], %s, %s, %s)", (needs_for(needs, user), lat, lng, km)).fetchall()
+    rows = conn.execute("SELECT * FROM search_stays(NULL, %s::text[], %s, %s, %s)", (needs_for(needs, user), lat, lng, km)).fetchall()
+    from .biz_tools import count_seen
+
+    count_seen(conn, rows, "map")
+    return rows
 
 
 def _visible(conn: Connection, business_id: UUID, user: dict | None, stay: bool, needs: list[str]) -> dict:
@@ -85,15 +93,27 @@ def _visible(conn: Connection, business_id: UUID, user: dict | None, stay: bool,
     return found
 
 
+Source = Literal["search", "explore", "map", "fit", "other"]
+
+
+def _opened(conn: Connection, found: dict, user: dict | None, src: str) -> dict:
+    """Count a visit to the page (not by the owner), for the business's "Views & bookings"."""
+    if found["status"] == "verified" and (user is None or user["id"] != found["owner_id"]):
+        from .biz_tools import count_opened
+
+        count_opened(conn, found["id"], src)
+    return found
+
+
 @router.get("/{stay_id}", response_model=StayDetail)
-def get_stay(stay_id: UUID, conn: Conn, user: OptionalUser, needs: NeedsQuery = None) -> dict:
-    return _visible(conn, stay_id, user, True, needs_for(needs, user))
+def get_stay(stay_id: UUID, conn: Conn, user: OptionalUser, needs: NeedsQuery = None, src: Source = "other") -> dict:
+    return _opened(conn, _visible(conn, stay_id, user, True, needs_for(needs, user)), user, src)
 
 
 @services_router.get("/{service_id}", response_model=StayDetail)
-def get_service(service_id: UUID, conn: Conn, user: OptionalUser, needs: NeedsQuery = None) -> dict:
+def get_service(service_id: UUID, conn: Conn, user: OptionalUser, needs: NeedsQuery = None, src: Source = "other") -> dict:
     """A service page. Its offers (and prices) are in `extras`; `rooms` is always empty."""
-    return _visible(conn, service_id, user, False, needs_for(needs, user))
+    return _opened(conn, _visible(conn, service_id, user, False, needs_for(needs, user)), user, src)
 
 
 # ---------- reviews ----------
@@ -214,16 +234,26 @@ def availability(
         raise api_error(status.HTTP_422_UNPROCESSABLE_ENTITY, "invalid_dates", "Check-in cannot be in the past.")
     if conn.execute("SELECT 1 FROM businesses WHERE id = %s AND status = 'verified'", (stay_id,)).fetchone() is None:
         raise api_error(status.HTTP_404_NOT_FOUND, "listing_not_found", "Stay not found.")
-    return conn.execute(
+    rows = conn.execute(
         """SELECT r.id AS room_id, r.name, r.sleeps,
-                  CASE WHEN b.paused OR EXISTS (SELECT 1 FROM business_closed c
+                  CASE WHEN b.paused OR romoa_fully_booked(b.id, %(ci)s, %(co)s) OR EXISTS (SELECT 1 FROM business_closed c
                                                 WHERE c.business_id = b.id AND c.day >= %(ci)s AND c.day < %(co)s)
                        THEN 0 ELSE GREATEST(rooms_free(r.id, %(ci)s, %(co)s), 0) END AS free,
+                  romoa_fully_booked(b.id, %(ci)s, %(co)s) AS fully_booked,
                   %(n)s AS nights, r.price_cents,
                   (SELECT sum(romoa_night_price(r.price_cents, d::date, b.weekend_pct, b.season_pct, b.season_from, b.season_to))
-                   FROM generate_series(%(ci)s::date, %(co)s::date - 1, interval '1 day') d)::int AS stay_cents
+                   FROM generate_series(%(ci)s::date, %(co)s::date - 1, interval '1 day') d)::int AS full_cents
            FROM rooms r JOIN businesses b ON b.id = r.business_id
            WHERE r.business_id = %(id)s AND r.is_active
            ORDER BY r.price_cents, r.name""",
         {"ci": check_in, "co": check_out, "n": nights, "id": stay_id},
     ).fetchall()
+    deal = conn.execute("SELECT kind, pct FROM romoa_best_deal(%s, %s, %s, current_date)", (stay_id, check_in, check_out)).fetchone()
+    from .biz_tools import deal_label
+
+    rule = conn.execute("SELECT rule FROM business_deals WHERE business_id = %s AND kind = %s", (stay_id, deal["kind"])).fetchone() if deal else None
+    for r in rows:
+        off = round(r["full_cents"] * deal["pct"] / 100) if deal else 0
+        r["stay_cents"] = r["full_cents"] - off
+        r["deal_label"] = deal_label(deal["kind"], deal["pct"], rule["rule"]) if deal else ""
+    return rows

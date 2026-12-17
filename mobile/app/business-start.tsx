@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Image, KeyboardAvoidingView, Platform, StyleSheet, TextInput, View } from 'react-native';
 
 import { api, errorMessage, mediaUrl } from '../src/api';
+import { type Keyboard, PAYOUT_WAYS, type PayoutMethod, payoutProblem, payoutWay } from '../src/payouts';
 import { useAuth } from '../src/auth';
 import type { BusinessKind, Listing } from '../src/types';
 import { BottomBar, Button, C, Card, Chip, FadeIn, H1, type IconName, PressableScale, RoundButton, Screen, T, haptic, smooth, useToast } from '../src/ui';
@@ -51,7 +52,7 @@ export default function BusinessStart() {
   const [listing, setListing] = useState<Listing | null>(null);
   const [photos, setPhotos] = useState<string[]>([]);
   const [docs, setDocs] = useState<string[]>([]);
-  const [method, setMethod] = useState<'mpesa' | 'bank'>('mpesa');
+  const [method, setMethod] = useState<PayoutMethod>('bank');
   const [account, setAccount] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -84,7 +85,14 @@ export default function BusinessStart() {
     if (step === 3) {
       setBusy(true);
       try {
-        if (account.trim().length >= 4) await api.biz.setPayout(method, account.trim());
+        if (account.trim()) {
+          const problem = payoutProblem(method, account);
+          if (problem) {
+            toast(problem, 'info');
+            return;
+          }
+          await api.biz.setPayout(method, account.trim());
+        }
         haptic.success();
         go(4);
       } catch (e) {
@@ -188,7 +196,7 @@ export default function BusinessStart() {
                 </T>
               </View>
               <Field label="Address" value={address} onChange={setAddress} placeholder="e.g. Links Road, Nyali" />
-              <Field label="Phone for bookings" value={phone} onChange={setPhone} placeholder="+254 7XX XXX XXX" keyboard="phone-pad" />
+              <Field label="Phone for bookings" value={phone} onChange={setPhone} placeholder="+XX XXX XXX XXX" keyboard="phone-pad" />
               <Field label="About" value={about} onChange={setAbout} placeholder="What makes your place special? At least 20 characters." multiline />
             </FadeIn>
           ) : step === 2 ? (
@@ -259,24 +267,32 @@ export default function BusinessStart() {
                   Travellers pay through Romoa's licensed payment partner. We send your money here.
                 </T>
               </View>
-              {(['mpesa', 'bank'] as const).map((m) => (
-                <PressableScale key={m} onPress={() => setMethod(m)} style={[styles.pay, method === m && styles.typeOn]}>
-                  <View style={[styles.radio, method === m && styles.radioOn]} />
-                  <View>
-                    <T weight="700">{m === 'mpesa' ? 'M-Pesa' : 'Bank account'}</T>
+              {PAYOUT_WAYS.map((w) => (
+                <PressableScale
+                  key={w.key}
+                  onPress={() => {
+                    setMethod(w.key);
+                    setAccount('');
+                  }}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: method === w.key }}
+                  style={[styles.pay, method === w.key && styles.typeOn]}
+                >
+                  <View style={[styles.radio, method === w.key && styles.radioOn]} />
+                  <View style={{ flex: 1 }}>
+                    <T weight="700">{w.label}</T>
                     <T size={12} color={C.muted}>
-                      {m === 'mpesa' ? 'Paid to your M-Pesa number' : 'Paid to a Kenyan or Tanzanian bank'}
+                      {w.sub}
                     </T>
                   </View>
                 </PressableScale>
               ))}
-              <Field
-                label={method === 'mpesa' ? 'M-Pesa number' : 'Bank account'}
-                value={account}
-                onChange={setAccount}
-                placeholder={method === 'mpesa' ? '+254 7XX XXX XXX' : 'Bank name and account number'}
-                keyboard={method === 'mpesa' ? 'phone-pad' : 'default'}
-              />
+              <Field label={payoutWay(method).field} value={account} onChange={setAccount} placeholder={payoutWay(method).placeholder} keyboard={payoutWay(method).keyboard} />
+              {payoutWay(method).note ? (
+                <T size={12} color={C.muted}>
+                  {payoutWay(method).note}
+                </T>
+              ) : null}
               <View style={styles.fees}>
                 {[
                   ['Listing on Romoa', 'Free'],
@@ -357,7 +373,7 @@ function Field({
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
-  keyboard?: 'phone-pad' | 'default';
+  keyboard?: Keyboard;
   multiline?: boolean;
 }) {
   return (
@@ -371,6 +387,8 @@ function Field({
         placeholder={placeholder}
         placeholderTextColor={C.slate}
         keyboardType={keyboard ?? 'default'}
+        autoCapitalize={keyboard === 'email-address' ? 'none' : 'sentences'}
+        accessibilityLabel={label}
         multiline={multiline}
         style={[styles.field, multiline && { height: 96, paddingTop: 12, textAlignVertical: 'top' }]}
       />

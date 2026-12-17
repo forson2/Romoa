@@ -320,9 +320,13 @@ def _mask(payout: dict) -> dict:
     account = payout.get("account", "")
     if not account:
         return {"method": None, "masked": ""}
-    tail = account[-3:] if payout.get("method") == "mpesa" else account[-4:]
-    label = "M-Pesa" if payout.get("method") == "mpesa" else "Bank"
-    return {"method": payout["method"], "masked": f"{label} · •••• {tail}"}
+    method = payout.get("method")
+    if method == "paypal":
+        name, _, domain = account.partition("@")
+        return {"method": method, "masked": f"PayPal · {name[:1]}•••@{domain}"}
+    label = {"bank": "Bank account", "card": "Debit card", "mobile": "Mobile money"}.get(method, "Bank account")
+    tail = "".join(ch for ch in account if ch.isalnum())[-4:]
+    return {"method": method if method in ("bank", "card", "mobile") else "bank", "masked": f"{label} · •••• {tail}"}
 
 
 @router.get("/payout", response_model=PayoutOut)

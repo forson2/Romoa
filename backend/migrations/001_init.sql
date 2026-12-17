@@ -366,7 +366,7 @@ BEGIN
   RETURN v_bk;
 END $$;
 
--- Test-mode payment, used until M-Pesa and card providers are connected.
+-- Test-mode payment, used until the licensed payment partner is connected.
 CREATE FUNCTION pay_booking_test(p_booking uuid, p_actor uuid)
 RETURNS bookings LANGUAGE plpgsql AS $$
 DECLARE

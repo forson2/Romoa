@@ -324,6 +324,8 @@ export interface StayDetail {
   whatsapp?: boolean;
   rules?: Partial<Record<RuleKey, boolean>>;
   answer_hours?: number | null;
+  deals?: DealTag[];
+  updates?: StayUpdate[];
 }
 
 export type Amenity =
@@ -357,7 +359,12 @@ export interface RoomAvailability {
   free: number;
   nights: number;
   price_cents: number;
+  /** Price of the nights after any deal. */
   stay_cents: number;
+  /** Price of the nights before the deal. */
+  full_cents: number;
+  deal_label: string;
+  fully_booked: boolean;
 }
 
 export interface Booking {
@@ -608,7 +615,7 @@ export interface Dashboard {
 }
 
 export interface Payout {
-  method: 'mpesa' | 'bank' | null;
+  method: 'bank' | 'paypal' | 'card' | 'mobile' | null;
   masked: string;
 }
 
@@ -801,7 +808,14 @@ export interface HelpTicket {
   last_at: string;
   last_from_staff: boolean;
   messages: HelpMsg[];
+  mode: HelpMode;
+  topic: string;
+  wants: string;
+  urgent: boolean;
+  photos: string[];
 }
+
+export type HelpMode = 'question' | 'complaint';
 
 // ---------- admin tools ----------
 export interface AdminToday {
@@ -907,6 +921,13 @@ export interface AdminHelpRow {
   assigned_to_me: boolean;
   assigned_name: string | null;
   preview: string;
+  mode: HelpMode;
+  topic: string;
+  wants: string;
+  urgent: boolean;
+  photos: string[];
+  about: string;
+  phone: string;
 }
 
 export interface AdminHelpDetail extends AdminHelpRow {
@@ -917,6 +938,8 @@ export interface AdminHelpDetail extends AdminHelpRow {
 
 export interface AdminHelpList {
   open: number;
+  complaints: number;
+  urgent: number;
   mine: number;
   solved_today: number;
   first_reply_minutes: number | null;
@@ -1081,4 +1104,120 @@ export interface AdminDestDetail extends AdminDestIn {
   live_at: string | null;
   announced_at: string | null;
   checks: { key: string; label: string; done: boolean; optional: boolean; step: number }[];
+}
+
+// ---------- business tools: calendar, deals, updates, views, money ----------
+export type DealKind = 'long_stay' | 'early_bird' | 'last_minute';
+export type UpdateKind = 'news' | 'event' | 'offer' | 'closed' | 'full';
+
+export interface DealTag {
+  kind: DealKind;
+  pct: number;
+  rule: number;
+  label: string;
+}
+
+export interface StayUpdate {
+  id: number;
+  kind: UpdateKind;
+  body: string;
+  full_from: string | null;
+  full_to: string | null;
+  next_free: string | null;
+  created_at: string;
+}
+
+export interface CalendarDay {
+  day: string;
+  state: 'booked' | 'closed' | 'place_closed' | 'full' | 'empty' | 'past';
+  price_cents: number;
+  guest_name: string;
+  booking_id: string | null;
+  first: boolean;
+  nights: number;
+  check_in: string | null;
+  check_out: string | null;
+  needs: Need[];
+}
+
+export interface Pricing {
+  weekend_pct: number;
+  season_pct: number;
+  season_from: string;
+  season_to: string;
+}
+
+export interface CalendarData {
+  listing_id: string;
+  currency: string;
+  rooms: { id: string; name: string; price_cents: number }[];
+  room_id: string | null;
+  month: string;
+  days: CalendarDay[];
+  booked: number;
+  empty: number;
+  closed: number;
+  pricing: Pricing;
+}
+
+export interface Deal {
+  kind: DealKind;
+  is_on: boolean;
+  pct: number;
+  rule: number;
+  label: string;
+  used: number;
+}
+
+export interface BizUpdate {
+  id: number;
+  kind: UpdateKind;
+  body: string;
+  full_from: string | null;
+  full_to: string | null;
+  show_until: string;
+  notify: boolean;
+  seen: number;
+  live: boolean;
+  created_at: string;
+}
+
+export type ViewSource = 'search' | 'explore' | 'map' | 'fit' | 'other';
+
+export interface Insights {
+  listing_id: string;
+  period: 'this' | 'last';
+  label: string;
+  funnel: { seen: number; opened: number; saved: number; booked: number };
+  change_pct: number | null;
+  days: { day: string; opened: number }[];
+  sources: { source: ViewSource; pct: number }[];
+  peers: number;
+  area: string;
+  compare: { key: string; label: string; you: string; area: string; you_pos: number; area_pos: number; verdict: 'better' | 'behind' | 'same' | 'value' }[];
+  tips: { key: string; title: string; why: string }[];
+}
+
+export interface MoneyRow {
+  ref: string;
+  guest_name: string;
+  what: string;
+  state: 'held' | 'hold' | 'ready' | 'paid';
+  paid_cents: number;
+  fee_cents: number;
+  you_cents: number;
+  release_on: string | null;
+  note: string;
+}
+
+export interface MoneyData {
+  currency: string;
+  month_label: string;
+  month_earn_cents: number;
+  month_bookings: number;
+  fee_percent: number;
+  pots: { key: 'held' | 'ready' | 'paid'; cents: number; count: number }[];
+  rows: MoneyRow[];
+  next_payout: string | null;
+  payout: Payout;
 }

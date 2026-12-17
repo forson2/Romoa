@@ -109,6 +109,7 @@ export default function StayScreen() {
 
   const rooms = stay.data?.rooms ?? [];
   const freeById = useMemo(() => new Map((avail.data ?? []).map((r) => [r.room_id, r.free])), [avail.data]);
+  const availById = useMemo(() => new Map((avail.data ?? []).map((r) => [r.room_id, r])), [avail.data]);
   const room = rooms.find((r) => r.id === roomId) ?? null;
 
   // Pick the first room that fits the group and is free, and drop a choice that no longer works.
@@ -128,7 +129,9 @@ export default function StayScreen() {
 
   const maxGuests = Math.max(1, ...rooms.map((r) => r.sleeps));
   const extrasCents = (stay.data?.extras ?? []).filter((e) => extras.includes(e.id)).reduce((s, e) => s + e.price_cents, 0);
-  const total = room ? room.price_cents * nights + extrasCents : 0;
+  // The server's price for these exact nights (weekends, season and any deal), else the simple nightly price.
+  const picked = room ? availById.get(room.id) : undefined;
+  const total = room ? (picked ? picked.stay_cents : room.price_cents * nights) + extrasCents : 0;
   const shownTotal = useCountTo(total);
 
   if (stay.loading) return <Loading />;
@@ -262,7 +265,36 @@ export default function StayScreen() {
             <T size={14} color={C.muted}>
               {[KIND[s.kind] ?? s.kind, s.address, s.rating != null ? `★ ${s.rating} (${s.review_count} reviews)` : 'No reviews yet'].join(' · ')}
             </T>
+            {s.deals?.length ? (
+              <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
+                {s.deals.map((d) => (
+                  <View key={d.kind} style={[styles.amber, { backgroundColor: C.greenSoft }]}>
+                    <T size={12} weight="700" color="#14532D">
+                      🏷️ {d.label}
+                    </T>
+                  </View>
+                ))}
+              </View>
+            ) : null}
           </FadeIn>
+
+          {(s.updates ?? []).map((u) => {
+            const full = u.kind === 'full';
+            const when = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+            return (
+              <View key={u.id} style={[styles.update, { backgroundColor: full ? C.redSoft : C.soft }]}>
+                <T size={18}>{{ news: '📰', event: '🎉', offer: '🏷️', closed: '🔧', full: '🔴' }[u.kind]}</T>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <T size={13} weight="700" color={full ? C.redDark : '#1E3A8A'}>
+                    {full && u.full_from && u.full_to ? `Fully booked ${when(u.full_from)} – ${when(u.full_to)}` : `News from ${s.name}`}
+                  </T>
+                  <T size={12} color={full ? C.redDark : '#1E3A8A'}>
+                    {full && u.next_free ? `Next free night: ${when(u.next_free)}. Save this place to hear when rooms open up.` : u.body}
+                  </T>
+                </View>
+              </View>
+            );
+          })}
 
           <FadeIn index={1} style={styles.card}>
             <View style={styles.between}>
@@ -388,7 +420,16 @@ export default function StayScreen() {
               const fits = r.sleeps >= guests;
               const disabled = !fits || free === 0;
               const on = r.id === roomId;
-              const note = !fits ? 'Too small for your group' : free === 0 ? 'Fully booked for these dates' : free != null && free <= 2 ? `Only ${free} left for your dates` : r.description || `Sleeps ${r.sleeps}`;
+              const a = availById.get(r.id);
+              const note = !fits
+                ? 'Too small for your group'
+                : free === 0
+                  ? a?.fully_booked
+                    ? 'The place is fully booked on these dates'
+                    : 'Fully booked for these dates'
+                  : free != null && free <= 2
+                    ? `Only ${free} left for your dates`
+                    : r.description || `Sleeps ${r.sleeps}`;
               return (
                 <PressableScale
                   key={r.id}
@@ -413,6 +454,14 @@ export default function StayScreen() {
                     <T size={12} weight="700" color={disabled || (free != null && free <= 2) ? '#B45309' : C.green}>
                       {note}
                     </T>
+                    {a?.deal_label && !disabled ? (
+                      <T size={12} weight="700" color="#14532D">
+                        🏷️ {a.deal_label}: {money(a.stay_cents, s.currency)} for {a.nights} nights{' '}
+                        <T size={12} color={C.faint} style={{ textDecorationLine: 'line-through' }}>
+                          {money(a.full_cents, s.currency)}
+                        </T>
+                      </T>
+                    ) : null}
                   </View>
                   <View style={{ alignItems: 'flex-end' }}>
                     <T size={16} weight="700">
@@ -657,6 +706,7 @@ export default function StayScreen() {
 }
 
 const styles = StyleSheet.create({
+  update: { flexDirection: 'row', gap: 10, padding: 12, borderRadius: 16 },
   msgBtn: { width: 50, height: 50, borderRadius: 16, borderWidth: 1.5, borderColor: C.softLine, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' },
   sun: { position: 'absolute', right: 50, top: '26%', width: 60, height: 60, borderRadius: 30, backgroundColor: '#FFF7ED', opacity: 0.85 },
   wave: { position: 'absolute', left: -40, right: -40, height: 90, borderRadius: 60, backgroundColor: 'rgba(255,255,255,0.3)' },

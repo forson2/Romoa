@@ -543,7 +543,7 @@ function Details({ f, set }: { f: AdminDestIn; set: (p: Partial<AdminDestIn>) =>
           placeholder="129"
           keyboardType="decimal-pad"
         />
-        <Field style={{ flex: 1.2 }} label="PAY WITH" value={f.pay_with} onChangeText={(v) => set({ pay_with: v })} placeholder="Card, M-Pesa" />
+        <Field style={{ flex: 1.2 }} label="PAY WITH" value={f.pay_with} onChangeText={(v) => set({ pay_with: v })} placeholder="Card, cash, mobile money" />
       </View>
       <View style={{ flexDirection: 'row', gap: 10 }}>
         <Field style={{ flex: 1 }} label="LANGUAGE" value={f.language} onChangeText={(v) => set({ language: v })} placeholder="Swahili, English" />

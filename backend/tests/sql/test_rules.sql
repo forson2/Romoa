@@ -131,13 +131,13 @@ BEGIN
 
   -- ===== payment =====
   PERFORM pg_temp.expect_error(format('SELECT pay_booking_test(%L, %L)', bk.id, G2), 'booking_not_found');   -- someone else's booking
-  PERFORM pg_temp.expect_error(format('SELECT confirm_payment(%L, %L, %L, %s)', bk.id, 'mpesa', 'MP1', 100), 'amount_mismatch');
-  bk := confirm_payment(bk.id, 'mpesa', 'MP1', 66000);
+  PERFORM pg_temp.expect_error(format('SELECT confirm_payment(%L, %L, %L, %s)', bk.id, 'card', 'MP1', 100), 'amount_mismatch');
+  bk := confirm_payment(bk.id, 'card', 'MP1', 66000);
   PERFORM pg_temp.eq(bk.status::text, 'held', 'paid booking is held');
   PERFORM pg_temp.eq((bk.expires_at IS NULL)::text, 'true', 'paid booking does not expire');
-  bk := confirm_payment(bk.id, 'mpesa', 'MP1', 66000);                                                       -- same webhook twice
+  bk := confirm_payment(bk.id, 'card', 'MP1', 66000);                                                       -- same webhook twice
   PERFORM pg_temp.eq((SELECT count(*) FROM payments WHERE booking_id = bk.id)::text, '1', 'duplicate confirmation ignored');
-  PERFORM pg_temp.expect_error(format('SELECT confirm_payment(%L, %L, %L, %s)', bk.id, 'mpesa', 'MP2', 66000), 'invalid_state');
+  PERFORM pg_temp.expect_error(format('SELECT confirm_payment(%L, %L, %L, %s)', bk.id, 'card', 'MP2', 66000), 'invalid_state');
 
   -- ===== check-in and completion =====
   PERFORM pg_temp.expect_error(format('SELECT check_in_booking(%L, %L)', bk.id, G), 'booking_not_found');    -- travellers cannot

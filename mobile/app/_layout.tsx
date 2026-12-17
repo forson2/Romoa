@@ -16,7 +16,7 @@ guardDoubleTaps();
 // Screens you can see without an account. Everything else needs you signed in.
 const PUBLIC = ['welcome', 'sign-up', 'log-in', 'admin-check'];
 // A business account only uses the business side; a traveller account only the traveller side.
-const BUSINESS_ONLY = ['business', 'business-start', 'business-profile', 'business-dispute'];
+const BUSINESS_ONLY = ['business', 'business-start', 'business-profile', 'business-dispute', 'business-tools'];
 const SHARED = ['chat', 'verify-email', 'edit-profile', 'help'];
 // An admin account only opens the admin section, and nobody else can.
 const ADMIN_ONLY = ['admin', 'admin-business', 'admin-booking', 'admin-dispute', 'admin-help', 'admin-person', 'admin-destination'];

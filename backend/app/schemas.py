@@ -421,6 +421,8 @@ class StayDetail(Out):
     rating: float | None = None
     review_count: int = 0
     saved: bool = False
+    deals: list["DealTag"] = Field(default_factory=list)
+    updates: list["StayUpdate"] = Field(default_factory=list)
 
 
 class RoomAvailability(BaseModel):
@@ -430,7 +432,10 @@ class RoomAvailability(BaseModel):
     free: int
     nights: int
     price_cents: int
-    stay_cents: int
+    stay_cents: int = Field(description="Price of the nights after any deal")
+    full_cents: int = Field(default=0, description="Price of the nights before the deal")
+    deal_label: str = ""
+    fully_booked: bool = False
 
 
 # ---------- business listings ----------
@@ -911,13 +916,37 @@ class DocumentIn(PhotoUploadIn):
     kind: Literal["reg", "id", "tax"]
 
 
+PayoutMethod = Literal["bank", "paypal", "card", "mobile"]
+
+
 class PayoutIn(BaseModel):
-    method: Literal["mpesa", "bank"]
-    account: Annotated[str, StringConstraints(strip_whitespace=True, min_length=4, max_length=60)]
+    """Where a business gets paid. Works worldwide: bank, PayPal, debit card, or mobile money where it exists.
+    For a card only the last 4 digits are kept: the full card is added on the payment partner's secure page."""
+
+    method: PayoutMethod
+    account: Annotated[str, StringConstraints(strip_whitespace=True, min_length=4, max_length=80)]
+
+    @model_validator(mode="after")
+    def _check_account(self) -> "PayoutIn":
+        a = self.account
+        digits = "".join(ch for ch in a if ch.isdigit())
+        if self.method == "card":
+            if not (len(a) == 4 and a.isdigit()):
+                raise ValueError("For a debit card, send only the last 4 digits")
+        elif self.method == "paypal":
+            local, _, domain = a.partition("@")
+            if not local or "." not in domain or " " in a:
+                raise ValueError("Use the email address of the PayPal account")
+        elif self.method == "mobile":
+            if len(digits) < 8:
+                raise ValueError("Use the full mobile money number with the country code")
+        elif len(a.replace(" ", "")) < 8:
+            raise ValueError("Use the full bank account number or IBAN")
+        return self
 
 
 class PayoutOut(BaseModel):
-    method: Literal["mpesa", "bank"] | None
+    method: PayoutMethod | None
     masked: str
 
 
@@ -1514,11 +1543,26 @@ class AdminDecideIn(BaseModel):
 HelpKind = Literal["booking", "payment", "account", "listing", "other"]
 
 
+HelpMode = Literal["question", "complaint"]
+ShortText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=40)]
+
+
 class HelpIn(BaseModel):
     kind: HelpKind
     subject: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=120)]
     body: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=2000)]
     booking_ref: Annotated[str, StringConstraints(strip_whitespace=True, to_upper=True, max_length=20)] = ""
+    mode: HelpMode = "question"
+    topic: ShortText = ""
+    wants: Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)] = ""
+    urgent: bool = False
+    photos: list[MediaPath] = Field(default_factory=list, max_length=6)
+
+    @model_validator(mode="after")
+    def _only_complaints_are_urgent(self) -> "HelpIn":
+        if self.mode == "question":
+            self.urgent, self.wants, self.photos = False, "", []
+        return self
 
 
 class HelpMessageIn(BaseModel):
@@ -1540,6 +1584,11 @@ class HelpTicketOut(Out):
     subject: str
     booking_ref: str
     status: Literal["open", "solved"]
+    mode: HelpMode = "question"
+    topic: str = ""
+    wants: str = ""
+    urgent: bool = False
+    photos: list[str] = Field(default_factory=list)
     created_at: datetime
     last_at: datetime
     last_from_staff: bool
@@ -1550,6 +1599,13 @@ class AdminHelpRow(Out):
     id: int
     kind: HelpKind
     subject: str
+    mode: HelpMode = "question"
+    topic: str = ""
+    wants: str = ""
+    urgent: bool = False
+    photos: list[str] = Field(default_factory=list)
+    about: str = Field(default="", description="The place or guest the complaint is about, from the booking")
+    phone: str = ""
     name: str
     who: Literal["Traveller", "Business"]
     booking_ref: str
@@ -1564,6 +1620,8 @@ class AdminHelpRow(Out):
 
 class AdminHelpList(BaseModel):
     open: int
+    complaints: int = 0
+    urgent: int = 0
     mine: int
     solved_today: int
     first_reply_minutes: int | None
@@ -1783,3 +1841,197 @@ class AdminToday(BaseModel):
     last_alert: str | None
     health_average: int | None
     health_low: list[AdminLowPlace]
+
+
+# ---------- business tools: calendar, deals, updates, views, money ----------
+DealKind = Literal["long_stay", "early_bird", "last_minute"]
+UpdateKind = Literal["news", "event", "offer", "closed", "full"]
+
+
+class DealTag(BaseModel):
+    kind: DealKind
+    pct: int
+    rule: int
+    label: str
+
+
+class StayUpdate(BaseModel):
+    id: int
+    kind: UpdateKind
+    body: str
+    full_from: date | None = None
+    full_to: date | None = None
+    next_free: date | None = None
+    created_at: datetime
+
+
+class CalendarRoom(BaseModel):
+    id: UUID
+    name: str
+    price_cents: int
+
+
+class CalendarDay(BaseModel):
+    day: date
+    state: Literal["booked", "closed", "place_closed", "full", "empty", "past"]
+    price_cents: int
+    guest_name: str = ""
+    booking_id: UUID | None = None
+    first: bool = False
+    nights: int = 0
+    check_in: date | None = None
+    check_out: date | None = None
+    needs: list[str] = Field(default_factory=list)
+
+
+class Pricing(BaseModel):
+    weekend_pct: int = Field(ge=0, le=100)
+    season_pct: int = Field(ge=0, le=100)
+    season_from: Annotated[str, StringConstraints(pattern=r"^\d\d-\d\d$")]
+    season_to: Annotated[str, StringConstraints(pattern=r"^\d\d-\d\d$")]
+
+
+class CalendarOut(BaseModel):
+    listing_id: UUID
+    currency: str
+    rooms: list[CalendarRoom]
+    room_id: UUID | None
+    month: str
+    days: list[CalendarDay]
+    booked: int
+    empty: int
+    closed: int
+    pricing: Pricing
+
+
+class RoomClosedIn(BaseModel):
+    day: date
+    closed: bool
+
+
+class DealIn(BaseModel):
+    kind: DealKind
+    is_on: bool
+    pct: int = Field(ge=5, le=50)
+    rule: int = Field(ge=1, le=180)
+
+
+class DealOut(DealIn):
+    label: str
+    used: int = Field(default=0, description="Bookings this month that got this deal")
+
+
+class DealsIn(BaseModel):
+    deals: list[DealIn] = Field(min_length=1, max_length=3)
+
+
+class UpdateIn(BaseModel):
+    kind: UpdateKind
+    body: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=400)]
+    days: int = Field(default=14, ge=1, le=90, description="How many days to show it")
+    notify: bool = False
+    full_from: date | None = None
+    full_to: date | None = None
+
+    @model_validator(mode="after")
+    def _full_needs_dates(self) -> "UpdateIn":
+        if self.kind == "full":
+            if not self.full_from or not self.full_to or self.full_to < self.full_from:
+                raise ValueError("Pick the dates you are fully booked")
+            if (self.full_to - self.full_from).days > 90:
+                raise ValueError("Fully booked can cover up to 90 days at a time")
+        return self
+
+
+class UpdateOut(BaseModel):
+    id: int
+    kind: UpdateKind
+    body: str
+    full_from: date | None
+    full_to: date | None
+    show_until: date
+    notify: bool
+    seen: int
+    live: bool
+    created_at: datetime
+
+
+class FunnelOut(BaseModel):
+    seen: int
+    opened: int
+    saved: int
+    booked: int
+
+
+class DayCount(BaseModel):
+    day: date
+    opened: int
+
+
+class SourceShare(BaseModel):
+    source: Literal["search", "explore", "map", "fit", "other"]
+    pct: int
+
+
+class CompareRow(BaseModel):
+    key: Literal["price", "rating", "answer", "photos", "booked"]
+    label: str
+    you: str
+    area: str
+    you_pos: int = Field(ge=0, le=100)
+    area_pos: int = Field(ge=0, le=100)
+    verdict: Literal["better", "behind", "same", "value"]
+
+
+class TipOut(BaseModel):
+    key: str
+    title: str
+    why: str
+
+
+class InsightsOut(BaseModel):
+    listing_id: UUID
+    period: Literal["this", "last"]
+    label: str
+    funnel: FunnelOut
+    change_pct: int | None
+    days: list[DayCount]
+    sources: list[SourceShare]
+    peers: int
+    area: str
+    compare: list[CompareRow]
+    tips: list[TipOut]
+
+
+class MoneyRow(BaseModel):
+    ref: str
+    guest_name: str
+    what: str
+    state: Literal["held", "hold", "ready", "paid"]
+    paid_cents: int
+    fee_cents: int
+    you_cents: int
+    release_on: date | None = None
+    note: str = ""
+
+
+class MoneyPot(BaseModel):
+    key: Literal["held", "ready", "paid"]
+    cents: int
+    count: int
+
+
+class MoneyOut(BaseModel):
+    currency: str
+    month_label: str
+    month_earn_cents: int
+    month_bookings: int
+    fee_percent: float
+    pots: list[MoneyPot]
+    rows: list[MoneyRow]
+    next_payout: date | None
+    payout: PayoutOut
+
+
+CalendarOut.model_rebuild()
+StayDetail.model_rebuild()

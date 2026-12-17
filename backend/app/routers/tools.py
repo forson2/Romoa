@@ -218,6 +218,7 @@ def build_notifications(conn: Conn, user: dict, now: datetime | None = None) -> 
         )
 
     out += _admin_news(conn, uid, now)
+    out += _place_news(conn, uid)
 
     prefs = {**NotifyPrefs().model_dump(), **(user.get("notify_prefs") or {})}
     out = [n for n in out if prefs.get(_PREF_OF.get(n["kind"], ""), True)]
@@ -228,6 +229,26 @@ def build_notifications(conn: Conn, user: dict, now: datetime | None = None) -> 
     for n in out:
         n["unread"] = n["key"] not in read
     return sorted(out, key=lambda n: n["at"], reverse=True)
+
+
+_UPDATE_ICON = {"news": "📰", "event": "🎉", "offer": "🏷️", "closed": "🔧", "full": "🔴"}
+
+
+def _place_news(conn: Conn, uid) -> list[dict]:
+    """Updates from places you saved, when the place chose to send them."""
+    out = []
+    for u in conn.execute(
+        """SELECT u.id, u.kind, u.body, u.created_at, b.id AS business_id, b.name, romoa_is_stay(b.kind) AS stay
+           FROM business_updates u JOIN saved_businesses s ON s.business_id = u.business_id JOIN businesses b ON b.id = u.business_id
+           WHERE s.user_id = %s AND u.notify AND u.ended_at IS NULL AND u.show_until >= current_date
+             AND u.created_at > now() - interval '14 days' AND b.status = 'verified'
+           ORDER BY u.created_at DESC LIMIT 5""",
+        (uid,),
+    ):
+        out.append({"key": f"place:{u['id']}", "kind": "news", "icon": _UPDATE_ICON[u["kind"]], "title": f"News from {u['name']}",
+                    "body": u["body"], "action": f"See {u['name']}",
+                    "link": f"/{'stay' if u['stay'] else 'service'}/{u['business_id']}", "at": u["created_at"]})
+    return out
 
 
 def _admin_news(conn: Conn, uid, now: datetime) -> list[dict]:

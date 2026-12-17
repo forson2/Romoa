@@ -24,6 +24,7 @@ from .routers import (
     admin_tools,
     auth,
     bookings,
+    biz_tools,
     business,
     conversations,
     destinations,
@@ -85,7 +86,7 @@ def create_app() -> FastAPI:
     app.add_exception_handler(RequestValidationError, validation_error_handler)
     app.add_exception_handler(psycopg.Error, psycopg_error_handler)
 
-    for module in (auth, tools, destinations, stays, bookings, conversations, business, disputes, help, admin, admin_tools,
+    for module in (auth, tools, destinations, stays, bookings, conversations, business, biz_tools, disputes, help, admin, admin_tools,
                    admin_destinations, trips, memories):
         app.include_router(module.router)
     app.include_router(stays.services_router)

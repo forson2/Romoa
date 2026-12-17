@@ -45,6 +45,7 @@ from ..schemas import (
     VerifyIn,
 )
 from .bookings import booking_detail
+from .biz_tools import HELD_BACK
 from .business import LISTING_COLS, LISTING_FROM, _listing, _mask
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -52,7 +53,7 @@ router = APIRouter(prefix="/admin", tags=["admin"])
 PAID = "EXISTS (SELECT 1 FROM payments p WHERE p.booking_id = bk.id)"
 EARNED = "(bk.status IN ('checked_in', 'completed') OR (bk.status = 'cancelled' AND bk.payout_cents > 0))"
 # The Friday after check-in, same rule as the business earnings screen.
-_DOW = "(12 - extract(isodow FROM bk.check_in)::int) % 7"
+_DOW = "mod(12 - extract(isodow FROM bk.check_in)::int, 7)"
 PAYDAY = f"(bk.check_in + (CASE WHEN {_DOW} = 0 THEN 7 ELSE {_DOW} END))"
 
 
@@ -434,7 +435,8 @@ def _booking(conn: Connection, booking_id: UUID) -> dict:
         }
         for e in events
     ]
-    row["paid_with"] = {"mpesa": "M-Pesa", "card": "Card", "test": "Test payment"}.get(row["paid_with"], row["paid_with"])
+    row["paid_with"] = {"card": "Card", "wallet": "Apple Pay / Google Pay", "paypal": "PayPal", "bank": "Bank transfer",
+                       "mobile": "Mobile money", "test": "Test payment"}.get(row["paid_with"], row["paid_with"])
     row["can_refund"] = row["status"] in ("held", "checked_in") and row["refund_cents"] < row["total_cents"]
     row["refundable_cents"] = row["total_cents"] - row["refund_cents"] if row["can_refund"] else 0
     return row
@@ -476,7 +478,7 @@ def _payout_rows(conn: Connection) -> dict:
             FROM bookings bk JOIN businesses b ON b.id = bk.business_id JOIN users o ON o.id = b.owner_id
             LEFT JOIN payouts_sent s ON s.owner_id = b.owner_id AND s.payday = %s
             WHERE {EARNED} AND bk.payout_cents > 0 AND {PAYDAY} = %s
-              AND NOT EXISTS (SELECT 1 FROM disputes dp WHERE dp.booking_id = bk.id AND dp.status IN ('open', 'answered'))
+              AND NOT {HELD_BACK}
             GROUP BY b.owner_id, o.business_name, o.full_name, o.payout, s.sent_at
             ORDER BY s.sent_at IS NOT NULL, cents DESC""",
         (payday, payday),
