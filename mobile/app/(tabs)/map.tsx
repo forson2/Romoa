@@ -2,11 +2,11 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Linking, PanResponder, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
+import { Animated, Image, Linking, PanResponder, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 import MapView, { Circle, Marker, Polyline } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { api } from '../../src/api';
+import { api, mediaUrl } from '../../src/api';
 import { useAuth } from '../../src/auth';
 import { money } from '../../src/format';
 import { SPOT, type SpotKind, haversine, km, serviceMeta, shadowCard, shadowSoft } from '../../src/kit';
@@ -45,6 +45,8 @@ interface Pin {
   at?: string;
   businessId?: string;
   placeId?: number;
+  photo?: string; // an example shot, for photo spots
+  credit?: string;
 }
 
 function pinsFrom(data: MapData): Pin[] {
@@ -96,6 +98,8 @@ function pinsFrom(data: MapData): Pin[] {
       addKind: p.kind,
       at: defaultTime(p.kind),
       placeId: p.id,
+      photo: p.photo_url ? mediaUrl(p.photo_url) : undefined,
+      credit: p.photo_credit || undefined,
     });
   }
   return out;
@@ -537,6 +541,28 @@ export default function MapScreen() {
       {/* A chosen place */}
       {picked && !measure ? (
         <View style={[styles.card, shadowCard, { bottom: height - low + 12 }]}>
+          {picked.photo ? (
+            <View style={styles.shot}>
+              <Image
+                source={{ uri: picked.photo }}
+                style={StyleSheet.absoluteFill}
+                resizeMode="cover"
+                accessibilityLabel={`Example photo at ${picked.name}`}
+                accessibilityIgnoresInvertColors
+              />
+              <View style={styles.shotTag}>
+                <Ionicons name="camera" size={12} color={C.white} />
+                <T size={11} weight="700" color={C.white}>
+                  The shot you can get here
+                </T>
+              </View>
+              {picked.credit ? (
+                <T size={9} color="rgba(255,255,255,0.85)" lines={1} style={styles.shotCredit}>
+                  Photo: {picked.credit}
+                </T>
+              ) : null}
+            </View>
+          ) : null}
           <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
             <View style={[styles.cardIcon, { backgroundColor: picked.color }]}>
               <Ionicons name={picked.icon} size={20} color={C.white} />
@@ -774,6 +800,20 @@ const styles = StyleSheet.create({
   pinBig: { width: 42, height: 42, borderRadius: 21, borderWidth: 3 },
   pinLabel: { marginBottom: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, backgroundColor: C.white, maxWidth: 140 },
   card: { position: 'absolute', left: 16, right: 16, padding: 14, borderRadius: 22, backgroundColor: C.white, gap: 12 },
+  shot: { height: 150, borderRadius: 16, overflow: 'hidden', backgroundColor: '#E2E8F0' },
+  shotCredit: { position: 'absolute', right: 10, top: 8, left: 60, textAlign: 'right', textShadowColor: 'rgba(0,0,0,0.6)', textShadowRadius: 3 },
+  shotTag: {
+    position: 'absolute',
+    left: 10,
+    bottom: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(15,23,42,0.6)',
+  },
   cardIcon: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   close: { width: 32, height: 32, borderRadius: 16, backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center' },
   cardBtn: { height: 42, borderRadius: 12, borderWidth: 1.5, borderColor: C.edge, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },

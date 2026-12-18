@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { api, errorMessage } from '../../src/api';
@@ -10,7 +10,7 @@ import { CheckIn, RequestCard } from '../../src/bizkit';
 import { NEED_LABEL, cash, useBiz } from '../../src/business';
 import { Tag } from '../../src/kit';
 import type { Dashboard } from '../../src/types';
-import { C, Card, ErrorState, FadeIn, PressableScale, Screen, Skeleton, T, smooth } from '../../src/ui';
+import { C, Card, CountUp, ErrorState, FadeIn, Nudge, PressableScale, Screen, Skeleton, smooth, T } from '../../src/ui';
 
 // The business tools. Staff see the ones for running the day; the rest stay with the owner.
 const TOOLS = [
@@ -23,7 +23,7 @@ const TOOLS = [
 ];
 
 export default function BizDashboard() {
-  const { me } = useBiz();
+  const { me, counts, refreshCounts } = useBiz();
   const { signOut } = useAuth();
   const logOut = () =>
     dialog(
@@ -54,8 +54,15 @@ export default function BizDashboard() {
   useFocusEffect(
     useCallback(() => {
       load();
-    }, [load]),
+      refreshCounts();
+    }, [load, refreshCounts]),
   );
+  // Something new came in (a booking, a message): refresh the dashboard by itself.
+  const seen = useRef(counts.all);
+  useEffect(() => {
+    if (counts.all > seen.current) load();
+    seen.current = counts.all;
+  }, [counts.all, load]);
 
   const owner = me?.is_owner ?? true;
   const s = data?.stats;
@@ -101,6 +108,23 @@ export default function BizDashboard() {
               Profile
             </T>
           </PressableScale>
+          <PressableScale
+            onPress={() => router.push('/notifications')}
+            style={styles.logoutBtn}
+            accessibilityRole="button"
+            accessibilityLabel={counts.all ? `Notifications, ${counts.all} new` : 'Notifications'}
+          >
+            <Nudge count={counts.all}>
+              <Ionicons name={counts.all ? 'notifications' : 'notifications-outline'} size={20} color={counts.all ? C.primary : C.muted} />
+            </Nudge>
+            {counts.all ? (
+              <View style={styles.bellDot}>
+                <T size={10} weight="700" color={C.white}>
+                  {counts.all > 9 ? '9+' : counts.all}
+                </T>
+              </View>
+            ) : null}
+          </PressableScale>
           <PressableScale onPress={() => router.push('/help' as never)} style={styles.logoutBtn} accessibilityRole="button" accessibilityLabel="Help from Romoa">
             <Ionicons name="help-buoy-outline" size={20} color={C.muted} />
           </PressableScale>
@@ -136,8 +160,10 @@ export default function BizDashboard() {
           <>
             <FadeIn index={1} style={styles.stats}>
               {[
-                { label: 'Bookings', value: String(s.bookings_month), note: 'This month', ink: C.green },
-                owner ? { label: 'Earned', value: cash(s.earned_month_cents, s.currency), note: 'After check-in, this month', ink: C.muted } : null,
+                { label: 'Bookings', value: String(s.bookings_month), count: s.bookings_month, fmt: (n: number) => String(n), note: 'This month', ink: C.green },
+                owner
+                  ? { label: 'Earned', value: cash(s.earned_month_cents, s.currency), count: s.earned_month_cents, fmt: (n: number) => cash(n, s.currency), note: 'After check-in, this month', ink: C.muted }
+                  : null,
                 { label: 'Rating', value: s.rating ? `★ ${s.rating.toFixed(1)}` : '–', note: `${s.review_count} reviews`, ink: C.muted },
                 {
                   label: 'You answer',
@@ -152,9 +178,13 @@ export default function BizDashboard() {
                     <T size={12} weight="600" color={C.muted}>
                       {x!.label}
                     </T>
-                    <T size={20} weight="700">
-                      {x!.value}
-                    </T>
+                    {'count' in x! && x!.count != null ? (
+                      <CountUp value={x!.count} format={x!.fmt} />
+                    ) : (
+                      <T size={20} weight="700">
+                        {x!.value}
+                      </T>
+                    )}
                     <T size={11} weight="700" color={x!.ink}>
                       {x!.note}
                     </T>
@@ -336,6 +366,7 @@ const styles = StyleSheet.create({
   setupBtn: { alignSelf: 'flex-start', height: 40, paddingHorizontal: 16, borderRadius: 20, backgroundColor: C.white, justifyContent: 'center', marginTop: 4 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   logo: { width: 52, height: 52, borderRadius: 16, backgroundColor: '#0EA5E9', alignItems: 'center', justifyContent: 'center' },
+  bellDot: { position: 'absolute', top: -3, right: -3, minWidth: 18, height: 18, paddingHorizontal: 4, borderRadius: 9, backgroundColor: C.red, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: C.white },
   logoutBtn: { width: 40, height: 40, borderRadius: 20, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' },
   profileBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 40, paddingLeft: 6, paddingRight: 12, borderRadius: 20, borderWidth: 1, borderColor: C.line, backgroundColor: C.white },
   profileIcon: { width: 28, height: 28, borderRadius: 14, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },

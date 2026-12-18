@@ -41,6 +41,39 @@ export interface User {
   /** Admins only: owners can also change the booking fee. */
   admin_level?: 'owner' | 'support' | null;
   created_at: string;
+  /** Settings: currency = also show prices converted to it. */
+  prefs?: { currency?: string | null };
+  /** Up to 5 people to text in an emergency or to say "I arrived safely". */
+  safety_contacts?: SafetyContact[];
+}
+
+export type RomoaAudience = 'travellers' | 'businesses' | 'everyone';
+
+/** A message from Romoa, as the person who got it sees it. */
+export interface RomoaMessage {
+  id: number;
+  audience: RomoaAudience;
+  title: string;
+  body: string;
+  sent_at: string;
+  read: boolean;
+}
+
+export interface RomoaMessageAdmin {
+  id: number;
+  audience: RomoaAudience;
+  title: string;
+  body: string;
+  sent_at: string;
+  withdrawn_at: string | null;
+  sent_by: string | null;
+  reach: number;
+  reads: number;
+}
+
+export interface SafetyContact {
+  name: string;
+  phone: string;
 }
 
 export interface CodeSent {
@@ -95,6 +128,18 @@ export interface DestinationCard extends Destination {
   cover_url?: string | null;
   followed?: boolean;
   follow_count?: number;
+  /** Great months to go (1-12) and months to skip. */
+  months?: number[];
+  avoid_months?: number[];
+  /** A day's spending per person, not counting the stay, in local_currency. */
+  day_cost?: Partial<DayCost>;
+  local_currency?: string | null;
+}
+
+export interface DayCost {
+  budget: number;
+  mid: number;
+  comfort: number;
 }
 
 export interface DestPhoto {
@@ -161,6 +206,8 @@ export interface Place {
   lat: number;
   lng: number;
   distance_km: number | null;
+  photo_url: string; // an example shot, for photo spots; '' when none
+  photo_credit?: string; // who took it, shown with the photo
 }
 
 export interface MapData {
@@ -463,7 +510,7 @@ export interface LocalInfo {
   recent_reports: { item: string; amount: number; currency: string; note: string; created_at: string }[];
 }
 
-export type NotificationKind = 'pay' | 'trip' | 'memory' | 'social' | 'rate' | 'weather' | 'alert' | 'news' | 'help';
+export type NotificationKind = 'pay' | 'trip' | 'memory' | 'social' | 'rate' | 'weather' | 'alert' | 'news' | 'help' | 'message' | 'booking' | 'business' | 'romoa';
 
 export interface AppNotification {
   key: string;
@@ -747,7 +794,8 @@ export interface AdminBookingDetail extends AdminBookingRow {
 export interface AdminPayouts {
   payday: string;
   due_cents: number;
-  items: { owner_id: string; name: string; to: string; cents: number; payday: string; sent: boolean; sent_at: string | null }[];
+  /** cents: US cents (to add up). local: what the place gets in its own money, like "KES 45,000". */
+  items: { owner_id: string; name: string; to: string; cents: number; local?: string; payday: string; sent: boolean; sent_at: string | null }[];
   test_mode: boolean;
 }
 
@@ -867,6 +915,7 @@ export interface AdminDisputeRow {
   reason: DisputeReason;
   status: DisputeStatus;
   held_cents: number;
+  currency?: string;
   ask: 'full' | 'part';
   ask_cents: number | null;
   outcome: DisputeOutcome | null;
@@ -1049,9 +1098,14 @@ export interface PriceGroupIn {
 
 export interface AdminSpot {
   id?: number | null;
+  kind: 'todo' | 'photo';
   tag: string;
   name: string;
   note: string;
+  best_time: string;
+  photo_url: string; // required for photo spots
+  lat?: number | null; // its own pin; empty = the destination's pin
+  lng?: number | null;
 }
 
 export interface AdminDestIn {
@@ -1064,6 +1118,10 @@ export interface AdminDestIn {
   interests: Interest[];
   good_for: GoodFor[];
   months: number[];
+  /** Months to skip: rains, heat or closed season. */
+  avoid_months?: number[];
+  /** A day's spending per person, not counting the stay, in the destination's own money. */
+  day_cost?: Partial<DayCost> | null;
   lat: number | null;
   lng: number | null;
   weather: string;

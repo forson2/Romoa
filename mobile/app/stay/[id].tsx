@@ -10,6 +10,7 @@ import { ApiError, api, errorMessage } from '../../src/api';
 import { useAuth } from '../../src/auth';
 import { KIND, POLICY, addDays, dayName, hhmm, isoDate, money, monthName, needInfo, parseDate } from '../../src/format';
 import { Stars, TRAVELLER, ago, dateRange, gradientFor, shadowCard } from '../../src/kit';
+import { useApprox } from '../../src/currency';
 import { messagePlace } from '../../src/messages';
 import { PlaceInfo } from '../../src/placeinfo';
 import { useTrips } from '../../src/trips';
@@ -63,6 +64,7 @@ export default function StayScreen() {
   const { user, needs } = useAuth();
   const { current, trips, refresh } = useTrips();
   const toast = useToast();
+  const approx = useApprox();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const scrollY = useRef(new Animated.Value(0)).current;
@@ -470,6 +472,11 @@ export default function StayScreen() {
                     <T size={11} color={C.faint}>
                       / night
                     </T>
+                    {approx(r.price_cents, s.currency) ? (
+                      <T size={11} color={C.muted}>
+                        {approx(r.price_cents, s.currency)}
+                      </T>
+                    ) : null}
                   </View>
                 </PressableScale>
               );
@@ -623,7 +630,7 @@ export default function StayScreen() {
                       See on map
                     </T>
                   </PressableScale>
-                  <PressableScale outerStyle={{ flex: 1 }} onPress={() => toast('Messaging hosts is coming soon.', 'info')} style={styles.btn}>
+                  <PressableScale outerStyle={{ flex: 1 }} onPress={() => messagePlace(s.id, (m) => toast(m, 'error'))} style={styles.btn}>
                     <T size={14} weight="700">
                       Message host
                     </T>
@@ -675,7 +682,7 @@ export default function StayScreen() {
             <T size={20} weight="700">
               {room ? money(shownTotal, s.currency) : '—'}{' '}
               <T size={13} color={C.muted}>
-                total
+                total{room && approx(shownTotal, s.currency) ? ` ${approx(shownTotal, s.currency)}` : ''}
               </T>
             </T>
             <T size={12} color={C.muted} lines={1}>

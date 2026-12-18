@@ -14,10 +14,10 @@ import { C, ToastProvider } from '../src/ui';
 guardDoubleTaps();
 
 // Screens you can see without an account. Everything else needs you signed in.
-const PUBLIC = ['welcome', 'sign-up', 'log-in', 'admin-check'];
+const PUBLIC = ['welcome', 'sign-up', 'log-in', 'forgot-password', 'admin-check'];
 // A business account only uses the business side; a traveller account only the traveller side.
 const BUSINESS_ONLY = ['business', 'business-start', 'business-profile', 'business-dispute', 'business-tools'];
-const SHARED = ['chat', 'verify-email', 'edit-profile', 'help'];
+const SHARED = ['chat', 'verify-email', 'edit-profile', 'help', 'notifications', 'romoa'];
 // An admin account only opens the admin section, and nobody else can.
 const ADMIN_ONLY = ['admin', 'admin-business', 'admin-booking', 'admin-dispute', 'admin-help', 'admin-person', 'admin-destination'];
 
@@ -68,6 +68,7 @@ function Root() {
         <Stack.Screen name="welcome" options={{ animation: 'fade' }} />
         <Stack.Screen name="sign-up" />
         <Stack.Screen name="log-in" />
+        <Stack.Screen name="forgot-password" />
         <Stack.Screen name="verify-email" options={{ gestureEnabled: false }} />
         <Stack.Screen name="needs" options={{ animation: 'fade', gestureEnabled: false }} />
         <Stack.Screen name="trip/new" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />

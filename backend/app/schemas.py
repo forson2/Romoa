@@ -54,6 +54,17 @@ class LoginIn(BaseModel):
     password: str = Field(min_length=1, max_length=128)
 
 
+class Prefs(BaseModel):
+    """Traveller settings. currency: also show prices converted to it (None = only the place's own money)."""
+
+    currency: Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}$")] | None = None
+
+
+class SafetyContact(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+    phone: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^\+?[0-9][0-9 ()-]{5,22}$")]
+
+
 class UserOut(Out):
     id: UUID
     email: str
@@ -69,6 +80,8 @@ class UserOut(Out):
     city: str | None
     admin_level: Literal["owner", "support"] | None = None
     created_at: datetime
+    prefs: Prefs = Field(default_factory=Prefs)
+    safety_contacts: list[SafetyContact] = Field(default_factory=list)
 
 
 class TokenOut(BaseModel):
@@ -93,11 +106,37 @@ class ProfileIn(BaseModel):
     business_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)] | None = None
     business_kind: Kind | None = None
     city: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)] | None = None
+    prefs: Prefs | None = None
+    safety_contacts: list[SafetyContact] | None = Field(default=None, max_length=5)
 
     @field_validator("needs", "interests")
     @classmethod
     def _unique(cls, v: list[str] | None) -> list[str] | None:
         return None if v is None else _dedupe(v)
+
+
+class ForgotPasswordIn(BaseModel):
+    email: Email
+
+
+class ResetPasswordIn(BaseModel):
+    email: Email
+    code: Annotated[str, StringConstraints(pattern=r"^\d{6}$")]
+    password: str = Field(min_length=8, max_length=128)
+
+    @field_validator("password")
+    @classmethod
+    def _not_only_letters(cls, v: str) -> str:
+        if v.isalpha():
+            raise ValueError("Use at least one number or symbol.")
+        return v
+
+
+class RatesOut(BaseModel):
+    """US dollars for one unit of each currency, and the date the rates are from."""
+
+    usd_per: dict[str, float]
+    as_of: str
 
 
 class VerifyEmailIn(BaseModel):
@@ -174,6 +213,10 @@ class DestinationCard(DestinationOut):
     cover_url: str | None = None
     followed: bool = False
     follow_count: int = 0
+    months: list[int] = Field(default_factory=list, description="Great months to go, 1-12")
+    avoid_months: list[int] = Field(default_factory=list, description="Months to skip, 1-12")
+    day_cost: dict[str, float] = Field(default_factory=dict, description="A day's spending, not counting the stay: budget, mid, comfort")
+    local_currency: str | None = Field(default=None, description="The destination's own money, for day_cost")
 
 
 class DestinationDetail(DestinationCard):
@@ -242,6 +285,8 @@ class PlaceOut(Out):
     lat: float
     lng: float
     distance_km: float | None = None
+    photo_url: str = ""
+    photo_credit: str = ""
 
 
 class MapOut(BaseModel):
@@ -847,7 +892,7 @@ class PriceReportIn(BaseModel):
 
 class NotificationOut(BaseModel):
     key: str
-    kind: Literal["pay", "trip", "memory", "social", "rate", "alert", "news", "help"]
+    kind: Literal["pay", "trip", "memory", "social", "rate", "alert", "news", "help", "message", "booking", "business", "romoa"]
     icon: str
     title: str
     body: str
@@ -1305,7 +1350,8 @@ class AdminPayoutRow(BaseModel):
     owner_id: UUID
     name: str
     to: str
-    cents: int
+    cents: int = Field(description="In US cents, to add up across places")
+    local: str = Field(default="", description='What the place gets in its own money, e.g. "KES 45,000"')
     payday: date
     sent: bool
     sent_at: datetime | None
@@ -1341,11 +1387,54 @@ Safety = Literal["normal", "care", "avoid"]
 SmallText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
 
 
-class AdminSpot(BaseModel):
+class AdminSpotOut(BaseModel):
+    """A thing to do, or a photo spot with an example picture and its own pin on the map, as admin sees it."""
+
     id: int | None = None
+    kind: Literal["todo", "photo"] = "todo"
+    tag: str = ""
+    name: str
+    note: str = ""
+    best_time: str = ""
+    photo_url: str = ""
+    lat: float | None = None
+    lng: float | None = None
+
+
+class AdminSpot(BaseModel):
+    """A thing to do, or a photo spot with an example picture and its own pin on the map."""
+
+    id: int | None = None
+    kind: Literal["todo", "photo"] = "todo"
     tag: Annotated[str, StringConstraints(strip_whitespace=True, max_length=30)] = ""
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)]
     note: SmallText = ""
+    best_time: Annotated[str, StringConstraints(strip_whitespace=True, max_length=40)] = ""
+    photo_url: Annotated[str, StringConstraints(pattern=r"^(|/media/[A-Za-z0-9_-]{16,64}\.(jpg|png|webp))$")] = ""
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lng: float | None = Field(default=None, ge=-180, le=180)
+
+    @model_validator(mode="after")
+    def _photo_spots_have_a_picture(self) -> "AdminSpot":
+        if self.kind == "photo" and not self.photo_url:
+            raise ValueError(f"Add a photo for the photo spot {self.name}")
+        if (self.lat is None) != (self.lng is None):
+            raise ValueError("A spot's map pin needs both numbers")
+        return self
+
+
+class DayCost(BaseModel):
+    """A day's spending per person, not counting the stay, in the destination's own money."""
+
+    budget: float = Field(gt=0, le=100_000_000)
+    mid: float = Field(gt=0, le=100_000_000)
+    comfort: float = Field(gt=0, le=100_000_000)
+
+    @model_validator(mode="after")
+    def _in_order(self) -> "DayCost":
+        if not self.budget <= self.mid <= self.comfort:
+            raise ValueError("Budget should be the lowest daily cost and comfortable the highest.")
+        return self
 
 
 class AdminDestIn(BaseModel):
@@ -1373,8 +1462,10 @@ class AdminDestIn(BaseModel):
     prices: list[PriceGroup] = Field(default_factory=list, max_length=12)
     emergency: list[Emergency] = Field(default_factory=list, max_length=8)
     spots: list[AdminSpot] = Field(default_factory=list, max_length=30)
+    avoid_months: list[Annotated[int, Field(ge=1, le=12)]] = Field(default_factory=list)
+    day_cost: "DayCost | None" = None
 
-    @field_validator("interests", "good_for", "months")
+    @field_validator("interests", "good_for", "months", "avoid_months")
     @classmethod
     def _unique(cls, v: list) -> list:
         return list(dict.fromkeys(v))
@@ -1383,6 +1474,8 @@ class AdminDestIn(BaseModel):
     def _pin(self) -> AdminDestIn:
         if (self.lat is None) != (self.lng is None):
             raise ValueError("Give both latitude and longitude, or neither.")
+        if set(self.months) & set(self.avoid_months):
+            raise ValueError("A month can't be both a great month and one to avoid.")
         return self
 
 
@@ -1407,6 +1500,7 @@ class AdminDestRow(Out):
 
 
 class AdminDestDetail(AdminDestIn):
+    spots: list[AdminSpotOut] = Field(default_factory=list)  # type: ignore[assignment]
     slug: str
     status: DestStatus
     photos: list[DestPhoto]
@@ -1426,12 +1520,12 @@ class AdminPublishIn(BaseModel):
 
 class AdminDestPhotoIn(PhotoUploadIn):
     caption: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] = ""
-    credit: Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)] = ""
+    credit: Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)] = ""
 
 
 class AdminPhotoEditIn(BaseModel):
     caption: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] = ""
-    credit: Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)] = ""
+    credit: Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)] = ""
 
 
 class AdminOrderIn(BaseModel):
@@ -1492,6 +1586,7 @@ class AdminDisputeRow(Out):
     reason: DisputeReason
     status: Literal["open", "answered", "decided", "withdrawn"]
     held_cents: int
+    currency: str = "USD"
     ask: Literal["full", "part"]
     ask_cents: int | None
     outcome: DisputeOutcome | None
@@ -2035,3 +2130,31 @@ class MoneyOut(BaseModel):
 
 CalendarOut.model_rebuild()
 StayDetail.model_rebuild()
+
+
+# ---------- messages from Romoa ----------
+class RomoaMessageIn(BaseModel):
+    audience: Literal["travellers", "businesses", "everyone"]
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=80)]
+    body: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+
+class RomoaMessageOut(BaseModel):
+    id: int
+    audience: Literal["travellers", "businesses", "everyone"]
+    title: str
+    body: str
+    sent_at: datetime
+    read: bool
+
+
+class RomoaMessageAdminOut(BaseModel):
+    id: int
+    audience: Literal["travellers", "businesses", "everyone"]
+    title: str
+    body: str
+    sent_at: datetime
+    withdrawn_at: datetime | None
+    sent_by: str | None
+    reach: int = Field(description="People in this audience now")
+    reads: int = Field(description="People who opened it")

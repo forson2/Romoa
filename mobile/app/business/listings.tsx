@@ -5,6 +5,7 @@ import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Image, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
+import { CityPicker } from '../../src/cityPicker';
 import { api, errorMessage, mediaUrl } from '../../src/api';
 import { NEED_LABEL, cash } from '../../src/business';
 import { isoDate } from '../../src/format';
@@ -54,6 +55,7 @@ type Draft = Pick<StayDetail, 'name' | 'about' | 'needs_supported' | 'check_in_t
   min_nights: number;
   weekend_pct: number;
   season_pct: number;
+  city: string;
 };
 
 export default function BizListings() {
@@ -105,6 +107,7 @@ export default function BizListings() {
         min_nights: d.min_nights ?? 1,
         weekend_pct: d.weekend_pct ?? 0,
         season_pct: d.season_pct ?? 0,
+        city: d.destination_slug ?? '',
       });
     } catch (e) {
       toast(errorMessage(e), 'error');
@@ -130,7 +133,8 @@ export default function BizListings() {
       draft.cancellation !== detail.cancellation ||
       draft.min_nights !== (detail.min_nights ?? 1) ||
       draft.weekend_pct !== (detail.weekend_pct ?? 0) ||
-      draft.season_pct !== (detail.season_pct ?? 0));
+      draft.season_pct !== (detail.season_pct ?? 0) ||
+      draft.city !== (detail.destination_slug ?? ''));
   const put = (patch: Partial<Draft>) => setDraft((d) => (d ? { ...d, ...patch } : d));
 
   const save = async () => {
@@ -138,6 +142,7 @@ export default function BizListings() {
     setSaving(true);
     try {
       const d = await api.biz.updateListing(detail.id, {
+        ...(draft.city && draft.city !== detail.destination_slug ? { destination_slug: draft.city } : {}),
         name: draft.name.trim(),
         about: draft.about.trim(),
         needs_supported: draft.needs_supported,
@@ -405,6 +410,17 @@ export default function BizListings() {
                     Name
                   </T>
                   <TextInput value={draft.name} onChangeText={(v) => put({ name: v })} style={styles.field} maxLength={120} />
+                </View>
+                <View style={{ gap: 6 }}>
+                  <T size={13} weight="700">
+                    City
+                  </T>
+                  {!detail.destination_slug ? (
+                    <T size={12} weight="700" color={C.amberInk}>
+                      Pick the city your business is in, then send the listing for checking again.
+                    </T>
+                  ) : null}
+                  <CityPicker value={draft.city} onChange={(v) => put({ city: v })} />
                 </View>
                 <View style={{ gap: 6 }}>
                   <T size={13} weight="700">
@@ -716,7 +732,7 @@ function AddSheet({ visible, onClose, onCreated }: { visible: boolean; onClose: 
   const toast = useToast();
   const [kind, setKind] = useState<BusinessKind>('hotel');
   const [name, setName] = useState('');
-  const [city, setCity] = useState('mombasa');
+  const [city, setCity] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (visible) setName('');
@@ -732,18 +748,11 @@ function AddSheet({ visible, onClose, onCreated }: { visible: boolean; onClose: 
         ))}
       </View>
       <TextInput value={name} onChangeText={setName} placeholder="Name travellers will see" placeholderTextColor={C.slate} style={styles.field} maxLength={120} />
-      <View style={styles.row}>
-        {[
-          ['mombasa', 'Mombasa'],
-          ['zanzibar', 'Zanzibar'],
-        ].map(([slug, label]) => (
-          <Chip key={slug} label={label} on={city === slug} onPress={() => setCity(slug)} />
-        ))}
-      </View>
+      <CityPicker value={city} onChange={setCity} />
       <Button
         title="Create draft"
         loading={busy}
-        disabled={name.trim().length < 2}
+        disabled={name.trim().length < 2 || !city}
         onPress={async () => {
           setBusy(true);
           try {

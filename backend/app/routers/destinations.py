@@ -11,6 +11,7 @@ from ..schemas import (
     ActiveAlert,
     CommentIn,
     CommentOut,
+    RatesOut,
     DestinationCard,
     DestinationDetail,
     FollowOut,
@@ -45,6 +46,7 @@ def needs_for(needs: list[str] | None, user: dict | None) -> list[str]:
 _CARD_SQL = """
 SELECT d.slug, d.name, d.country, d.city, d.summary, d.lat, d.lng, d.interests, d.tagline, d.best_months,
        d.emergency, d.know, d.status, d.opens_on, d.region, d.good_for, d.safety,
+       d.months::int[] AS months, d.avoid_months::int[] AS avoid_months, d.day_cost, NULLIF(d.local_info->>'currency', '') AS local_currency,
        (SELECT p.url FROM destination_photos p WHERE p.destination_id = d.id ORDER BY p.position, p.id LIMIT 1) AS cover_url,
        EXISTS (SELECT 1 FROM destination_follows f WHERE f.destination_id = d.id AND f.user_id = %(uid)s) AS followed,
        (SELECT count(*) FROM destination_follows f WHERE f.destination_id = d.id)::int AS follow_count,
@@ -56,6 +58,7 @@ SELECT d.slug, d.name, d.country, d.city, d.summary, d.lat, d.lng, d.interests, 
        (SELECT count(*) FROM bookings k JOIN businesses kb ON kb.id = k.business_id
          WHERE kb.destination_id = d.id AND k.created_at > now() - interval '30 days'
            AND k.status NOT IN ('expired', 'cancelled', 'refunded'))::int AS recent_bookings,
+       (SELECT count(*) FROM destination_views v WHERE v.destination_id = d.id AND v.day > current_date - 30)::int AS recent_views,
        (SELECT min(r.price_cents) FROM rooms r JOIN businesses rb ON rb.id = r.business_id
          WHERE rb.destination_id = d.id AND rb.status = 'verified' AND r.is_active) AS from_price_cents,
        (SELECT min(rb.currency) FROM businesses rb
@@ -73,7 +76,15 @@ FROM destinations d
 LEFT JOIN businesses b ON b.destination_id = d.id AND romoa_is_stay(b.kind)
 WHERE d.status <> 'draft' AND (%(slug)s::text IS NULL OR d.slug = %(slug)s)
 GROUP BY d.id
-ORDER BY d.status = 'live' DESC, recent_bookings DESC, like_count DESC, stay_count DESC, d.name
+ORDER BY d.status = 'live' DESC,
+         -- What travellers do in the last 30 days: bookings count most, then likes, follows and page views.
+         (SELECT count(*) FROM bookings k JOIN businesses kb ON kb.id = k.business_id
+           WHERE kb.destination_id = d.id AND k.created_at > now() - interval '30 days'
+             AND k.status NOT IN ('expired', 'cancelled', 'refunded')) * 10
+         + (SELECT count(*) FROM destination_likes l WHERE l.destination_id = d.id) * 3
+         + (SELECT count(*) FROM destination_follows f WHERE f.destination_id = d.id) * 2
+         + (SELECT count(*) FROM destination_views v WHERE v.destination_id = d.id AND v.day > current_date - 30) DESC,
+         d.editorial_rank NULLS LAST, stay_count DESC, d.name
 """
 
 
@@ -94,7 +105,7 @@ ALERT_SQL = """SELECT a.id, a.kind, a.body, d.name AS destination, d.slug AS des
 
 @router.get("/destinations", response_model=list[DestinationCard])
 def list_destinations(conn: Conn, user: OptionalUser, needs: NeedsQuery = None) -> list[dict]:
-    """Trending first: most bookings in the last 30 days, then most liked, then most stays."""
+    """Trending first: bookings, likes, follows and page views in the last 30 days; then Romoa's starting order."""
     return conn.execute(_CARD_SQL, {"needs": needs_for(needs, user), "uid": _uid(user), "slug": None}).fetchall()
 
 
@@ -103,6 +114,11 @@ def get_destination(slug: str, conn: Conn, user: OptionalUser, needs: NeedsQuery
     row = conn.execute(_CARD_SQL, {"needs": needs_for(needs, user), "uid": _uid(user), "slug": slug}).fetchone()
     if row is None:
         raise api_error(status.HTTP_404_NOT_FOUND, "destination_not_found", "Destination not found.")
+    if user:  # counts towards trending: once per traveller per day
+        conn.execute(
+            "INSERT INTO destination_views (destination_id, user_id) SELECT id, %s FROM destinations WHERE slug = %s ON CONFLICT DO NOTHING",
+            (user["id"], slug),
+        )
     row["photos"] = conn.execute(
         """SELECT p.id, p.url, p.caption, p.credit, p.position FROM destination_photos p JOIN destinations d ON d.id = p.destination_id
            WHERE d.slug = %s ORDER BY p.position, p.id""",
@@ -177,13 +193,39 @@ def services_in_destination(
 
 def _places(conn: Conn, dest_id: int, lat: float | None, lng: float | None) -> list[dict]:
     return conn.execute(
-        """SELECT id, kind, tag, name, note, best_time, lat, lng,
+        """SELECT id, kind, tag, name, note, best_time, lat, lng, photo_url, photo_credit,
                   CASE WHEN %(lat)s::float8 IS NOT NULL AND %(lng)s::float8 IS NOT NULL
                        THEN round(romoa_km(%(lat)s, %(lng)s, lat, lng)::numeric, 2)::float8 END AS distance_km
            FROM places WHERE destination_id = %(d)s
            ORDER BY distance_km NULLS LAST, kind, name""",
         {"d": dest_id, "lat": lat, "lng": lng},
     ).fetchall()
+
+
+# US dollars per unit, from 18 December 2026. Destinations' own rates (set by admin) take priority.
+RATES_AS_OF = "2026-12-18"
+_UNITS_PER_USD = {
+    "USD": 1, "EUR": 0.9319, "GBP": 0.7818, "KES": 130.41, "TZS": 2767.31, "UGX": 3670, "RWF": 1478.79, "ZAR": 17.67,
+    "MAD": 10.31, "EGP": 54.15, "GEL": 2.585, "ALL": 83.66, "TRY": 51.41, "ISK": 127.13, "JPY": 161.48, "THB": 34.06,
+    "VND": 26119.89, "IDR": 18434.45, "AED": 3.6725, "BRL": 5.665, "ARS": 1619.51, "MXN": 19.93, "PEN": 3.473, "CAD": 1.444,
+}
+
+
+@router.get("/rates", response_model=RatesOut)
+def rates(conn: Conn) -> dict:
+    usd_per = {c: round(1 / u, 10) for c, u in _UNITS_PER_USD.items()}
+    as_of = RATES_AS_OF
+    # The fx_rates table (migration 018) is the one source of truth once it exists; admin totals use it too.
+    if conn.execute("SELECT to_regclass('fx_rates') IS NOT NULL AS ok").fetchone()["ok"]:
+        for r in conn.execute("SELECT currency, usd_per, as_of FROM fx_rates"):
+            usd_per[r["currency"]] = r["usd_per"]
+            as_of = max(as_of, str(r["as_of"]))
+    for r in conn.execute(
+        """SELECT local_info->>'currency' AS c, (local_info->>'usd_rate')::float8 AS r FROM destinations
+           WHERE status = 'live' AND local_info->>'currency' ~ '^[A-Z]{3}$' AND (local_info->>'usd_rate')::float8 > 0"""
+    ):
+        usd_per[r["c"]] = r["r"]
+    return {"usd_per": usd_per, "as_of": as_of}
 
 
 @router.get("/destinations/{slug}/places", response_model=list[PlaceOut])

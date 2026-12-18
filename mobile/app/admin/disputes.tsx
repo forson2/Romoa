@@ -3,6 +3,7 @@ import { useCallback, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { AdminScreen, AdminTop, Avatar, Empty, O, OCard, OSeg, Tag, blueShadow, useAdminCounts, usd, when } from '../../src/admin';
+import { cash } from '../../src/business';
 import { api, errorMessage } from '../../src/api';
 import { REASON } from '../../src/disputes';
 import type { AdminDisputeRow } from '../../src/types';
@@ -14,7 +15,7 @@ function state(d: AdminDisputeRow): string {
   if (d.status === 'answered') return 'Both sides have answered · ready to decide';
   if (d.status === 'open') return 'Waiting for the place to answer';
   if (d.status === 'withdrawn') return 'The guest withdrew it';
-  return d.refund_cents ? `Decided · ${usd(d.refund_cents)} back to the guest` : 'Decided · no refund';
+  return d.refund_cents ? `Decided · ${cash(d.refund_cents, d.currency ?? 'USD')} back to the guest` : 'Decided · no refund';
 }
 
 export default function Disputes() {
@@ -108,7 +109,7 @@ export default function Disputes() {
                       </T>
                     </View>
                     <T size={16} weight="700">
-                      {usd(d.held_cents)}
+                      {cash(d.held_cents, d.currency ?? 'USD')}
                     </T>
                   </View>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>

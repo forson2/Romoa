@@ -4,6 +4,7 @@ import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { type ComponentProps, type ReactNode, createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
+  AccessibilityInfo,
   ActivityIndicator,
   Animated,
   Easing,
@@ -108,9 +109,23 @@ export function smooth(duration = 240) {
 // ---------- motion ----------
 
 /** Fades and lifts its children into place. Use `index` to stagger a list. */
+// ---------- motion ----------
+/** True when the phone's Reduce Motion setting is on: things then appear in place instead of moving. */
+let calm = false;
+AccessibilityInfo.isReduceMotionEnabled()
+  .then((v) => {
+    calm = v;
+  })
+  .catch(() => undefined);
+AccessibilityInfo.addEventListener('reduceMotionChanged', (v) => {
+  calm = v;
+});
+export const reduceMotion = () => calm;
+
 export function FadeIn({ children, index = 0, style }: { children: ReactNode; index?: number; style?: StyleProp<ViewStyle> }) {
-  const v = useRef(new Animated.Value(0)).current;
+  const v = useRef(new Animated.Value(calm ? 1 : 0)).current;
   useEffect(() => {
+    if (calm) return;
     Animated.timing(v, {
       toValue: 1,
       duration: 520,
@@ -174,10 +189,15 @@ export function PressableScale({
 }
 
 /** A number that counts smoothly to its new value. */
-export function useCountTo(target: number, duration = 450): number {
-  const v = useRef(new Animated.Value(target)).current;
-  const [shown, setShown] = useState(target);
+export function useCountTo(target: number, duration = 450, fromZero = false): number {
+  const v = useRef(new Animated.Value(fromZero && !calm ? 0 : target)).current;
+  const [shown, setShown] = useState(fromZero && !calm ? 0 : target);
   useEffect(() => {
+    if (calm) {
+      v.setValue(target);
+      setShown(target);
+      return;
+    }
     const id = v.addListener(({ value }) => setShown(Math.round(value)));
     Animated.timing(v, { toValue: target, duration, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
     return () => v.removeListener(id);
@@ -345,7 +365,7 @@ export function Skeleton({ style }: { style?: StyleProp<ViewStyle> }) {
         Animated.timing(v, { toValue: 0, duration: 700, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
       ]),
     );
-    loop.start();
+    if (!calm) loop.start();
     return () => loop.stop();
   }, [v]);
   return <Animated.View style={[{ backgroundColor: '#E2E8F0', borderRadius: 16, opacity: v.interpolate({ inputRange: [0, 1], outputRange: [0.55, 1] }) }, style]} />;
@@ -712,3 +732,44 @@ const styles = StyleSheet.create({
   fit: { alignSelf: 'flex-start', paddingHorizontal: 10, height: 24, borderRadius: 999, backgroundColor: C.soft, justifyContent: 'center' },
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12, paddingVertical: 13, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.line },
 });
+
+
+/** A number that counts up when it first shows and whenever it changes, e.g. "12" or "$1,240". */
+export function CountUp({ value, format = (n) => String(n), size = 20, color = C.ink }: { value: number; format?: (n: number) => string; size?: number; color?: string }) {
+  const shown = useCountTo(value, 700, true);
+  return (
+    <T size={size} weight="700" color={color}>
+      {format(shown)}
+    </T>
+  );
+}
+
+/** Wiggles its child once each time `count` goes up: for a bell or a badge when something new arrives. */
+export function Nudge({ count, children }: { count: number; children: ReactNode }) {
+  const v = useRef(new Animated.Value(0)).current;
+  const last = useRef(count);
+  useEffect(() => {
+    if (count > last.current && !calm) {
+      v.setValue(0);
+      Animated.sequence([
+        Animated.timing(v, { toValue: 1, duration: 90, useNativeDriver: true }),
+        Animated.timing(v, { toValue: -1, duration: 120, useNativeDriver: true }),
+        Animated.timing(v, { toValue: 0.6, duration: 100, useNativeDriver: true }),
+        Animated.spring(v, { toValue: 0, useNativeDriver: true, bounciness: 14, speed: 14 }),
+      ]).start();
+    }
+    last.current = count;
+  }, [count, v]);
+  return (
+    <Animated.View
+      style={{
+        transform: [
+          { rotate: v.interpolate({ inputRange: [-1, 1], outputRange: ['-14deg', '14deg'] }) },
+          { scale: v.interpolate({ inputRange: [-1, 0, 1], outputRange: [1.08, 1, 1.08] }) },
+        ],
+      }}
+    >
+      {children}
+    </Animated.View>
+  );
+}

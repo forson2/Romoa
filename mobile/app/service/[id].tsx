@@ -13,6 +13,7 @@ import { Stars, TRAVELLER, ago, serviceMeta, shadowCard } from '../../src/kit';
 import { defaultTime, useAddToPlan } from '../../src/plan';
 import { useTrips } from '../../src/trips';
 import type { TravellerType } from '../../src/types';
+import { useApprox } from '../../src/currency';
 import { messagePlace } from '../../src/messages';
 import { PlaceInfo } from '../../src/placeinfo';
 import { C, Chip, ErrorState, FadeIn, Glass, Loading, PressableScale, RoundButton, Skeleton, T, haptic, smooth, useToast } from '../../src/ui';
@@ -31,6 +32,7 @@ export default function ServiceScreen() {
   const { needs } = useAuth();
   const { current } = useTrips();
   const toast = useToast();
+  const approx = useApprox();
   const insets = useSafeAreaInsets();
   const scrollY = useRef(new Animated.Value(0)).current;
   const plan = useAddToPlan();
@@ -261,7 +263,7 @@ export default function ServiceScreen() {
                     See on map
                   </T>
                 </PressableScale>
-                <PressableScale outerStyle={{ flex: 1 }} onPress={() => toast('Messaging is coming soon.', 'info')} style={styles.btn}>
+                <PressableScale outerStyle={{ flex: 1 }} onPress={() => messagePlace(s.id, (m) => toast(m, 'error'))} style={styles.btn}>
                   <T size={14} weight="700">
                     Message
                   </T>
@@ -286,7 +288,7 @@ export default function ServiceScreen() {
             <T size={20} weight="700">
               {money(from, s.currency)}{' '}
               <T size={13} color={C.muted}>
-                from
+                from{approx(from, s.currency) ? ` ${approx(from, s.currency)}` : ''}
               </T>
             </T>
             <T size={12} color={C.muted} lines={1}>

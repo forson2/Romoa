@@ -34,7 +34,8 @@ export default function Money() {
     }, [load]),
   );
 
-  const mark = (ownerIds: string[], label: string, cents: number) => {
+  const mark = (ownerIds: string[], label: string, cents: number, local?: string) => {
+    const amount = local && !local.startsWith('$') ? `${local} (≈ ${usd(cents)})` : usd(cents);
     if (!data) return;
     const go = async () => {
       setBusy(ownerIds.join());
@@ -42,7 +43,7 @@ export default function Money() {
         for (const id of ownerIds) await api.admin.markPayout(id, data.payouts.payday, true);
         haptic.success();
         await load();
-        toast(`Marked ${usd(cents)} as sent`);
+        toast(`Marked ${amount} as sent`);
       } catch (e) {
         dialog('Could not save', errorMessage(e));
       } finally {
@@ -50,7 +51,7 @@ export default function Money() {
       }
     };
     dialog(
-      `Mark ${usd(cents)} to ${label} as sent?`,
+      `Mark ${amount} to ${label} as sent?`,
       data.test_mode
         ? 'Test mode: no money moves. This only records it as paid.'
         : 'Only do this after the money has left through the payment partner. The place sees it as paid.',
@@ -222,12 +223,19 @@ export default function Money() {
                           {p.to}
                         </T>
                       </View>
-                      <T size={14} weight="700">
-                        {usd(p.cents)}
-                      </T>
+                      <View style={{ alignItems: 'flex-end' }}>
+                        <T size={14} weight="700">
+                          {p.local || usd(p.cents)}
+                        </T>
+                        {p.local && !p.local.startsWith('$') ? (
+                          <T size={11} color={O.muted}>
+                            ≈ {usd(p.cents)}
+                          </T>
+                        ) : null}
+                      </View>
                       <PressableScale
                         disabled={missing || busy != null}
-                        onPress={() => (p.sent ? undo(p.owner_id) : mark([p.owner_id], p.name, p.cents))}
+                        onPress={() => (p.sent ? undo(p.owner_id) : mark([p.owner_id], p.name, p.cents, p.local))}
                         accessibilityRole="button"
                         accessibilityLabel={p.sent ? `Sent to ${p.name}. Tap to undo` : `Mark payout to ${p.name} as sent`}
                         style={[styles.send, { backgroundColor: missing ? O.redBg : p.sent ? O.greenBg : O.blue }]}

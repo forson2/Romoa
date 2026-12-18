@@ -12,8 +12,13 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from ..config import get_settings
 from ..deps import USER_COLS, Conn, User, api_error, suspended_error
-from ..mailer import send_admin_code, send_code
-from ..schemas import AdminCodeIn, ChangeEmailIn, CodeSentOut, LoginIn, ProfileIn, RegisterIn, TokenOut, UserOut, VerifyEmailIn
+from psycopg.types.json import Jsonb
+
+from ..mailer import send_admin_code, send_code, send_reset_code
+from ..schemas import (
+    AdminCodeIn, ChangeEmailIn, CodeSentOut, ForgotPasswordIn, LoginIn, ProfileIn, RegisterIn, ResetPasswordIn, TokenOut, UserOut,
+    VerifyEmailIn,
+)
 from ..security import InvalidToken, create_access_token, decode_token, hash_password, verify_password
 
 router = APIRouter(tags=["account"])
@@ -136,6 +141,60 @@ def login(body: LoginIn, conn: Conn) -> TokenOut:
     return _token(row)
 
 
+# ---------- forgot password: a code by email ----------
+@router.post("/auth/forgot-password", response_model=CodeSentOut)
+def forgot_password(body: ForgotPasswordIn, conn: Conn) -> CodeSentOut:
+    """Always answers the same way, so nobody can use it to find out who has an account."""
+    user = conn.execute(f"SELECT {USER_COLS} FROM users WHERE email = %s", (body.email,)).fetchone()
+    if user is not None and user["role"] != "admin":  # admins reset through the owner, not by email alone
+        recent = conn.execute(
+            "SELECT 1 FROM password_resets WHERE user_id = %s AND sent_at > now() - make_interval(secs => %s)",
+            (user["id"], RESEND_AFTER_SECONDS),
+        ).fetchone()
+        if recent is None:
+            code = f"{secrets.randbelow(1_000_000):06d}"
+            conn.execute(
+                """INSERT INTO password_resets (user_id, code_hash, expires_at, attempts, sent_at)
+                   VALUES (%s, %s, now() + make_interval(mins => %s), 0, now())
+                   ON CONFLICT (user_id) DO UPDATE
+                     SET code_hash = EXCLUDED.code_hash, expires_at = EXCLUDED.expires_at, attempts = 0, sent_at = now()""",
+                (user["id"], _hash_code(user["id"], "reset:" + code), CODE_TTL_MINUTES),
+            )
+            send_reset_code(user["email"], user["full_name"], code)
+    return CodeSentOut(email=body.email, resend_after_seconds=RESEND_AFTER_SECONDS)
+
+
+@router.post("/auth/reset-password", response_model=TokenOut)
+def reset_password(body: ResetPasswordIn, conn: Conn) -> TokenOut:
+    wrong = api_error(status.HTTP_400_BAD_REQUEST, "wrong_code", "That code isn't right, or it has expired. Ask for a new one.")
+    user = conn.execute(
+        f"SELECT {USER_COLS}, suspended_at IS NOT NULL AS suspended FROM users WHERE email = %s AND role <> 'admin'", (body.email,)
+    ).fetchone()
+    if user is None:
+        raise wrong
+    if user.pop("suspended"):
+        raise suspended_error()
+    row = conn.execute(
+        "SELECT code_hash, expires_at < now() AS expired, attempts FROM password_resets WHERE user_id = %s FOR UPDATE", (user["id"],)
+    ).fetchone()
+    if row is None or row["expired"]:
+        raise wrong
+    if row["attempts"] >= MAX_ATTEMPTS:
+        raise api_error(status.HTTP_429_TOO_MANY_REQUESTS, "too_many_attempts", "Too many tries. Ask for a new code.")
+    if not hmac.compare_digest(row["code_hash"], _hash_code(user["id"], "reset:" + body.code)):
+        conn.execute("UPDATE password_resets SET attempts = attempts + 1 WHERE user_id = %s", (user["id"],))
+        conn.commit()
+        raise wrong
+    conn.execute("DELETE FROM password_resets WHERE user_id = %s", (user["id"],))
+    # The code came to their inbox, so the email is proven too.
+    updated = conn.execute(
+        f"""UPDATE users SET password_hash = %s, email_verified_at = COALESCE(email_verified_at, now())
+            WHERE id = %s RETURNING {USER_COLS}""",
+        (hash_password(body.password), user["id"]),
+    ).fetchone()
+    return _token(updated)
+
+
 # ---------- admin sign-in: the emailed code ----------
 def _lock_wait(conn: Conn, user_id: object) -> int:
     row = conn.execute(
@@ -252,13 +311,17 @@ def me(user: User) -> dict:
 
 
 _KEEP_IF_NULL = ("full_name", "needs", "interests")
+_JSON = ("prefs", "safety_contacts")
 
 
 @router.patch("/me", response_model=UserOut)
 def update_me(body: ProfileIn, user: User, conn: Conn) -> dict:
-    changes = {k: v for k, v in body.model_dump(exclude_unset=True).items() if not (v is None and k in _KEEP_IF_NULL)}
+    changes = {k: v for k, v in body.model_dump(exclude_unset=True).items() if not (v is None and k in _KEEP_IF_NULL + _JSON)}
     if not changes:
         return user
+    for k in _JSON:
+        if k in changes:
+            changes[k] = Jsonb(changes[k])
     sets = ", ".join(f"{k} = %({k})s" for k in changes)
     return conn.execute(
         f"UPDATE users SET {sets} WHERE id = %(id)s RETURNING {USER_COLS}",

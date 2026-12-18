@@ -2,8 +2,9 @@ import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Image, StyleSheet, TextInput, View } from 'react-native';
 
-import { AdminBack, AdminScreen, Avatar, Field, IconTile, Label, O, OButton, OCard, OSeg, Tag, dayLabel, usd, when } from '../../src/admin';
+import { AdminBack, AdminScreen, Avatar, Field, IconTile, Label, O, OButton, OCard, OSeg, Tag, dayLabel, when } from '../../src/admin';
 import { api, errorMessage, mediaUrl } from '../../src/api';
+import { cash } from '../../src/business';
 import { dialog } from '../../src/dialog';
 import { REASON } from '../../src/disputes';
 import type { AdminDisputeDetail, DisputeOutcome } from '../../src/types';
@@ -26,6 +27,8 @@ export default function DisputeRoom() {
   const [payer, setPayer] = useState<'place' | 'romoa'>('place');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
+  // One booking: its own money (KES, TZS, …), not dollars.
+  const cur = (c: number) => cash(c, d?.currency ?? 'USD');
 
   const load = useCallback(async () => {
     setError(null);
@@ -81,7 +84,7 @@ export default function DisputeRoom() {
   const decide = () => {
     dialog(
       'Decide and release the money?',
-      `${refund ? `${usd(refund)} goes back to ${d.guest.split(' ')[0]}` : 'No refund'}${refund && whoPays === 'romoa' ? ', paid by Romoa' : ''}. ` +
+      `${refund ? `${cur(refund)} goes back to ${d.guest.split(' ')[0]}` : 'No refund'}${refund && whoPays === 'romoa' ? ', paid by Romoa' : ''}. ` +
         'Both sides get your message by email, and the place is paid what is left on the next payday.',
       [
         { text: 'Not yet', style: 'cancel' },
@@ -111,7 +114,7 @@ export default function DisputeRoom() {
     <AdminScreen bottomSpace={40}>
       <AdminBack
         title={`${d.guest.split(' ')[0]} vs ${d.place}`}
-        sub={`${d.ref} · ${dayLabel(d.check_in)} – ${dayLabel(d.check_out)} · guest paid ${usd(d.total_cents)}`}
+        sub={`${d.ref} · ${dayLabel(d.check_in)} – ${dayLabel(d.check_out)} · guest paid ${cur(d.total_cents)}`}
       />
       <View style={{ padding: 20, gap: 16 }}>
         <FadeIn>
@@ -122,7 +125,7 @@ export default function DisputeRoom() {
                 {open ? OUTCOMES.find((o) => o.key === outcome)?.label : OUTCOMES.find((o) => o.key === d.outcome)?.label}
               </T>
             </View>
-            <View style={styles.split} accessibilityLabel={parts.map((p) => `${p.label} ${usd(p.v)}`).join(', ')}>
+            <View style={styles.split} accessibilityLabel={parts.map((p) => `${p.label} ${cur(p.v)}`).join(', ')}>
               {parts.map((p) =>
                 p.v > 0 ? <View key={p.label} style={{ flex: p.v / total, backgroundColor: p.c }} /> : null,
               )}
@@ -137,7 +140,7 @@ export default function DisputeRoom() {
                     </T>
                   </View>
                   <T size={22} weight="700" style={{ fontWeight: '800' }}>
-                    {usd(p.v)}
+                    {cur(p.v)}
                   </T>
                 </View>
               ))}
@@ -150,7 +153,7 @@ export default function DisputeRoom() {
             who="Guest says"
             name={d.guest}
             note={d.guest_note}
-            tag={d.ask === 'full' || d.ask_cents == null ? 'Asks: full refund' : `Asks: ${usd(d.ask_cents)} back`}
+            tag={d.ask === 'full' || d.ask_cents == null ? 'Asks: full refund' : `Asks: ${cur(d.ask_cents)} back`}
             reason={REASON[d.reason]}
             text={d.guest_text}
             photos={d.guest_photos}
@@ -163,7 +166,7 @@ export default function DisputeRoom() {
               who="Place says"
               name={d.place}
               note={d.place_note}
-              tag={d.place_offer_cents ? `Offers: ${usd(d.place_offer_cents)} back` : 'Offers: no refund'}
+              tag={d.place_offer_cents ? `Offers: ${cur(d.place_offer_cents)} back` : 'Offers: no refund'}
               text={d.place_text}
               photos={d.place_photos}
               tone="amber"
@@ -187,7 +190,7 @@ export default function DisputeRoom() {
               <IconTile icon="bed-outline" size={50} />
               <View style={{ flex: 1 }}>
                 <T size={15} weight="700">
-                  {d.room_name} · {usd(d.room_price_cents)} a night
+                  {d.room_name} · {cur(d.room_price_cents)} a night
                 </T>
                 <T size={12} color={O.muted}>
                   {d.ref} · {dayLabel(d.check_in)} to {dayLabel(d.check_out)}
@@ -246,8 +249,8 @@ export default function DisputeRoom() {
               {OUTCOMES.map((o) => {
                 const on = o.key === outcome;
                 const sub = {
-                  guest: `Full refund · ${usd(left)} back`,
-                  split: `Half back · ${usd(Math.round(left / 2))}`,
+                  guest: `Full refund · ${cur(left)} back`,
+                  split: `Half back · ${cur(Math.round(left / 2))}`,
                   place: 'No refund · the place is paid on payday',
                   custom: 'Type any amount',
                 }[o.key];
@@ -297,7 +300,7 @@ export default function DisputeRoom() {
                       { key: 'romoa', label: romoaCan ? 'Romoa' : 'Romoa (too much)' },
                     ]}
                     value={whoPays}
-                    onChange={(k) => (k === 'romoa' && !romoaCan ? dialog('Too much for Romoa', `Romoa can pay back at most its own fee on this booking (${usd(d.fee_cents)}).`) : setPayer(k))}
+                    onChange={(k) => (k === 'romoa' && !romoaCan ? dialog('Too much for Romoa', `Romoa can pay back at most its own fee on this booking (${cur(d.fee_cents)}).`) : setPayer(k))}
                   />
                 </View>
               ) : null}
@@ -319,7 +322,7 @@ export default function DisputeRoom() {
                 Decided{d.decided_by ? ` by ${d.decided_by.split(' ')[0]}` : ''}
               </T>
               <T size={14} color="#14532D">
-                {d.refund_cents ? `${usd(d.refund_cents)} back to the guest${d.payer === 'romoa' ? ', paid by Romoa' : ''}.` : 'No refund.'}{' '}
+                {d.refund_cents ? `${cur(d.refund_cents)} back to the guest${d.payer === 'romoa' ? ', paid by Romoa' : ''}.` : 'No refund.'}{' '}
                 {d.decision_note}
               </T>
             </OCard>

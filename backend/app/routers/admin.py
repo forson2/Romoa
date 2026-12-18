@@ -61,8 +61,10 @@ def _log(conn: Connection, admin: dict, text: str) -> None:
     conn.execute("INSERT INTO admin_log (admin_id, action) VALUES (%s, %s)", (admin["id"], text[:300]))
 
 
-def _money(cents: int) -> str:
-    return f"${cents / 100:,.0f}" if cents % 100 == 0 else f"${cents / 100:,.2f}"
+def _money(cents: int, currency: str = "USD") -> str:
+    """$1,234 for dollars, otherwise "KES 15,000": amounts in messages are in the booking's own money."""
+    amount = f"{cents / 100:,.0f}" if cents % 100 == 0 else f"{cents / 100:,.2f}"
+    return f"${amount}" if currency == "USD" else f"{currency} {amount}"
 
 
 def _payday(today: date) -> date:
@@ -105,8 +107,10 @@ def overview(admin: AdminUser, conn: Conn, range: Annotated[AdminRange, Query()]
               (SELECT count(*) FROM bookings bk WHERE {PAID} AND bk.created_at >= {start})::int AS bookings,
               (SELECT count(*) FROM bookings bk
                WHERE {PAID} AND bk.created_at >= {start} - {span} AND bk.created_at < {start})::int AS bookings_prev,
-              (SELECT COALESCE(sum(bk.total_cents), 0) FROM bookings bk WHERE {PAID} AND bk.created_at >= {start})::int AS paid_cents,
-              (SELECT COALESCE(sum(bk.fee_cents), 0) FROM bookings bk WHERE {PAID} AND bk.created_at >= {start})::int AS fee_cents,
+              (SELECT COALESCE(sum(romoa_usd_cents(bk.total_cents, bk.currency)), 0) FROM bookings bk
+               WHERE {PAID} AND bk.created_at >= {start})::bigint AS paid_cents,
+              (SELECT COALESCE(sum(romoa_usd_cents(bk.fee_cents, bk.currency)), 0) FROM bookings bk
+               WHERE {PAID} AND bk.created_at >= {start})::bigint AS fee_cents,
               (SELECT count(*) FROM users WHERE role = 'traveller' AND created_at >= {start})::int AS travellers,
               (SELECT count(*) FROM users WHERE role = 'business' AND created_at >= {start})::int AS businesses"""
     ).fetchone()
@@ -450,21 +454,22 @@ def booking(booking_id: UUID, _: AdminUser, conn: Conn) -> dict:
 @router.post("/bookings/{booking_id}/refund-part", response_model=AdminBookingDetail)
 def refund_part(booking_id: UUID, body: AdminRefundIn, admin: AdminUser, conn: Conn) -> dict:
     bk = _booking(conn, booking_id)
-    note = body.note or f"Refunded {_money(body.amount_cents)} by Romoa"
+    cur = bk["currency"]
+    note = body.note or f"Refunded {_money(body.amount_cents, cur)} by Romoa"
     conn.execute("SELECT admin_refund_part(%s, %s, %s, %s)", (booking_id, admin["id"], body.amount_cents, note))
-    _log(conn, admin, f"Refunded {bk['ref']} ({_money(body.amount_cents)})")
+    _log(conn, admin, f"Refunded {bk['ref']} ({_money(body.amount_cents, cur)})")
     send_notice(
         bk["guest_email"],
         bk["guest"],
         f"Refund for booking {bk['ref']}",
-        f"Romoa refunded {_money(body.amount_cents)} for your booking {bk['ref']} at {bk['place']}. "
+        f"Romoa refunded {_money(body.amount_cents, cur)} for your booking {bk['ref']} at {bk['place']}. "
         "It goes back the way you paid and can take a few days to show.",
     )
     _tell_owner(
         conn,
         bk["place_id"],
         f"Refund on booking {bk['ref']}",
-        f"Romoa refunded the guest {_money(body.amount_cents)} for booking {bk['ref']}. Your payout for it drops by the same amount.",
+        f"Romoa refunded the guest {_money(body.amount_cents, cur)} for booking {bk['ref']}. Your payout for it drops by the same amount.",
     )
     return _booking(conn, booking_id)
 
@@ -474,7 +479,8 @@ def _payout_rows(conn: Connection) -> dict:
     payday = _payday(date.today())
     rows = conn.execute(
         f"""SELECT b.owner_id, COALESCE(NULLIF(o.business_name, ''), o.full_name) AS name, o.payout,
-                   sum(bk.payout_cents)::int AS cents, s.sent_at
+                   sum(romoa_usd_cents(bk.payout_cents, bk.currency))::bigint AS cents,
+                   string_agg(bk.currency || ':' || bk.payout_cents, ',') AS parts, s.sent_at
             FROM bookings bk JOIN businesses b ON b.id = bk.business_id JOIN users o ON o.id = b.owner_id
             LEFT JOIN payouts_sent s ON s.owner_id = b.owner_id AND s.payday = %s
             WHERE {EARNED} AND bk.payout_cents > 0 AND {PAYDAY} = %s
@@ -483,11 +489,21 @@ def _payout_rows(conn: Connection) -> dict:
             ORDER BY s.sent_at IS NOT NULL, cents DESC""",
         (payday, payday),
     ).fetchall()
+
+    def local(parts: str) -> str:
+        """What the place actually gets, in its own money: "KES 45,000" (or "KES 45,000 + TZS 120,000")."""
+        by: dict[str, int] = {}
+        for p in (parts or "").split(","):
+            if ":" in p:
+                cur, cents = p.split(":")
+                by[cur] = by.get(cur, 0) + int(cents)
+        return " + ".join(_money(c, cur) for cur, c in by.items())
     items = [
         {
             "owner_id": r["owner_id"],
             "name": r["name"],
             "cents": r["cents"],
+            "local": local(r["parts"]),
             "payday": payday,
             "to": _mask(r["payout"])["masked"] if r["payout"].get("method") else "No payout details yet",
             "sent": r["sent_at"] is not None,
@@ -516,7 +532,7 @@ def mark_payout(body: AdminPayoutIn, admin: AdminUser, conn: Conn) -> dict:
                ON CONFLICT (owner_id, payday) DO UPDATE SET cents = EXCLUDED.cents, sent_at = now(), sent_by = EXCLUDED.sent_by""",
             (body.owner_id, body.payday, item["cents"], admin["id"]),
         )
-        _log(conn, admin, f"Marked payout to {item['name']} as sent ({_money(item['cents'])})")
+        _log(conn, admin, f"Marked payout to {item['name']} as sent ({item['local'] or _money(item['cents'])})")
     else:
         conn.execute("DELETE FROM payouts_sent WHERE owner_id = %s AND payday = %s", (body.owner_id, body.payday))
         _log(conn, admin, f"Marked payout to {item['name']} as not sent")
@@ -565,8 +581,8 @@ def suspend(listing_id: UUID, admin: AdminUser, conn: Conn) -> dict:
 @router.post("/bookings/{booking_id}/refund", response_model=BookingDetail)
 def refund(booking_id: UUID, body: RefundIn, admin: AdminUser, conn: Conn) -> dict:
     conn.execute("SELECT admin_refund_booking(%s, %s, %s)", (booking_id, admin["id"], body.note))
-    ref = conn.execute("SELECT ref, total_cents FROM bookings WHERE id = %s", (booking_id,)).fetchone()
-    _log(conn, admin, f"Refunded {ref['ref']} in full ({_money(ref['total_cents'])})")
+    ref = conn.execute("SELECT ref, total_cents, currency FROM bookings WHERE id = %s", (booking_id,)).fetchone()
+    _log(conn, admin, f"Refunded {ref['ref']} in full ({_money(ref['total_cents'], ref['currency'])})")
     return booking_detail(conn, booking_id)
 
 

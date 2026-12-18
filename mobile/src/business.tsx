@@ -1,15 +1,28 @@
-import { type ReactNode, createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { type ReactNode, createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 
 import { api } from './api';
 import { money } from './format';
 import type { BusinessMe, Need } from './types';
 
+/** What's waiting, for the tab badges and the bell: unread guest messages, new bookings, everything unread. */
+export interface BizCounts {
+  messages: number;
+  bookings: number;
+  all: number;
+}
+
 interface BizState {
   me: BusinessMe | null;
   refresh: () => Promise<void>;
+  counts: BizCounts;
+  refreshCounts: () => Promise<void>;
 }
 
-const Ctx = createContext<BizState>({ me: null, refresh: async () => undefined });
+const NONE: BizCounts = { messages: 0, bookings: 0, all: 0 };
+const Ctx = createContext<BizState>({ me: null, refresh: async () => undefined, counts: NONE, refreshCounts: async () => undefined });
+/** How often the business side checks for new bookings and messages while the app is open. */
+const EVERY_MS = 20_000;
 
 /** Who is using the business side: the owner, or someone on their team. */
 export function BizProvider({ children }: { children: ReactNode }) {
@@ -24,7 +37,40 @@ export function BizProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     refresh();
   }, [refresh]);
-  return <Ctx.Provider value={{ me, refresh }}>{children}</Ctx.Provider>;
+
+  const [counts, setCounts] = useState<BizCounts>(NONE);
+  const refreshCounts = useCallback(async () => {
+    try {
+      const unread = (await api.notifications()).filter((n) => n.unread);
+      setCounts({
+        messages: unread.filter((n) => n.kind === 'message' || n.kind === 'romoa').length,
+        bookings: unread.filter((n) => n.kind === 'booking').length,
+        all: unread.length,
+      });
+    } catch {
+      // Keep the last counts; the next check tries again.
+    }
+  }, []);
+  // Check now, then every 20 seconds while the app is in front, so new bookings and messages show up by themselves.
+  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  useEffect(() => {
+    const start = () => {
+      refreshCounts();
+      if (!timer.current) timer.current = setInterval(refreshCounts, EVERY_MS);
+    };
+    const stop = () => {
+      if (timer.current) clearInterval(timer.current);
+      timer.current = null;
+    };
+    start();
+    const sub = AppState.addEventListener('change', (s) => (s === 'active' ? start() : stop()));
+    return () => {
+      stop();
+      sub.remove();
+    };
+  }, [refreshCounts]);
+
+  return <Ctx.Provider value={{ me, refresh, counts, refreshCounts }}>{children}</Ctx.Provider>;
 }
 
 export const useBiz = () => useContext(Ctx);

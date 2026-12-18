@@ -1,4 +1,7 @@
 import type {
+  RomoaAudience,
+  RomoaMessage,
+  RomoaMessageAdmin,
   ActiveAlert,
   AdminAnalytics,
   AdminDestDetail,
@@ -183,7 +186,7 @@ async function request<T>(method: string, path: string, body?: unknown, query?: 
 }
 
 export type ProfileUpdate = Partial<
-  Pick<User, 'full_name' | 'phone' | 'needs' | 'interests' | 'budget' | 'business_name' | 'business_kind' | 'city'>
+  Pick<User, 'full_name' | 'phone' | 'needs' | 'interests' | 'budget' | 'business_name' | 'business_kind' | 'city' | 'prefs' | 'safety_contacts'>
 >;
 
 const needsQuery = (needs: Need[] | undefined): Query => (needs && needs.length ? { needs } : {});
@@ -249,6 +252,11 @@ export const api = {
     health: (tab: 'low' | 'hidden' | 'all') => request<AdminHealth>('GET', '/admin/health', undefined, { tab }),
     warnPlace: (id: string, note: string) => request<AdminHealth>('POST', `/admin/health/${id}/warn`, { note }),
     alertReach: (slug: string) => request<AlertReach>('GET', '/admin/alerts/reach', undefined, { slug }),
+    romoaMessages: () => request<RomoaMessageAdmin[]>('GET', '/admin/romoa-messages'),
+    romoaReach: () => request<Record<RomoaAudience, number>>('GET', '/admin/romoa-messages/reach'),
+    sendRomoaMessage: (body: { audience: RomoaAudience; title: string; body: string }) =>
+      request<RomoaMessageAdmin>('POST', '/admin/romoa-messages', body),
+    withdrawRomoaMessage: (id: number) => request<RomoaMessageAdmin>('POST', `/admin/romoa-messages/${id}/withdraw`),
     alerts: () => request<AlertOut[]>('GET', '/admin/alerts'),
     sendAlert: (body: { destination_slug: string; kind: AlertKind; body: string; to_now: boolean; to_soon: boolean; to_biz: boolean }) =>
       request<AlertOut>('POST', '/admin/alerts', body),
@@ -272,6 +280,10 @@ export const api = {
     request<TokenOut>('POST', '/auth/register', body),
   login: (email: string, password: string) => request<TokenOut>('POST', '/auth/login', { email, password }),
   me: () => request<User>('GET', '/me'),
+  forgotPassword: (email: string) => request<CodeSent>('POST', '/auth/forgot-password', { email }),
+  resetPassword: (email: string, code: string, password: string) =>
+    request<TokenOut>('POST', '/auth/reset-password', { email, code, password }),
+  rates: () => request<{ usd_per: Record<string, number>; as_of: string }>('GET', '/rates'),
   updateMe: (body: ProfileUpdate) => request<User>('PATCH', '/me', body),
   verifyEmail: (code: string) => request<User>('POST', '/auth/verify-email', { code }),
   resendCode: () => request<CodeSent>('POST', '/auth/resend-code'),
@@ -403,6 +415,8 @@ export const api = {
 
   // ---------- messages (traveller side) ----------
   conversations: () => request<Conversation[]>('GET', '/conversations'),
+  romoaMessages: () => request<RomoaMessage[]>('GET', '/romoa-messages'),
+  openRomoaMessage: (id: number) => request<RomoaMessage>('GET', `/romoa-messages/${id}`),
   startConversation: (businessId: string) => request<Conversation>('POST', '/conversations', { business_id: businessId }),
   conversation: (id: string) => request<Conversation>('GET', `/conversations/${id}`),
   messages: (conversationId: string) => request<ChatMessage[]>('GET', `/conversations/${conversationId}/messages`),
@@ -449,6 +463,7 @@ export const api = {
         name: string;
         about: string;
         address: string;
+        destination_slug: string;
         needs_supported: Need[];
         check_in_time: string;
         check_out_time: string;
@@ -524,7 +539,56 @@ export const api = {
 /** Full address of a photo the API stores (its url is a path like /media/abc.jpg). */
 export const mediaUrl = (path: string) => (/^https?:\/\//.test(path) ? path : `${API_URL}${path}`);
 
+// Field names from the server, said the way people read them.
+const FIELD_NAMES: Record<string, string> = {
+  currency: 'Money (3 letters, like KES or USD)',
+  per_usd: 'Rate for 1 US dollar',
+  lat: 'Place on the map',
+  lng: 'Place on the map',
+  opens_on: 'Opens for trips',
+  getting_there: 'Getting there',
+  entry: 'Visa and entry',
+  pay_with: 'Pay with',
+  hello: 'Say hello',
+  best_time: 'Best time',
+  photo_url: 'Photo',
+  tag: 'Type',
+  note: 'One line',
+};
+
+function fieldName(path: string): string {
+  const parts = path.split('.').filter((p) => p && p !== 'body' && p !== 'query');
+  const last = [...parts].reverse().find((p) => !/^\d+$/.test(p)) ?? '';
+  const idx = parts.find((p) => /^\d+$/.test(p));
+  const group = parts[0] && parts[0] !== last ? parts[0] : '';
+  const nice = FIELD_NAMES[last] ?? (last ? last.charAt(0).toUpperCase() + last.slice(1).replace(/_/g, ' ') : '');
+  if (parts[0] === 'spots' && idx != null) return `Spot ${Number(idx) + 1}${group ? ` · ${nice.toLowerCase()}` : ''}`;
+  if (group && idx != null) return `${group.charAt(0).toUpperCase() + group.slice(1).replace(/_/g, ' ')} ${Number(idx) + 1} · ${nice.toLowerCase()}`;
+  return nice;
+}
+
+function fieldProblem(msg: string): string {
+  const m = msg.replace(/^Value error, /, '');
+  let r: RegExpMatchArray | null;
+  if ((r = m.match(/at most (\d+) characters?/))) return `too long (up to ${r[1]} characters)`;
+  if ((r = m.match(/at least (\d+) characters?/))) return `too short (at least ${r[1]} characters)`;
+  if (/should match pattern/.test(m)) return 'not in the right form';
+  if (/valid number|valid integer/.test(m)) return 'should be a number';
+  if (/valid date/.test(m)) return 'should be a date like 2027-02-01';
+  if (/greater than|less than/.test(m)) return 'is out of range';
+  return m.charAt(0).toLowerCase() + m.slice(1);
+}
+
 export function errorMessage(e: unknown): string {
-  if (e instanceof ApiError) return e.message;
+  if (e instanceof ApiError) {
+    const f = e.fields?.[0];
+    if (e.code === 'invalid_input' && f) {
+      const name = fieldName(f.field);
+      const why = fieldProblem(f.message);
+      const more = e.fields.length > 1 ? ` (and ${e.fields.length - 1} more)` : '';
+      return name ? `${name}: ${why}${more}` : `${why.charAt(0).toUpperCase() + why.slice(1)}${more}`;
+    }
+    return e.message;
+  }
   return 'Something went wrong. Please try again.';
 }

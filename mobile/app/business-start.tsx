@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Image, KeyboardAvoidingView, Platform, StyleSheet, TextInput, View } from 'react-native';
 
+import { CityPicker } from '../src/cityPicker';
 import { api, errorMessage, mediaUrl } from '../src/api';
 import { type Keyboard, PAYOUT_WAYS, type PayoutMethod, payoutProblem, payoutWay } from '../src/payouts';
 import { useAuth } from '../src/auth';
@@ -18,14 +19,10 @@ const TYPES: { key: BusinessKind; label: string; sub: string; icon: IconName; ti
   { key: 'guide', label: 'Guide & trips', sub: 'Tours, boat trips, experiences', icon: 'compass-outline', tint: '#CFFAFE', ink: '#0E7490' },
   { key: 'chef', label: 'Chef', sub: "Cooks at the traveller's stay", icon: 'restaurant-outline', tint: '#FEE2E2', ink: '#B91C1C' },
 ];
-const CITIES = [
-  { slug: 'mombasa', label: 'Mombasa' },
-  { slug: 'zanzibar', label: 'Zanzibar' },
-];
 const DOCS: { key: 'reg' | 'id' | 'tax'; label: string; sub: string }[] = [
   { key: 'reg', label: 'Business registration', sub: 'Business permit or certificate' },
   { key: 'id', label: 'Owner ID', sub: 'National ID or passport' },
-  { key: 'tax', label: 'Tax PIN', sub: 'KRA PIN in Kenya · TIN in Tanzania' },
+  { key: 'tax', label: 'Tax number', sub: 'Your business tax or VAT number, as your country issues it' },
 ];
 const STEPS = ['Type', 'Details', 'Verify', 'Payouts'];
 
@@ -45,7 +42,7 @@ export default function BusinessStart() {
   const [step, setStep] = useState(0);
   const [kind, setKind] = useState<BusinessKind>('hotel');
   const [name, setName] = useState(user?.business_name ?? '');
-  const [city, setCity] = useState('mombasa');
+  const [city, setCity] = useState('');
   const [address, setAddress] = useState('');
   const [phone, setPhone] = useState(user?.phone ?? '');
   const [about, setAbout] = useState('');
@@ -66,6 +63,7 @@ export default function BusinessStart() {
     if (step === 0) return go(1);
     if (step === 1) {
       if (name.trim().length < 2) return toast('Add your business name', 'info');
+      if (!city) return toast('Pick the city your business is in', 'info');
       if (listing) return go(2);
       setBusy(true);
       try {
@@ -181,21 +179,17 @@ export default function BusinessStart() {
               <T size={19} weight="700">
                 About your business
               </T>
-              <Field label="Business name" value={name} onChange={setName} placeholder="e.g. Nyali Shore Hotel" />
+              <Field label="Business name" value={name} onChange={setName} placeholder="The name guests know you by" />
               <View style={{ gap: 6 }}>
                 <T size={13} weight="700">
                   City
                 </T>
-                <View style={styles.row}>
-                  {CITIES.map((c) => (
-                    <Chip key={c.slug} label={c.label} on={city === c.slug} tone="blue" onPress={() => setCity(c.slug)} />
-                  ))}
-                </View>
+                <CityPicker value={city} onChange={setCity} />
                 <T size={12} color={C.faint}>
-                  Only places travellers can visit in Romoa. More cities soon.
+                  Only cities that are open on Romoa. More open all the time.
                 </T>
               </View>
-              <Field label="Address" value={address} onChange={setAddress} placeholder="e.g. Links Road, Nyali" />
+              <Field label="Address" value={address} onChange={setAddress} placeholder="Street, area and city" />
               <Field label="Phone for bookings" value={phone} onChange={setPhone} placeholder="+XX XXX XXX XXX" keyboard="phone-pad" />
               <Field label="About" value={about} onChange={setAbout} placeholder="What makes your place special? At least 20 characters." multiline />
             </FadeIn>

@@ -7,7 +7,7 @@ import { api, errorMessage } from '../../src/api';
 import { cash } from '../../src/business';
 import { PAYOUT_WAYS, type PayoutMethod, payoutProblem, payoutWay } from '../../src/payouts';
 import type { MoneyData, MoneyRow } from '../../src/types';
-import { C, ErrorState, FadeIn, H1, PressableScale, Screen, Skeleton, T, haptic, smooth, useToast } from '../../src/ui';
+import { C, CountUp, ErrorState, FadeIn, H1, PressableScale, Screen, Skeleton, T, haptic, smooth, useToast } from '../../src/ui';
 
 type Pot = 'held' | 'ready' | 'paid';
 const POT: Record<Pot, { label: string; dot: string; title: string; sub: string }> = {
@@ -110,9 +110,7 @@ export default function BizMoney() {
                 <T size={13} weight="700" color="#BFDBFE">
                   You earned in {data.month_label}
                 </T>
-                <T size={38} weight="700" color={C.white} style={{ lineHeight: 46 }}>
-                  {cash(data.month_earn_cents, data.currency)}
-                </T>
+                <CountUp value={data.month_earn_cents} format={(n) => cash(n, data.currency)} size={38} color={C.white} />
                 <T size={12} color="#DBEAFE">
                   after Romoa's {data.fee_percent}% fee · from {data.month_bookings} booking{data.month_bookings === 1 ? '' : 's'}
                 </T>

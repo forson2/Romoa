@@ -10,6 +10,7 @@ import type { BookingDetail } from '../../src/types';
 import { Button, C, Card, ErrorState, FadeIn, H1, H3, Loading, RoundButton, Row, Screen, T, haptic } from '../../src/ui';
 import { useAsync } from '../../src/useAsync';
 import { dialog } from '../../src/dialog';
+import { useApprox } from '../../src/currency';
 import { messagePlace } from '../../src/messages';
 
 const CONFETTI = ['#2563EB', '#38BDF8', '#F59E0B', '#15803D', '#F472B6'];
@@ -72,6 +73,7 @@ function useCountdown(until: string | null): string | null {
 }
 
 export default function BookingScreen() {
+  const approx = useApprox();
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
   const booking = useAsync(() => api.booking(id), [id]);
@@ -269,6 +271,7 @@ export default function BookingScreen() {
                 <Row key={e.extra_id} label={e.name} value={money(e.price_cents, b.currency)} />
               ))}
               <Row label="Total" value={money(b.total_cents, b.currency)} strong />
+              {approx(b.total_cents, b.currency) ? <Row label="In your money" value={approx(b.total_cents, b.currency) as string} /> : null}
               {b.refund_cents > 0 ? <Row label="Refunded to you" value={money(b.refund_cents, b.currency)} strong /> : null}
               <View style={styles.refRow}>
                 <T color={C.muted}>Booking ref</T>

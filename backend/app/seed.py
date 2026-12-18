@@ -1,4 +1,4 @@
-"""Load sample data for development:  python -m app.seed
+"""Load sample data for development:  python -m app.seed --demo   (remove it with: python -m app.clean_demo --yes)
 
 Adds 4 destinations, a demo business owner with verified stays and services, places for the map,
 sample reviews and comments, and a demo traveller.
@@ -924,6 +924,12 @@ def _business(conn, owner, dest, kind, name, about, address, lat, lng, needs):
 
 
 def main() -> int:
+    # Sample data is only for trying things out. It never loads by accident.
+    if "--demo" not in sys.argv[1:]:
+        print("This fills the database with made-up places, people and bookings for testing.")
+        print("Nothing was added. To load it anyway:  python -m app.seed --demo")
+        print("To remove it later:                    python -m app.clean_demo --yes")
+        return 1
     seed(get_settings().database_url)
     return 0
 

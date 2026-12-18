@@ -20,6 +20,7 @@ const PARENT: Record<string, string> = {
   people: 'more',
   analytics: 'more',
   alerts: 'more',
+  broadcast: 'more',
   destinations: 'more',
 };
 
@@ -45,6 +46,7 @@ function AdminTabs() {
       <Tabs.Screen name="people" />
       <Tabs.Screen name="analytics" />
       <Tabs.Screen name="alerts" />
+      <Tabs.Screen name="broadcast" />
       <Tabs.Screen name="destinations" />
     </Tabs>
   );

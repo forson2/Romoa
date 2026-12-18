@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
+from urllib.parse import quote
 
 from fastapi import APIRouter, status
 from psycopg.types.json import Jsonb
@@ -219,6 +220,9 @@ def build_notifications(conn: Conn, user: dict, now: datetime | None = None) -> 
 
     out += _admin_news(conn, uid, now)
     out += _place_news(conn, uid)
+    out += _message_news(conn, uid)
+    out += _business_news(conn, user, now)
+    out += _romoa_news(conn, user)
 
     prefs = {**NotifyPrefs().model_dump(), **(user.get("notify_prefs") or {})}
     out = [n for n in out if prefs.get(_PREF_OF.get(n["kind"], ""), True)]
@@ -232,6 +236,110 @@ def build_notifications(conn: Conn, user: dict, now: datetime | None = None) -> 
 
 
 _UPDATE_ICON = {"news": "📰", "event": "🎉", "offer": "🏷️", "closed": "🔧", "full": "🔴"}
+
+
+def _snippet(text: str, n: int = 90) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= n else text[: n - 1].rstrip() + "…"
+
+
+def _message_news(conn: Conn, uid) -> list[dict]:
+    """A place answered you and you haven't read it yet: one line per chat, newest message."""
+    out = []
+    for m in conn.execute(
+        """SELECT DISTINCT ON (c.id) c.id AS conv, m.id, m.body, m.created_at, b.name,
+                  (SELECT count(*) FROM messages x WHERE x.conversation_id = c.id AND NOT x.from_guest AND x.read_at IS NULL)::int AS n
+           FROM conversations c JOIN messages m ON m.conversation_id = c.id JOIN businesses b ON b.id = c.business_id
+           WHERE c.traveller_id = %s AND NOT m.from_guest AND m.read_at IS NULL AND m.created_at > now() - interval '30 days'
+           ORDER BY c.id, m.id DESC""",
+        (uid,),
+    ):
+        out.append({"key": f"msg:{m['conv']}:{m['id']}", "kind": "message", "icon": "💬",
+                    "title": f"{m['name']} replied" + (f" ({m['n']} new)" if m["n"] > 1 else ""),
+                    "body": _snippet(m["body"]), "action": "Open the chat",
+                    "link": f"/chat/{m['conv']}?title={quote(m['name'])}", "at": m["created_at"]})
+    return out
+
+
+def _business_news(conn: Conn, user: dict, now: datetime) -> list[dict]:
+    """For the people running a business: where each listing stands, new bookings and unread guest messages."""
+    if user.get("role") == "business":
+        owner, is_owner = user["id"], True
+    else:
+        row = conn.execute("SELECT owner_id FROM business_staff WHERE staff_id = %s", (user["id"],)).fetchone()
+        if row is None:
+            return []
+        owner, is_owner = row["owner_id"], False
+    out: list[dict] = []
+
+    if is_owner:
+        for b in conn.execute(
+            """SELECT id, name, status::text AS status, submitted_at, verified_at, review_note,
+                      COALESCE(submitted_at, created_at) AS updated_at
+               FROM businesses WHERE owner_id = %s""",
+            (owner,),
+        ):
+            stamp = lambda t: int(t.timestamp()) if t else 0  # noqa: E731
+            if b["status"] == "pending_review":
+                out.append({"key": f"review:{b['id']}:{stamp(b['submitted_at'])}", "kind": "business", "icon": "🔎",
+                            "title": f"We're checking {b['name']}",
+                            "body": "A person from Romoa checks every listing, usually within 2 working days. We'll tell you here and by email.",
+                            "action": "See the listing", "link": "/business/listings", "at": b["submitted_at"] or now})
+            elif b["status"] == "verified" and b["verified_at"] and b["verified_at"] > now - timedelta(days=30):
+                out.append({"key": f"live:{b['id']}:{stamp(b['verified_at'])}", "kind": "business", "icon": "🎉",
+                            "title": f"{b['name']} is live on Romoa",
+                            "body": "Travellers can find it and book now. Add deals and updates to stand out.",
+                            "action": "Open the dashboard", "link": "/business", "at": b["verified_at"]})
+            elif b["status"] == "draft" and b["review_note"]:
+                out.append({"key": f"fix:{b['id']}:{abs(hash(b['review_note'])) % 10**9}", "kind": "business", "icon": "✏️",
+                            "title": f"One thing to fix on {b['name']}", "body": _snippet(b["review_note"], 140),
+                            "action": "Fix it", "link": "/business/listings", "at": b["updated_at"] or now})
+            elif b["status"] == "suspended":
+                out.append({"key": f"paused:{b['id']}", "kind": "business", "icon": "⏸️",
+                            "title": f"{b['name']} is paused",
+                            "body": "Travellers can't book it right now. Ask Romoa in Help & complaints to find out why.",
+                            "action": "Get help", "link": "/help", "at": b["updated_at"] or now})
+
+    for bk in conn.execute(
+        """SELECT bk.id, bk.check_in, bk.check_out, u.full_name, r.name AS room, b.name,
+                  (SELECT max(e.at) FROM booking_events e WHERE e.booking_id = bk.id AND e.to_status = 'held') AS at
+           FROM bookings bk JOIN businesses b ON b.id = bk.business_id JOIN users u ON u.id = bk.traveller_id
+           JOIN rooms r ON r.id = bk.room_id
+           WHERE b.owner_id = %s AND bk.status IN ('held', 'checked_in')""",
+        (owner,),
+    ):
+        if bk["at"] and bk["at"] > now - timedelta(days=14):
+            out.append({"key": f"newbk:{bk['id']}", "kind": "booking", "icon": "🛎️",
+                        "title": f"New booking · {bk['full_name']}",
+                        "body": f"{bk['room']} at {bk['name']} · {bk['check_in']:%d %b} to {bk['check_out']:%d %b}. Paid, and held by Romoa until check-in.",
+                        "action": "See bookings", "link": "/business/bookings", "at": bk["at"]})
+
+    for m in conn.execute(
+        """SELECT DISTINCT ON (c.id) c.id AS conv, m.id, m.body, m.created_at, u.full_name, b.name,
+                  (SELECT count(*) FROM messages x WHERE x.conversation_id = c.id AND x.from_guest AND x.read_at IS NULL)::int AS n
+           FROM conversations c JOIN messages m ON m.conversation_id = c.id
+           JOIN businesses b ON b.id = c.business_id JOIN users u ON u.id = c.traveller_id
+           WHERE b.owner_id = %s AND m.from_guest AND m.read_at IS NULL AND m.created_at > now() - interval '30 days'
+           ORDER BY c.id, m.id DESC""",
+        (owner,),
+    ):
+        out.append({"key": f"guestmsg:{m['conv']}:{m['id']}", "kind": "message", "icon": "💬",
+                    "title": f"{m['full_name']} sent a message" + (f" ({m['n']} new)" if m["n"] > 1 else ""),
+                    "body": _snippet(m["body"]), "action": "Reply",
+                    "link": f"/chat/{m['conv']}?as=business&title={quote(m['full_name'])}&sub={quote(m['name'])}",
+                    "at": m["created_at"]})
+    return out
+
+
+def _romoa_news(conn: Conn, user: dict) -> list[dict]:
+    """Messages from Romoa you haven't opened yet. Opening one in the inbox clears it here too."""
+    from .romoa_messages import for_user
+
+    return [
+        {"key": f"romoa:{m['id']}", "kind": "romoa", "icon": "📣", "title": f"From Romoa: {m['title']}", "body": _snippet(m["body"]),
+         "action": "Read", "link": f"/romoa/{m['id']}", "at": m["sent_at"]}
+        for m in for_user(conn, user, unread_only=True)[:5]
+    ]
 
 
 def _place_news(conn: Conn, uid) -> list[dict]:

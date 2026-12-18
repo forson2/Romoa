@@ -1,11 +1,13 @@
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
+import { useBiz } from '../../src/business';
 import { api, errorMessage } from '../../src/api';
 import { Avatar } from '../../src/bizkit';
 import { ago } from '../../src/kit';
-import type { BizReview, Thread } from '../../src/types';
+import { FromRomoa } from '../../src/FromRomoa';
+import type { BizReview, RomoaMessage, Thread } from '../../src/types';
 import { Button, C, Card, Empty, ErrorState, FadeIn, H1, PressableScale, Screen, Segmented, Skeleton, T, haptic, smooth, useToast } from '../../src/ui';
 
 type Tab = 'msg' | 'rev';
@@ -15,6 +17,7 @@ export default function BizInbox() {
   const toast = useToast();
   const [tab, setTab] = useState<Tab>(params.tab === 'rev' ? 'rev' : 'msg');
   const [threads, setThreads] = useState<Thread[] | null>(null);
+  const [romoa, setRomoa] = useState<RomoaMessage[]>([]);
   const [reviews, setReviews] = useState<BizReview[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -29,21 +32,29 @@ export default function BizInbox() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [t, r] = await Promise.all([api.biz.inbox(), api.biz.reviews()]);
+      const [t, r, m] = await Promise.all([api.biz.inbox(), api.biz.reviews(), api.romoaMessages().catch(() => [] as RomoaMessage[])]);
       smooth();
       setThreads(t);
       setReviews(r);
+      setRomoa(m);
     } catch (e) {
       setError(errorMessage(e));
     }
   }, []);
+  // New messages arrived while this tab is open: show them without a pull.
+  const { counts } = useBiz();
+  const seenCount = useRef(counts.messages);
+  useEffect(() => {
+    if (counts.messages > seenCount.current) load();
+    seenCount.current = counts.messages;
+  }, [counts.messages, load]);
   useFocusEffect(
     useCallback(() => {
       load();
     }, [load]),
   );
 
-  const unread = (threads ?? []).reduce((n, t) => n + t.unread, 0);
+  const unread = (threads ?? []).reduce((n, t) => n + t.unread, 0) + romoa.filter((m) => !m.read).length;
   const waiting = (reviews ?? []).filter((r) => !r.reply).length;
   const avg = reviews?.length ? reviews.reduce((n, r) => n + r.rating, 0) / reviews.length : null;
 
@@ -101,8 +112,13 @@ export default function BizInbox() {
           </View>
         ) : tab === 'msg' ? (
           threads.length === 0 ? (
-            <Empty icon="chatbubbles-outline" title="No messages yet" body="When a guest writes about their booking, it shows up here." />
+            <View style={{ gap: 16 }}>
+              <FromRomoa items={romoa} />
+              <Empty icon="chatbubbles-outline" title="No messages from guests yet" body="When a guest writes about their booking, it shows up here." />
+            </View>
           ) : (
+            <View style={{ gap: 16 }}>
+            <FromRomoa items={romoa} />
             <Card style={{ paddingVertical: 4 }}>
               {threads.map((t, i) => (
                 <Pressable
@@ -143,6 +159,7 @@ export default function BizInbox() {
                 </Pressable>
               ))}
             </Card>
+            </View>
           )
         ) : (
           <View style={{ gap: 12 }}>

@@ -61,3 +61,13 @@ def send_admin_code(to: str, name: str, code: str) -> None:
 
 def send_notice(to: str, name: str, subject: str, text: str) -> None:
     send_mail(to, subject, f"Hi {_first(name)},\n\n{text}\n\nThe Romoa team\n")
+
+
+def send_reset_code(to: str, name: str, code: str) -> None:
+    send_mail(
+        to,
+        f"{code} is your Romoa password reset code",
+        f"Hi {_first(name)},\n\nSomeone asked to reset the password for your Romoa account. Your code is {code}.\n"
+        "It expires in 15 minutes. If it wasn't you, ignore this email: your password stays the same.\n",
+        print_line=f"Password reset code: {code}",
+    )

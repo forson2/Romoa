@@ -4,6 +4,7 @@ import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Switch, View } from 'react-native';
 
 import { api, errorMessage } from '../src/api';
+import { useAuth } from '../src/auth';
 import { readCache, writeCache } from '../src/cache';
 import { ago } from '../src/kit';
 import { useTrips } from '../src/trips';
@@ -24,6 +25,10 @@ const TINT: Record<AppNotification['kind'], string> = {
   alert: '#FEE2E2',
   news: '#EDE9FE',
   help: '#DBEAFE',
+  message: '#DBEAFE',
+  booking: '#DCFCE7',
+  business: '#FEF3C7',
+  romoa: '#DBEAFE',
 };
 
 /** Rain warnings for upcoming trip days, worked out on the phone from the forecast. */
@@ -57,6 +62,9 @@ const isToday = (iso: string) => new Date(iso).toDateString() === new Date().toD
 export default function Notifications() {
   const toast = useToast();
   const { trips } = useTrips();
+  const { user } = useAuth();
+  // Businesses see bookings, messages and listing news; trip tabs and settings are for travellers.
+  const forBusiness = user?.role === 'business';
   const [tab, setTab] = useState<Tab>('all');
   const [items, setItems] = useState<AppNotification[] | null>(null);
   const [prefs, setPrefs] = useState<NotifyPrefs | null>(null);
@@ -67,7 +75,7 @@ export default function Notifications() {
     setError(null);
     try {
       const [server, p, read] = await Promise.all([api.notifications(), api.notifySettings(), readCache<string[]>(WEATHER_READ)]);
-      const weather = p.weather ? await weatherAlerts(trips, read?.data ?? []) : [];
+      const weather = p.weather && !forBusiness ? await weatherAlerts(trips, read?.data ?? []) : [];
       const all = [...server, ...weather].sort((a, b) => b.at.localeCompare(a.at));
       smooth();
       setItems(all);
@@ -75,7 +83,7 @@ export default function Notifications() {
     } catch (e) {
       setError(errorMessage(e));
     }
-  }, [trips]);
+  }, [trips, forBusiness]);
 
   useFocusEffect(
     useCallback(() => {
@@ -134,7 +142,7 @@ export default function Notifications() {
       <View style={styles.pad}>
         <FadeIn style={{ gap: 14 }}>
           <View style={styles.top}>
-            <RoundButton icon="chevron-back" label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
+            <RoundButton icon="chevron-back" label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace(forBusiness ? '/business' : '/'))} />
             {unread.length ? (
               <PressableScale
                 onPress={() => {
@@ -156,6 +164,7 @@ export default function Notifications() {
           </T>
         </FadeIn>
 
+        {forBusiness ? null : (
         <Segmented<Tab>
           value={tab}
           onChange={(t) => {
@@ -168,6 +177,7 @@ export default function Notifications() {
             { key: 'community', label: 'Community' },
           ]}
         />
+        )}
 
         {error && !items ? (
           <ErrorState message={error} onRetry={load} />
@@ -178,7 +188,11 @@ export default function Notifications() {
             ))}
           </View>
         ) : shown.length === 0 ? (
-          <Empty icon="notifications-outline" title="Nothing here yet" body="Trip reminders, payments and replies to your tips will show up here." />
+          <Empty
+            icon="notifications-outline"
+            title="Nothing here yet"
+            body={forBusiness ? "New bookings, guest messages and news about your listings will show up here." : "Trip reminders, payments and replies to your tips will show up here."}
+          />
         ) : (
           <View style={{ gap: 16 }}>
             {[
@@ -224,7 +238,7 @@ export default function Notifications() {
           </View>
         )}
 
-        {prefs ? (
+        {prefs && !forBusiness ? (
           <View style={{ gap: 8 }}>
             <T size={13} weight="700" color={C.faint}>
               WHAT TO SHOW

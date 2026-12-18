@@ -10,6 +10,8 @@ import { useAuth } from '../../src/auth';
 import { STATUS, hhmm, money, needInfo, shortDate } from '../../src/format';
 import { SPOT, type SpotKind, daysUntil, shadowSoft } from '../../src/kit';
 import { costLabel, dayCost, dayTitle, parseAmount, tripTotal } from '../../src/plan';
+import { CURRENCY_NAMES, useRates } from '../../src/currency';
+import { arrivedText, hereLink, textContacts } from '../../src/safety';
 import { checklist, tripLabel, useTrips } from '../../src/trips';
 import type { CheckKey, PlaceKind, PlanItem, TripDetail } from '../../src/types';
 import { C, Chip, ErrorState, FadeIn, PressableScale, Segmented, Skeleton, T, haptic, smooth, useToast } from '../../src/ui';
@@ -872,6 +874,13 @@ function Bookings() {
 
 function Safety() {
   const { current } = useTrips();
+  const { user } = useAuth();
+  const contacts = user?.safety_contacts ?? [];
+  const arrived = async () => {
+    const link = await hereLink();
+    await textContacts(contacts, arrivedText(user?.full_name.split(' ')[0] ?? 'I', current?.destination.name ?? null, link));
+    haptic.success();
+  };
   const dest = useAsync(() => (current ? api.destination(current.destination.slug) : Promise.resolve(null)), [current?.destination.slug]);
   return (
     <View style={{ paddingHorizontal: 24, gap: 10 }}>
@@ -906,25 +915,87 @@ function Safety() {
       ) : null}
       <View style={styles.paneCard}>
         <T size={15} weight="700">
-          Coming soon
+          Emergency contacts
         </T>
         <T size={13} color={C.muted}>
-          Emergency contacts who get an alert with your location, and “I arrived safely” check-ins.
+          {contacts.length
+            ? contacts.map((c) => c.name).join(', ')
+            : 'Add people SOS can text with your location, and tell them when you arrive.'}
         </T>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <PressableScale
+            outerStyle={{ flex: 1 }}
+            onPress={() => router.push({ pathname: '/safety', params: current ? { place: current.destination.slug } : {} })}
+            style={styles.safetyBtn}
+          >
+            <T size={14} weight="700">
+              {contacts.length ? 'Edit contacts' : 'Add contacts'}
+            </T>
+          </PressableScale>
+          {contacts.length ? (
+            <PressableScale outerStyle={{ flex: 1 }} onPress={arrived} style={[styles.safetyBtn, { backgroundColor: C.ink, borderColor: C.ink }]}>
+              <T size={14} weight="700" color={C.white}>
+                I arrived safely
+              </T>
+            </PressableScale>
+          ) : null}
+        </View>
       </View>
     </View>
   );
 }
 
 function Settings() {
-  const { signOut } = useAuth();
+  const { user, signOut, updateProfile } = useAuth();
   const toast = useToast();
+  const notify = useAsync(() => api.notifySettings(), []);
+  const rates = useRates();
+  const [picking, setPicking] = useState(false);
+  const currency = user?.prefs?.currency ?? null;
   const soon = (what: string) => toast(`${what} is coming soon.`, 'info');
-  const rows: { label: string; value?: string; onPress: () => void; danger?: boolean }[] = [
+
+  const setReminders = async (on: boolean) => {
+    if (!notify.data) return;
+    const next = { ...notify.data, trip: on };
+    notify.setData(next);
+    haptic.select();
+    try {
+      notify.setData(await api.setNotifySettings(next));
+      toast(on ? 'Trip reminders on' : 'Trip reminders off', 'ok');
+    } catch (e) {
+      notify.setData({ ...next, trip: !on });
+      toast(errorMessage(e), 'error');
+    }
+  };
+
+  const setCurrency = async (code: string | null) => {
+    setPicking(false);
+    try {
+      await updateProfile({ prefs: { ...(user?.prefs ?? {}), currency: code } });
+      haptic.select();
+      toast(code ? `Prices will also show in ${code}` : 'Prices show in the place’s own money only', 'ok');
+    } catch (e) {
+      toast(errorMessage(e), 'error');
+    }
+  };
+
+  const codes = Object.keys(rates?.usd_per ?? {}).sort((a, b) => (a === 'USD' ? -1 : b === 'USD' ? 1 : a.localeCompare(b)));
+  const rows: { label: string; sub?: string; value?: string; onPress: () => void; danger?: boolean; toggle?: boolean | null }[] = [
     { label: 'Travel style & budget', value: 'Edit', onPress: () => router.push('/needs') },
     { label: 'Help & complaints', value: 'Tell us', onPress: () => router.push('/help' as never) },
-    { label: 'Trip reminders', value: 'On', onPress: () => soon('Changing reminders') },
-    { label: 'Currency', value: 'USD', onPress: () => soon('Choosing a currency') },
+    {
+      label: 'Trip reminders',
+      sub: 'Before your trip, on travel days, and to rate places',
+      toggle: notify.data ? notify.data.trip : null,
+      onPress: () => notify.data && setReminders(!notify.data.trip),
+    },
+    { label: 'All notifications', value: 'Choose', onPress: () => router.push('/notifications') },
+    {
+      label: 'Show prices also in',
+      sub: currency ? CURRENCY_NAMES[currency] ?? currency : 'Off: only the place’s own money',
+      value: currency ?? 'Off',
+      onPress: () => setPicking((v) => !v),
+    },
     { label: 'Language', value: 'English', onPress: () => soon('More languages') },
     {
       label: 'Log out',
@@ -944,16 +1015,45 @@ function Settings() {
   return (
     <View style={[styles.paneCard, { marginHorizontal: 24, paddingVertical: 4 }]}>
       {rows.map((r, i) => (
-        <PressableScale key={r.label} onPress={r.onPress} style={[styles.setting, i < rows.length - 1 ? styles.settingLine : null]}>
-          <T size={15} weight="600" color={r.danger ? C.redDark : C.ink} style={{ flex: 1 }}>
-            {r.label}
-          </T>
-          {r.value ? (
-            <T size={14} color={C.muted}>
-              {r.value}
-            </T>
+        <View key={r.label}>
+          <PressableScale
+            onPress={r.onPress}
+            accessibilityRole={r.toggle != null ? 'switch' : 'button'}
+            accessibilityState={r.toggle != null ? { checked: r.toggle } : undefined}
+            style={[styles.setting, i < rows.length - 1 ? styles.settingLine : null]}
+          >
+            <View style={{ flex: 1, gap: 2 }}>
+              <T size={15} weight="600" color={r.danger ? C.redDark : C.ink}>
+                {r.label}
+              </T>
+              {r.sub ? (
+                <T size={12} color={C.muted}>
+                  {r.sub}
+                </T>
+              ) : null}
+            </View>
+            {r.toggle !== undefined ? (
+              <View style={[styles.switch, r.toggle ? styles.switchOn : null, r.toggle === null ? { opacity: 0.4 } : null]}>
+                <View style={[styles.knob, r.toggle ? { alignSelf: 'flex-end' } : null]} />
+              </View>
+            ) : r.value ? (
+              <T size={14} color={C.muted}>
+                {r.value}
+              </T>
+            ) : null}
+          </PressableScale>
+          {r.label === 'Show prices also in' && picking ? (
+            <View style={styles.currencies}>
+              <Chip small label="Off" on={!currency} onPress={() => setCurrency(null)} />
+              {codes.map((c) => (
+                <Chip small key={c} label={c} on={currency === c} onPress={() => setCurrency(c)} />
+              ))}
+              <T size={11} color={C.faint} style={{ width: '100%', marginTop: 4 }}>
+                A guide using rates from {rates?.as_of ?? 'today'}. You always pay in the place’s own money.
+              </T>
+            </View>
           ) : null}
-        </PressableScale>
+        </View>
       ))}
     </View>
   );
@@ -1065,6 +1165,11 @@ export default function Profile() {
 }
 
 const styles = StyleSheet.create({
+  switch: { width: 46, height: 28, borderRadius: 14, backgroundColor: '#CBD5E1', padding: 3, justifyContent: 'center' },
+  switchOn: { backgroundColor: C.primary },
+  knob: { width: 22, height: 22, borderRadius: 11, backgroundColor: C.white },
+  currencies: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.line },
+  safetyBtn: { height: 44, borderRadius: 12, borderWidth: 1.5, borderColor: C.line, alignItems: 'center', justifyContent: 'center' },
   planDayBtn: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 20 },
   planDayIcon: { width: 42, height: 42, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.14)', alignItems: 'center', justifyContent: 'center' },
   costPill: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 14, backgroundColor: '#EFF6FF' },

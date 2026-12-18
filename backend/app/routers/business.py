@@ -140,6 +140,9 @@ def update_listing(listing_id: UUID, body: ListingUpdate, user: BusinessUser, co
 
 @router.post("/listings/{listing_id}/submit", response_model=ListingOut)
 def submit_listing(listing_id: UUID, user: BusinessUser, conn: Conn) -> dict:
+    row = conn.execute("SELECT destination_id FROM businesses WHERE id = %s", (listing_id,)).fetchone()
+    if row is not None and row["destination_id"] is None:
+        raise api_error(status.HTTP_422_UNPROCESSABLE_ENTITY, "listing_incomplete", "Pick the city your business is in.")
     conn.execute("SELECT submit_listing(%s, %s)", (listing_id, user["id"]))
     return _listing(conn, listing_id)
 

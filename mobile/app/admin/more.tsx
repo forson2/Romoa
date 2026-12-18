@@ -16,6 +16,7 @@ const TOOLS: { title: string; sub: string; icon: IconName; tone: Tone; to: strin
   { title: 'Money', sub: 'What Romoa holds, payouts, statements', icon: 'wallet', tone: 'green', to: '/admin/money' },
   { title: 'Destinations', sub: 'Add and edit cities, coming soon', icon: 'location', tone: 'blue', to: '/admin/destinations' },
   { title: 'People', sub: 'Look up any traveller or business', icon: 'people', tone: 'blue', to: '/admin/people' },
+  { title: 'Message everyone', sub: 'To every traveller or business inbox', icon: 'mail', tone: 'blue', to: '/admin/broadcast' },
   { title: 'Travel alerts', sub: 'Tell a whole city', icon: 'megaphone', tone: 'amber', to: '/admin/alerts' },
   { title: 'Analytics', sub: 'Travellers, bookings, what they need', icon: 'stats-chart', tone: 'blue', to: '/admin/analytics' },
   { title: 'Place health', sub: 'Scores for every live place', icon: 'pulse', tone: 'amber', to: '/admin/health' },

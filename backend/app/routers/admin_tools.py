@@ -60,11 +60,13 @@ def _hours_label(h: int | None) -> str | None:
 
 # ---------- money ----------
 def _held(conn: Connection) -> list[dict]:
-    """Bookings whose money Romoa still holds: paid, not refunded in full, payout not sent yet.
+    """Bookings whose money Romoa still holds: paid, not refunded in full, payout not sent yet. Amounts in US cents.
     Paydays before this week's were settled outside the app before payouts were tracked, so they are left out."""
     return conn.execute(
         f"""SELECT bk.id, bk.ref, bk.business_id, b.name, b.owner_id, o.payout <> '{{}}'::jsonb AS payout_set,
-                   (bk.total_cents - bk.refund_cents) AS kept, bk.fee_cents, bk.payout_cents, {PAYDAY} AS payday,
+                   romoa_usd_cents(bk.total_cents - bk.refund_cents, bk.currency) AS kept,
+                   romoa_usd_cents(bk.fee_cents, bk.currency) AS fee_cents,
+                   romoa_usd_cents(bk.payout_cents, bk.currency) AS payout_cents, {PAYDAY} AS payday,
                    {DISPUTED} AS disputed
             FROM bookings bk JOIN businesses b ON b.id = bk.business_id JOIN users o ON o.id = b.owner_id
             LEFT JOIN payouts_sent s ON s.owner_id = b.owner_id AND s.payday = {PAYDAY}
@@ -105,8 +107,8 @@ def money(admin: AdminUser, conn: Conn) -> dict:
         days[r["payday"]] = days.get(r["payday"], 0) + r["payout_cents"]
     months = conn.execute(
         f"""SELECT to_char(m, 'Mon') AS label,
-                   (SELECT COALESCE(sum(bk.fee_cents), 0) FROM bookings bk
-                    WHERE {PAID} AND date_trunc('month', bk.created_at) = m)::int AS cents
+                   (SELECT COALESCE(sum(romoa_usd_cents(bk.fee_cents, bk.currency)), 0) FROM bookings bk
+                    WHERE {PAID} AND date_trunc('month', bk.created_at) = m)::bigint AS cents
             FROM generate_series(date_trunc('month', current_date) - interval '6 months', date_trunc('month', current_date),
                                  interval '1 month') m ORDER BY m"""
     ).fetchall()
@@ -153,7 +155,7 @@ def statement(_: AdminUser, conn: Conn, month: Annotated[str, Query(pattern=r"^\
 
 # ---------- disputes ----------
 DISPUTE_ROW = f"""SELECT dp.id, dp.booking_id, bk.ref, u.full_name AS guest, b.name AS place, dp.reason, dp.status,
-  (bk.total_cents - bk.refund_cents) AS held_cents, dp.ask, dp.ask_cents, dp.outcome, dp.refund_cents, dp.created_at, dp.decided_at
+  (bk.total_cents - bk.refund_cents) AS held_cents, bk.currency, dp.ask, dp.ask_cents, dp.outcome, dp.refund_cents, dp.created_at, dp.decided_at
   FROM disputes dp JOIN bookings bk ON bk.id = dp.booking_id JOIN businesses b ON b.id = bk.business_id
   JOIN users u ON u.id = bk.traveller_id"""
 
@@ -166,7 +168,8 @@ def disputes(_: AdminUser, conn: Conn, tab: Literal["open", "decided"] = "open")
     c = conn.execute(
         """SELECT count(*) FILTER (WHERE dp.status IN ('open', 'answered'))::int AS open,
                   count(*) FILTER (WHERE dp.status = 'decided')::int AS decided,
-                  COALESCE(sum(bk.total_cents - bk.refund_cents) FILTER (WHERE dp.status IN ('open', 'answered')), 0)::int AS held
+                  COALESCE(sum(romoa_usd_cents(bk.total_cents - bk.refund_cents, bk.currency))
+                           FILTER (WHERE dp.status IN ('open', 'answered')), 0)::bigint AS held
            FROM disputes dp JOIN bookings bk ON bk.id = dp.booking_id"""
     ).fetchone()
     return {"held_cents": c["held"], "open": c["open"], "decided": c["decided"], "items": conn.execute(f"{DISPUTE_ROW} WHERE {where} LIMIT 100").fetchall()}
@@ -229,7 +232,7 @@ def decide(dispute_id: int, body: AdminDecideIn, admin: AdminUser, conn: Conn) -
     conn.execute(
         "SELECT decide_dispute(%s, %s, %s, %s, %s, %s)", (dispute_id, admin["id"], body.outcome, body.refund_cents, body.payer, body.note)
     )
-    back = _money(body.refund_cents) if body.refund_cents else "no refund"
+    back = _money(body.refund_cents, d["currency"]) if body.refund_cents else "no refund"
     _log(conn, admin, f"Decided {d['ref']}: {back}" + (" (paid by Romoa)" if body.refund_cents and body.payer == "romoa" else ""))
     people = conn.execute(
         """SELECT g.email AS g_email, g.full_name AS g_name, o.email AS o_email, o.full_name AS o_name
@@ -238,12 +241,12 @@ def decide(dispute_id: int, body: AdminDecideIn, admin: AdminUser, conn: Conn) -
         (d["booking_id"],),
     ).fetchone()
     money_line = (
-        f"Romoa is giving you back {_money(body.refund_cents)}. It goes back the way you paid and can take a few days to show."
+        f"Romoa is giving you back {_money(body.refund_cents, d['currency'])}. It goes back the way you paid and can take a few days to show."
         if body.refund_cents else "There is no refund for this booking."
     )
     send_notice(people["g_email"], people["g_name"], f"Our decision on booking {d['ref']}", f"{body.note}\n\n{money_line}")
     place_line = (
-        f"The guest gets {_money(body.refund_cents)} back" + (", paid by Romoa, so your payout stays the same." if body.payer == "romoa"
+        f"The guest gets {_money(body.refund_cents, d['currency'])} back" + (", paid by Romoa, so your payout stays the same." if body.payer == "romoa"
                                                              else ", so your payout for this booking drops by that amount.")
         if body.refund_cents else "There is no refund, so you are paid in full on the next payday."
     )
@@ -602,7 +605,10 @@ def send_alert(body: AlertIn, admin: AdminUser, conn: Conn) -> dict:
 
 # ---------- analytics ----------
 @router.get("/analytics", response_model=AdminAnalytics)
-def analytics(_: AdminUser, conn: Conn, days: Literal[7, 30, 90] = 30) -> dict:
+def analytics(_: AdminUser, conn: Conn, days: int = 30) -> dict:
+    # A plain number: from a web address it arrives as text ("30"), which a fixed list of numbers would refuse.
+    if days not in (7, 30, 90):
+        raise api_error(status.HTTP_422_UNPROCESSABLE_ENTITY, "bad_range", "Choose 7, 30 or 90 days.")
     since = date.today() - timedelta(days=days - 1)
     h = conn.execute(
         f"""SELECT (SELECT count(*) FROM users WHERE role = 'traveller')::int AS travellers,
@@ -686,8 +692,8 @@ def today(admin: AdminUser, conn: Conn) -> dict:
     ).fetchone()
     c = conn.execute(
         """SELECT (SELECT count(*) FROM disputes WHERE status IN ('open', 'answered'))::int AS disputes,
-                  (SELECT COALESCE(sum(k.total_cents - k.refund_cents), 0) FROM disputes d JOIN bookings k ON k.id = d.booking_id
-                   WHERE d.status IN ('open', 'answered'))::int AS held,
+                  (SELECT COALESCE(sum(romoa_usd_cents(k.total_cents - k.refund_cents, k.currency)), 0)
+                   FROM disputes d JOIN bookings k ON k.id = d.booking_id WHERE d.status IN ('open', 'answered'))::bigint AS held,
                   (SELECT count(*) FROM guest_reports WHERE outcome IS NULL)::int AS reports,
                   (SELECT floor(extract(epoch FROM now() - max(created_at)) / 3600)::int FROM guest_reports WHERE outcome IS NULL) AS report_hours,
                   (SELECT count(*) FROM businesses WHERE status = 'pending_review')::int AS waiting,

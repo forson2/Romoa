@@ -7,10 +7,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { api, mediaUrl } from '../../src/api';
 import { useAuth } from '../../src/auth';
+import { useRates } from '../../src/currency';
+import { type Fit, MONTHS, fitFor, fitTone } from '../../src/fit';
 import { money } from '../../src/format';
 import { INTEREST, SectionHead, countLabel, gradientFor, shadowBlue, shadowCard, shadowSoft, soonLabel } from '../../src/kit';
 import type { DestinationCard, Interest, Need } from '../../src/types';
-import { C, Chip, ErrorState, FadeIn, type IconName, PressableScale, Skeleton, T, smooth } from '../../src/ui';
+import { C, Chip, ErrorState, FadeIn, type IconName, PressableScale, Segmented, Skeleton, T, smooth } from '../../src/ui';
 import { useAsync } from '../../src/useAsync';
 
 const NEED_CHIPS: { key: Need; label: string }[] = [
@@ -32,22 +34,22 @@ const MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', '
   new Date().getMonth()
 ];
 
-function DestinationBig({ d, rank, picked }: { d: DestinationCard; rank: number; picked: Need[] }) {
+function DestinationBig({ d, rank, fit }: { d: DestinationCard; rank: number; fit: Fit }) {
   const g = gradientFor(d.slug, rank - 1);
   const soon = soonLabel(d);
-  const fit = soon
+  const stays = soon
     ? 'Places are joining now'
     : d.fit_count != null && d.fit_count > 0
       ? `${d.fit_count} ${d.fit_count === 1 ? 'stay fits' : 'stays fit'} you`
       : `${d.stay_count} ${d.stay_count === 1 ? 'stay' : 'stays'}`;
-  const meets = picked.length ? `✓ ${picked.map((p) => NEED_NAME[p] ?? p).join(' · ✓ ')}` : 'Pick your needs above to see how each place fits';
+  const tone = fitTone(fit.score);
   const good = d.interests[0] ? INTEREST[d.interests[0]].label.split(' ')[0] : '—';
   return (
     <PressableScale
       onPress={() => router.push(`/destination/${d.slug}`)}
       scaleTo={0.98}
       accessibilityRole="button"
-      accessibilityLabel={`${d.name}, ${d.country}. ${fit}`}
+      accessibilityLabel={`${d.name}, ${d.country}. ${fit.score}% fit for you. ${fit.reasons.join('. ')}`}
       style={[styles.big, shadowCard]}
     >
       <LinearGradient colors={g} start={{ x: 0.2, y: 0 }} end={{ x: 0.8, y: 1 }} style={styles.bigHero}>
@@ -83,7 +85,7 @@ function DestinationBig({ d, rank, picked }: { d: DestinationCard; rank: number;
         <View style={styles.between}>
           <View style={styles.fitPill}>
             <T size={12} weight="700" color={C.amberInk}>
-              {fit}
+              {stays}
             </T>
           </View>
           {d.from_price_cents != null && d.currency ? (
@@ -96,9 +98,30 @@ function DestinationBig({ d, rank, picked }: { d: DestinationCard; rank: number;
             </T>
           ) : null}
         </View>
-        <T size={13} weight="600" color={picked.length ? '#1E3A8A' : C.muted}>
-          {meets}
-        </T>
+        <View style={styles.fitRow}>
+          <View style={[styles.score, { backgroundColor: tone.bg }]}>
+            <T size={16} weight="700" color={tone.ink} style={{ lineHeight: 18 }}>
+              {fit.score}%
+            </T>
+            <T size={10} weight="700" color={tone.ink}>
+              FIT
+            </T>
+          </View>
+          <View style={{ flex: 1, gap: 3 }}>
+            <T size={13} weight="600" color={C.ink} lines={2}>
+              {fit.reasons.slice(0, 3).join(' · ')}
+            </T>
+            {fit.misses[0] ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                <Ionicons name="alert-circle-outline" size={13} color={C.amberInk} />
+                <T size={12} color={C.amberInk} lines={1} style={{ flex: 1 }}>
+                  {fit.misses[0]}
+                  {fit.misses.length > 1 ? ` (+${fit.misses.length - 1} more)` : ''}
+                </T>
+              </View>
+            ) : null}
+          </View>
+        </View>
         <View style={styles.factRow}>
           <View style={styles.fact}>
             <T size={11} weight="600" color={C.faint}>
@@ -149,7 +172,25 @@ export default function Explore() {
   }, [user?.needs.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const all = places.data ?? [];
-  const shown = useMemo(() => all.filter((d) => picked.every((p) => d.needs_available.includes(p))), [all, picked]);
+  // Every destination shows; the ones with stays that meet all your needs come first.
+  const meetsAll = (d: DestinationCard) => picked.every((p) => d.needs_available.includes(p));
+  const rates = useRates();
+  const [month, setMonth] = useState<number | null>(null);
+  const [order, setOrder] = useState<'trend' | 'fit'>('trend');
+  const fits = useMemo(() => {
+    const who = { interests: user?.interests ?? [], needs: picked, budget: user?.budget ?? null };
+    return new Map(all.map((d) => [d.slug, fitFor(d, who, month, rates?.usd_per ?? null)]));
+  }, [all, picked, month, rates, user?.interests, user?.budget]);
+  const fitOf = (d: DestinationCard) => fits.get(d.slug) as Fit;
+  // Trending: the server's order, with places that have stays for all your needs first. Best for you: highest fit first.
+  const shown = useMemo(
+    () =>
+      order === 'fit'
+        ? [...all].sort((a, b) => fitOf(b).score - fitOf(a).score)
+        : [...all.filter(meetsAll), ...all.filter((d) => !meetsAll(d))],
+    [all, picked, order, fits], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const matching = useMemo(() => all.filter(meetsAll).length, [all, picked]); // eslint-disable-line react-hooks/exhaustive-deps
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return [];
@@ -278,10 +319,41 @@ export default function Explore() {
       <View style={{ gap: 12 }}>
         <SectionHead
           title="Destinations"
-          sub={places.loading ? 'Loading…' : `${shown.length === 1 ? '1 place' : `${shown.length} places`} match your needs`}
+          sub={
+            places.loading
+              ? 'Loading…'
+              : `${all.length} ${all.length === 1 ? 'place' : 'places'}${picked.length ? ` · ${matching} with stays for your needs` : ''}`
+          }
           action="View on map"
           onAction={() => router.navigate('/map')}
         />
+        <View style={{ paddingHorizontal: 24 }}>
+          <Segmented<'trend' | 'fit'>
+            value={order}
+            onChange={(k) => {
+              smooth();
+              setOrder(k);
+            }}
+            options={[
+              { key: 'trend', label: 'Trending', icon: 'trending-up' },
+              { key: 'fit', label: 'Best for you', icon: 'sparkles-outline' },
+            ]}
+          />
+        </View>
+        <View style={{ gap: 6 }}>
+          <T size={12} weight="700" color={C.muted} style={{ paddingHorizontal: 24, letterSpacing: 0.4 }}>
+            GOING IN
+          </T>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 24 }}>
+            <Chip label="Any time" on={month == null} onPress={() => { smooth(); setMonth(null); }} />
+            {MONTHS.map((m, i) => (
+              <Chip key={m} label={m} on={month === i + 1} onPress={() => { smooth(); setMonth(month === i + 1 ? null : i + 1); }} />
+            ))}
+          </ScrollView>
+        </View>
+        <T size={12} weight="700" color={C.muted} style={{ paddingHorizontal: 24, letterSpacing: 0.4 }}>
+          YOUR NEEDS
+        </T>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 24 }}>
           {NEED_CHIPS.map((n) => (
             <Chip key={n.key} label={picked.includes(n.key) ? `✓ ${n.label}` : n.label} on={picked.includes(n.key)} tone="amber" onPress={() => toggle(n.key)} />
@@ -297,19 +369,19 @@ export default function Explore() {
             <ErrorState message={places.error.message} onRetry={() => places.reload()} />
           ) : shown.length ? (
             shown.map((d, i) => (
-              <FadeIn key={d.slug} index={i}>
-                <DestinationBig d={d} rank={all.indexOf(d) + 1} picked={picked} />
+              <FadeIn key={d.slug} index={Math.min(i, 5)}>
+                <DestinationBig d={d} rank={all.indexOf(d) + 1} fit={fitOf(d)} />
               </FadeIn>
             ))
           ) : (
             <FadeIn style={styles.none}>
-              <Ionicons name="funnel-outline" size={22} color={C.amberInk} />
+              <Ionicons name="compass-outline" size={22} color={C.amberInk} />
               <View style={{ flex: 1 }}>
                 <T size={15} weight="700">
-                  No place meets all of these yet
+                  No destinations yet
                 </T>
                 <T size={13} color={C.muted}>
-                  Untick one of your needs to see more destinations.
+                  Romoa is adding destinations now. Pull down to check again.
                 </T>
               </View>
             </FadeIn>
@@ -384,6 +456,8 @@ const styles = StyleSheet.create({
   bigCircle: { position: 'absolute', right: -50, top: -40, width: 170, height: 170, borderRadius: 85, backgroundColor: 'rgba(255,255,255,0.18)' },
   glassTag: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 9, height: 26, borderRadius: 13, backgroundColor: 'rgba(15,23,42,0.28)' },
   bigBody: { padding: 14, gap: 10 },
+  fitRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10, borderRadius: 16, backgroundColor: '#F8FAFC' },
+  score: { width: 54, height: 54, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   fitPill: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: 10, backgroundColor: C.amberSoft },
   factRow: { flexDirection: 'row', gap: 8 },
   fact: { flex: 1, padding: 9, borderRadius: 12, backgroundColor: '#F8FAFC', gap: 1, justifyContent: 'center' },

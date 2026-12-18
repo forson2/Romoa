@@ -1,11 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { api, errorMessage } from '../../src/api';
 import { Avatar, CheckIn, RequestCard, needsText } from '../../src/bizkit';
-import { cash, shortDates } from '../../src/business';
+import { cash, shortDates, useBiz } from '../../src/business';
 import { isoDate } from '../../src/format';
 import { Tag } from '../../src/kit';
 import type { GuestBooking } from '../../src/types';
@@ -43,6 +43,13 @@ export default function BizBookings() {
       setError(errorMessage(e));
     }
   }, []);
+  // New bookings arrived while this tab is open: show them without a pull.
+  const { counts } = useBiz();
+  const seenCount = useRef(counts.bookings);
+  useEffect(() => {
+    if (counts.bookings > seenCount.current) load();
+    seenCount.current = counts.bookings;
+  }, [counts.bookings, load]);
   useFocusEffect(
     useCallback(() => {
       load();

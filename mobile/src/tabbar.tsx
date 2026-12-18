@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Animated, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { C, Glass, type IconName, T, haptic } from './ui';
+import { C, Glass, type IconName, Nudge, T, haptic } from './ui';
 
 export interface TabMeta {
   label: string;
@@ -88,10 +88,14 @@ export function GlassTabBar({
               <View>
                 <TabIcon focused={focused} name={focused ? meta.iconOn : meta.icon} color={color} />
                 {badges?.[route.name] ? (
-                  <View style={styles.badge} accessibilityLabel={`${badges[route.name]} waiting`}>
-                    <T size={10} weight="700" color="#FFFFFF">
-                      {badges[route.name] > 9 ? '9+' : String(badges[route.name])}
-                    </T>
+                  <View style={styles.badgeSpot}>
+                    <Nudge count={badges[route.name]}>
+                      <View style={styles.badge} accessibilityLabel={`${badges[route.name]} waiting`}>
+                        <T size={10} weight="700" color="#FFFFFF">
+                          {badges[route.name] > 9 ? '9+' : String(badges[route.name])}
+                        </T>
+                      </View>
+                    </Nudge>
                   </View>
                 ) : null}
               </View>
@@ -111,10 +115,8 @@ const styles = StyleSheet.create({
   inner: { flex: 1, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 6 },
   indicator: { position: 'absolute', left: 6, top: 6, bottom: 6, borderRadius: 20, backgroundColor: C.soft },
   item: { flex: 1, height: '100%', alignItems: 'center', justifyContent: 'center', gap: 3 },
+  badgeSpot: { position: 'absolute', top: -5, right: -10 },
   badge: {
-    position: 'absolute',
-    top: -5,
-    right: -10,
     minWidth: 18,
     height: 18,
     paddingHorizontal: 4,

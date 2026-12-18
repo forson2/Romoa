@@ -2,10 +2,13 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Linking, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { Animated, Easing, Linking, Pressable, ScrollView, Share, StyleSheet, TextInput, View } from 'react-native';
 
 import { api, errorMessage } from '../src/api';
-import { Button, C, Card, ErrorState, FadeIn, H1, H3, Loading, Pill, PressableScale, RoundButton, Screen, T, haptic } from '../src/ui';
+import { useAuth } from '../src/auth';
+import { arrivedText, hereLink, sosText, textContacts } from '../src/safety';
+import type { SafetyContact } from '../src/types';
+import { Button, C, Card, ErrorState, FadeIn, H1, H3, Loading, Pill, PressableScale, RoundButton, Screen, T, haptic, useToast } from '../src/ui';
 import { useAsync } from '../src/useAsync';
 import { dialog } from '../src/dialog';
 
@@ -29,6 +32,18 @@ export default function Safety() {
   const [slug, setSlug] = useState<string | null>(params.place ?? null);
   const place = useAsync(() => (slug ? api.destination(slug) : Promise.resolve(null)), [slug]);
   const [sharing, setSharing] = useState(false);
+  const { user } = useAuth();
+  const contacts = user?.safety_contacts ?? [];
+  const placeName = place.data?.name ?? null;
+
+  const alertContacts = async () => {
+    if (!contacts.length) {
+      dialog('Add an emergency contact first', 'Add someone below, and SOS can text them where you are.');
+      return;
+    }
+    const link = await hereLink();
+    await textContacts(contacts, sosText(user?.full_name.split(' ')[0] ?? 'Your friend', placeName, link));
+  };
 
   useEffect(() => {
     if (params.place) setSlug(params.place);
@@ -54,13 +69,21 @@ export default function Safety() {
   const sosDone = () => {
     haptic.warning();
     const first = place.data?.emergency[0];
+    const textThem = contacts.length
+      ? [{ text: `Text my ${contacts.length === 1 ? 'contact' : `${contacts.length} contacts`} where I am`, onPress: () => alertContacts() }]
+      : [];
     if (!first) {
-      dialog('No local number yet', 'Choose where you are above to see local emergency numbers.');
+      dialog(
+        'No local number yet',
+        'Choose where you are above to see local emergency numbers.',
+        textThem.length ? [...textThem, { text: 'Close', style: 'cancel' as const }] : undefined,
+      );
       return;
     }
     dialog('Call for help?', `${first.label} in ${place.data?.name}: ${first.number}`, [
-      { text: 'Cancel', style: 'cancel' },
       { text: `Call ${first.number}`, style: 'destructive', onPress: () => call(first.number) },
+      ...textThem,
+      { text: 'Cancel', style: 'cancel' },
     ]);
   };
 
@@ -207,16 +230,151 @@ export default function Safety() {
         </FadeIn>
 
         <FadeIn index={5}>
-          <T size={13} color={C.faint} style={{ textAlign: 'center' }}>
-            Automatic alerts to your contacts and “I arrived safely” check-ins are coming in a later update.
-          </T>
+          <Contacts placeName={placeName} />
         </FadeIn>
       </View>
     </Screen>
   );
 }
 
+/** The people to text in an emergency, and the "I arrived safely" message. */
+function Contacts({ placeName }: { placeName: string | null }) {
+  const { user, updateProfile } = useAuth();
+  const toast = useToast();
+  const contacts = user?.safety_contacts ?? [];
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [sending, setSending] = useState(false);
+
+  const save = async (next: SafetyContact[], done: string) => {
+    setBusy(true);
+    try {
+      await updateProfile({ safety_contacts: next });
+      toast(done, 'ok');
+      return true;
+    } catch (e) {
+      dialog("Couldn't save", errorMessage(e));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const add = async () => {
+    const n = name.trim();
+    const p = phone.trim();
+    if (!n || !/^\+?[0-9][0-9 ()-]{5,22}$/.test(p)) {
+      dialog('Check the details', 'Add a name and a phone number, with the country code if they live abroad (like +254 700 123456).');
+      return;
+    }
+    if (await save([...contacts, { name: n, phone: p }], `${n} added`)) {
+      haptic.firm();
+      setName('');
+      setPhone('');
+      setAdding(false);
+    }
+  };
+
+  const remove = (c: SafetyContact) =>
+    dialog(`Remove ${c.name}?`, 'They won’t get your SOS or arrival messages any more.', [
+      { text: 'Keep', style: 'cancel' },
+      { text: 'Remove', style: 'destructive', onPress: () => save(contacts.filter((x) => x !== c), `${c.name} removed`) },
+    ]);
+
+  const arrived = async () => {
+    if (!contacts.length) {
+      setAdding(true);
+      return;
+    }
+    setSending(true);
+    try {
+      const link = await hereLink();
+      await textContacts(contacts, arrivedText(user?.full_name.split(' ')[0] ?? 'I', placeName, link));
+      haptic.success();
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <Card style={{ padding: 18, gap: 12 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <H3>Emergency contacts</H3>
+        <T size={13} color={C.faint} style={{ marginLeft: 'auto' }}>
+          {contacts.length} / 5
+        </T>
+      </View>
+      <T color={C.muted}>SOS can text them where you are, and you can tell them you arrived safely. Saved to your account.</T>
+      {contacts.map((c) => (
+        <View key={`${c.name}-${c.phone}`} style={styles.contact}>
+          <View style={styles.avatar}>
+            <T weight="700" color={C.primary}>
+              {c.name.slice(0, 1).toUpperCase()}
+            </T>
+          </View>
+          <View style={{ flex: 1 }}>
+            <T weight="700">{c.name}</T>
+            <T size={13} color={C.muted}>
+              {c.phone}
+            </T>
+          </View>
+          <PressableScale onPress={() => call(c.phone)} accessibilityLabel={`Call ${c.name}`} style={styles.round}>
+            <Ionicons name="call-outline" size={17} color={C.primary} />
+          </PressableScale>
+          <PressableScale onPress={() => remove(c)} accessibilityLabel={`Remove ${c.name}`} style={styles.round}>
+            <Ionicons name="close" size={17} color={C.muted} />
+          </PressableScale>
+        </View>
+      ))}
+      {adding ? (
+        <View style={{ gap: 8 }}>
+          <TextInput value={name} onChangeText={setName} placeholder="Name, like Mum" placeholderTextColor={C.faint} style={styles.input} autoCapitalize="words" accessibilityLabel="Contact name" />
+          <TextInput
+            value={phone}
+            onChangeText={setPhone}
+            placeholder="Phone, like +254 700 123456"
+            placeholderTextColor={C.faint}
+            keyboardType="phone-pad"
+            autoComplete="tel"
+            style={styles.input}
+            accessibilityLabel="Contact phone number"
+          />
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <View style={{ flex: 1 }}>
+              <Button title="Cancel" kind="ghost" onPress={() => setAdding(false)} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button title="Save" icon="checkmark" onPress={add} loading={busy} />
+            </View>
+          </View>
+        </View>
+      ) : contacts.length < 5 ? (
+        <Button title={contacts.length ? 'Add another contact' : 'Add a contact'} icon="person-add-outline" kind="ghost" onPress={() => setAdding(true)} />
+      ) : null}
+      <Button
+        title="I arrived safely"
+        icon="checkmark-circle-outline"
+        kind="dark"
+        onPress={arrived}
+        loading={sending}
+        disabled={!contacts.length}
+      />
+      {!contacts.length ? (
+        <T size={12} color={C.faint} style={{ textAlign: 'center' }}>
+          Add a contact to send “I arrived safely”.
+        </T>
+      ) : null}
+    </Card>
+  );
+}
+
 const styles = StyleSheet.create({
+  contact: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 4 },
+  avatar: { width: 38, height: 38, borderRadius: 19, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },
+  round: { width: 38, height: 38, borderRadius: 19, backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center' },
+  input: { height: 48, borderRadius: 14, borderWidth: 1, borderColor: C.line, paddingHorizontal: 14, fontSize: 15, color: C.ink, backgroundColor: C.white },
   pad: { paddingHorizontal: 20, gap: 18 },
   bleed: { marginHorizontal: -20 },
   chips: { paddingHorizontal: 20, gap: 8 },

@@ -19,6 +19,7 @@ from . import db
 from .config import get_settings
 from .errors import error_body, psycopg_error_handler
 from .routers import (
+    romoa_messages,
     admin,
     admin_destinations,
     admin_tools,
@@ -87,7 +88,7 @@ def create_app() -> FastAPI:
     app.add_exception_handler(psycopg.Error, psycopg_error_handler)
 
     for module in (auth, tools, destinations, stays, bookings, conversations, business, biz_tools, disputes, help, admin, admin_tools,
-                   admin_destinations, trips, memories):
+                   admin_destinations, trips, memories, romoa_messages):
         app.include_router(module.router)
     app.include_router(stays.services_router)
     # Uploaded memory photos. Names are long and random, so they can't be guessed.

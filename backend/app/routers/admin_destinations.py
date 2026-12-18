@@ -44,6 +44,12 @@ MONEY_NAMES = {
     "NGN": "Nigerian naira", "GHS": "Ghanaian cedi", "AED": "UAE dirham", "JPY": "Japanese yen", "EUR": "Euro",
     "GBP": "British pound", "USD": "US dollar", "TRY": "Turkish lira", "THB": "Thai baht", "IDR": "Indonesian rupiah",
     "MYR": "Malaysian ringgit", "INR": "Indian rupee", "MUR": "Mauritian rupee", "SCR": "Seychelles rupee",
+    "GEL": "Georgian lari", "ALL": "Albanian lek", "ISK": "Icelandic króna", "VND": "Vietnamese dong", "BRL": "Brazilian real",
+    "ARS": "Argentine peso", "MXN": "Mexican peso", "PEN": "Peruvian sol", "CAD": "Canadian dollar", "AUD": "Australian dollar",
+    "CHF": "Swiss franc", "CNY": "Chinese yuan", "KRW": "South Korean won", "SGD": "Singapore dollar", "PHP": "Philippine peso",
+    "XOF": "West African CFA franc", "XAF": "Central African CFA franc", "BWP": "Botswana pula", "NAD": "Namibian dollar",
+    "ZMW": "Zambian kwacha", "LKR": "Sri Lankan rupee", "NPR": "Nepalese rupee", "JOD": "Jordanian dinar", "OMR": "Omani rial",
+    "QAR": "Qatari riyal", "SAR": "Saudi riyal", "NZD": "New Zealand dollar", "COP": "Colombian peso", "CLP": "Chilean peso",
 }
 MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 MIN_PHOTOS = 5
@@ -116,7 +122,7 @@ def _checks(d: dict, photos: int, spots: int) -> list[dict]:
         {"key": "details", "label": "Best months, money and 3 local prices", "step": 3,
          "done": bool(d["months"] and d["currency"] and rows >= 3)},
         {"key": "emergency", "label": "Emergency numbers", "step": 3, "done": any(e["number"].strip() for e in d["emergency"])},
-        {"key": "spots", "label": "3 or more things to do", "step": 4, "done": spots >= 3},
+        {"key": "spots", "label": "3 or more things to do or photo spots", "step": 4, "done": spots >= 3},
         {"key": "opens", "label": "Opening date", "step": 1, "done": d["opens_on"] is not None, "optional": True},
     ]
 
@@ -130,6 +136,7 @@ def _detail(conn: Connection, slug: str) -> dict:
         "slug": d["slug"], "name": d["name"], "country": d["country"], "region": d["region"], "status": d["status"],
         "opens_on": d["opens_on"], "tagline": d["tagline"], "summary": d["summary"], "interests": d["interests"],
         "good_for": d["good_for"], "months": list(d["months"]) or parse_months(d["best_months"]), "lat": d["lat"], "lng": d["lng"], "safety": d["safety"],
+        "avoid_months": list(d["avoid_months"] or []), "day_cost": d["day_cost"] or None,
         **{field: know.get(label, "") for field, label in KNOW.items()},
         "currency": info.get("currency", ""),
         "per_usd": round(1 / rate, 2) if rate else None,
@@ -138,7 +145,7 @@ def _detail(conn: Connection, slug: str) -> dict:
         "shown_at": d["shown_at"], "live_at": d["live_at"], "announced_at": d["announced_at"],
     }
     out["spots"] = conn.execute(
-        "SELECT id, tag, name, note FROM places WHERE destination_id = %s AND kind = 'todo' ORDER BY id", (d["id"],)
+        "SELECT id, kind, tag, name, note, best_time, photo_url, lat, lng FROM places WHERE destination_id = %s AND kind IN ('todo', 'photo') ORDER BY kind DESC, id", (d["id"],)
     ).fetchall()
     out["photos"] = conn.execute(
         "SELECT id, url, caption, credit, position FROM destination_photos WHERE destination_id = %s ORDER BY position, id", (d["id"],)
@@ -199,33 +206,42 @@ def _save(conn: Connection, dest_id: int, body: AdminDestIn, old: dict | None) -
              tagline = %(tagline)s, summary = %(summary)s, interests = %(interests)s, good_for = %(good_for)s,
              months = %(months)s::smallint[], best_months = %(best)s, lat = %(lat)s, lng = %(lng)s, safety = %(safety)s,
              know = %(know)s, local_info = %(info)s, emergency = %(emergency)s, updated_at = now(),
+             avoid_months = %(avoid)s::smallint[], day_cost = %(day_cost)s,
              city = CASE WHEN city = '' OR city = %(old_name)s THEN %(name)s ELSE city END
            WHERE id = %(id)s""",
         {
             **body.model_dump(include={"name", "country", "region", "opens_on", "tagline", "summary", "interests", "good_for", "months",
                                        "lat", "lng", "safety"}),
             "best": best_months(body.months), "know": Jsonb(know), "info": Jsonb(info),
+            "avoid": body.avoid_months, "day_cost": Jsonb(body.day_cost.model_dump() if body.day_cost else {}),
             "emergency": Jsonb([e.model_dump() for e in body.emergency if e.label.strip()]),
             "old_name": old["name"] if old else "", "id": dest_id,
         },
     )
-    # Things to do: keep the map pins of spots that stay, new ones start at the destination's pin.
+    # Things to do and photo spots. A spot with its own pin goes there; otherwise it starts at the destination's pin
+    # (and keeps the pin it already has).
     keep = [s.id for s in body.spots if s.id]
-    conn.execute("DELETE FROM places WHERE destination_id = %s AND kind = 'todo' AND NOT (id = ANY(%s::int[]))", (dest_id, keep))
+    conn.execute("DELETE FROM places WHERE destination_id = %s AND kind IN ('todo', 'photo') AND NOT (id = ANY(%s::int[]))", (dest_id, keep))
     for s in body.spots:
         if s.id:
             conn.execute(
-                "UPDATE places SET tag = %s, name = %s, note = %s WHERE id = %s AND destination_id = %s AND kind = 'todo'",
-                (s.tag, s.name, s.note, s.id, dest_id),
+                """UPDATE places SET kind = %s, tag = %s, name = %s, note = %s, best_time = %s,
+                          photo_credit = CASE WHEN photo_url = %s THEN photo_credit ELSE '' END, photo_url = %s,
+                          lat = COALESCE(%s, lat), lng = COALESCE(%s, lng)
+                   WHERE id = %s AND destination_id = %s AND kind IN ('todo', 'photo')""",
+                (s.kind, s.tag, s.name, s.note, s.best_time, s.photo_url, s.photo_url, s.lat, s.lng, s.id, dest_id),
             )
-        elif body.lat is not None:
+        elif s.lat is not None or body.lat is not None:
             conn.execute(
-                """INSERT INTO places (destination_id, kind, tag, name, note, lat, lng) VALUES (%s, 'todo', %s, %s, %s, %s, %s)
-                   ON CONFLICT (destination_id, name) DO UPDATE SET tag = EXCLUDED.tag, note = EXCLUDED.note""",
-                (dest_id, s.tag, s.name, s.note, body.lat, body.lng),
+                """INSERT INTO places (destination_id, kind, tag, name, note, best_time, photo_url, lat, lng)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                   ON CONFLICT (destination_id, name) DO UPDATE SET kind = EXCLUDED.kind, tag = EXCLUDED.tag, note = EXCLUDED.note,
+                     best_time = EXCLUDED.best_time, photo_url = EXCLUDED.photo_url, lat = EXCLUDED.lat, lng = EXCLUDED.lng""",
+                (dest_id, s.kind, s.tag, s.name, s.note, s.best_time, s.photo_url,
+                 s.lat if s.lat is not None else body.lat, s.lng if s.lng is not None else body.lng),
             )
         else:
-            raise api_error(status.HTTP_422_UNPROCESSABLE_ENTITY, "needs_pin", "Add the place on the map before adding things to do.")
+            raise api_error(status.HTTP_422_UNPROCESSABLE_ENTITY, "needs_pin", "Add the place on the map before adding spots.")
 
 
 @router.post("", response_model=AdminDestDetail, status_code=status.HTTP_201_CREATED)

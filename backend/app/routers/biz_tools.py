@@ -366,8 +366,8 @@ def insights(user: BusinessUser, conn: Conn, listing_id: UUID, period: Literal["
            WHERE (b.id = %(id)s OR (b.status = 'verified' AND b.destination_id = %(dest)s AND romoa_is_stay(b.kind) = %(stay)s))""",
         {"id": listing_id, "dest": me["destination_id"], "stay": me["stay"]},
     ).fetchall()
-    mine = next(s for s in stats if s["id"] == listing_id)
-    peers = [s for s in stats if s["id"] != listing_id]
+    mine = next(s for s in stats if str(s["id"]) == str(listing_id))
+    peers = [s for s in stats if str(s["id"]) != str(listing_id)]
     area = conn.execute("SELECT name FROM destinations WHERE id = %s", (me["destination_id"],)).fetchone() if me["destination_id"] else None
     compare = []
     if len(peers) >= 2:

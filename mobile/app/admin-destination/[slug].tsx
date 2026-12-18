@@ -9,7 +9,7 @@ import { AdminBack, AdminScreen, Field, Label, O, OButton, OCard, OSeg, Pill, Ta
 import { api, errorMessage, mediaUrl } from '../../src/api';
 import { dialog } from '../../src/dialog';
 import { INTEREST } from '../../src/kit';
-import type { AdminDestDetail, AdminDestIn, DestStatus, GoodFor, Interest } from '../../src/types';
+import type { AdminDestDetail, AdminDestIn, AdminSpot, DestStatus, GoodFor, Interest } from '../../src/types';
 import { ErrorState, FadeIn, PressableScale, Scene, Skeleton, T, haptic, smooth, useToast } from '../../src/ui';
 
 const STEPS = ['Basics', 'Photos', 'Details', 'Top spots', 'Publish'];
@@ -35,6 +35,8 @@ const EMPTY: AdminDestIn = {
   interests: [],
   good_for: [],
   months: [],
+  avoid_months: [],
+  day_cost: null,
   lat: null,
   lng: null,
   weather: '',
@@ -65,6 +67,8 @@ const pick = (d: AdminDestDetail): AdminDestIn => ({
   interests: d.interests,
   good_for: d.good_for,
   months: d.months,
+  avoid_months: d.avoid_months ?? [],
+  day_cost: d.day_cost ?? null,
   lat: d.lat,
   lng: d.lng,
   weather: d.weather,
@@ -128,9 +132,23 @@ export default function DestinationEditor() {
       dialog('Name and country first', 'Give the destination a name and a country before going on.');
       return null;
     }
+    if (f.currency && f.currency.length !== 3) {
+      dialog('Check the money', 'Write the money as its 3-letter code, like KES, TZS or USD. Or leave it empty for now.');
+      return null;
+    }
+    const dc = f.day_cost ?? {};
+    const filled = [dc.budget, dc.mid, dc.comfort].filter((v) => v != null).length;
+    if (filled > 0 && filled < 3) {
+      dialog('Finish the daily costs', 'Fill all three daily costs (budget, mid-range and comfortable), or clear them all for now.');
+      return null;
+    }
+    if (filled === 3 && !((dc.budget as number) <= (dc.mid as number) && (dc.mid as number) <= (dc.comfort as number))) {
+      dialog('Check the daily costs', 'Budget should be the lowest and comfortable the highest.');
+      return null;
+    }
     setBusy(true);
     try {
-      const body = { ...f, emergency: f.emergency.filter((e) => e.label.trim()) };
+      const body = { ...f, day_cost: filled === 3 ? f.day_cost : null, emergency: f.emergency.filter((e) => e.label.trim()) };
       const x = slug ? await api.admin.saveDestination(slug, body) : await api.admin.createDestination(body);
       setSlug(x.slug);
       setD(x);
@@ -480,6 +498,60 @@ function Photos({ d, onChange }: { d: AdminDestDetail; onChange: (x: AdminDestDe
 }
 
 // ---------- 3. details ----------
+function DayCostFields({ f, set }: { f: AdminDestIn; set: (p: Partial<AdminDestIn>) => void }) {
+  const dc = f.day_cost ?? {};
+  const [txt, setTxt] = useState({
+    budget: dc.budget != null ? String(dc.budget) : '',
+    mid: dc.mid != null ? String(dc.mid) : '',
+    comfort: dc.comfort != null ? String(dc.comfort) : '',
+  });
+  const change = (k: 'budget' | 'mid' | 'comfort', v: string) => {
+    const t = { ...txt, [k]: v.replace(/[^0-9.,]/g, '') };
+    setTxt(t);
+    const parsed = { budget: num(t.budget), mid: num(t.mid), comfort: num(t.comfort) };
+    const any = Object.values(parsed).some((x) => x != null);
+    set({ day_cost: any ? Object.fromEntries(Object.entries(parsed).filter(([, x]) => x != null)) : null });
+  };
+  const vals = [num(txt.budget), num(txt.mid), num(txt.comfort)];
+  const filled = vals.filter((v) => v != null).length;
+  const order = filled === 3 && !((vals[0] as number) <= (vals[1] as number) && (vals[1] as number) <= (vals[2] as number));
+  const usd = (v: number | null) => (v != null && f.per_usd ? `≈ $${Math.round(v / f.per_usd).toLocaleString('en-US')}` : undefined);
+  const hint = order ? 'Budget should be the lowest, comfortable the highest' : filled && filled < 3 ? 'Fill all three, or leave all empty' : undefined;
+  return (
+    <View style={{ gap: 8 }}>
+      <Label>A DAY HERE COSTS{f.currency ? ` · IN ${f.currency}` : ''}</Label>
+      <T size={12} color={O.muted}>
+        Per person for food, getting around and a few things to do. Not the stay.
+      </T>
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        {(
+          [
+            ['budget', 'BUDGET'],
+            ['mid', 'MID-RANGE'],
+            ['comfort', 'COMFORTABLE'],
+          ] as const
+        ).map(([k, label], i) => (
+          <Field
+            key={k}
+            style={{ flex: 1 }}
+            label={label}
+            value={txt[k]}
+            onChangeText={(v) => change(k, v)}
+            keyboardType="decimal-pad"
+            placeholder={['3500', '9000', '20000'][i]}
+            hint={usd(vals[i])}
+          />
+        ))}
+      </View>
+      {hint ? (
+        <T size={12} weight="600" color={O.amber}>
+          {hint}
+        </T>
+      ) : null}
+    </View>
+  );
+}
+
 function Details({ f, set }: { f: AdminDestIn; set: (p: Partial<AdminDestIn>) => void }) {
   const [item, setItem] = useState('');
   const [low, setLow] = useState('');
@@ -504,34 +576,52 @@ function Details({ f, set }: { f: AdminDestIn; set: (p: Partial<AdminDestIn>) =>
   return (
     <OCard style={{ padding: 18, gap: 16 }}>
       <Section title="Know before you go" sub="Shown as Key facts and in Local tips." />
-      <Label>BEST MONTHS TO GO</Label>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' }}>
+        <Label>WHEN TO GO</Label>
+        <T size={12} color={O.muted}>
+          Tap: best → skip → plain
+        </T>
+      </View>
       <View style={styles.months}>
         {MONTHS.map((m, i) => {
-          const on = f.months.includes(i + 1);
+          const mo = i + 1;
+          const avoid = f.avoid_months ?? [];
+          const state = f.months.includes(mo) ? 'best' : avoid.includes(mo) ? 'skip' : 'plain';
+          const next = () =>
+            state === 'plain'
+              ? set({ months: [...f.months, mo].sort((a, b) => a - b) })
+              : state === 'best'
+                ? set({ months: f.months.filter((x) => x !== mo), avoid_months: [...avoid, mo].sort((a, b) => a - b) })
+                : set({ avoid_months: avoid.filter((x) => x !== mo) });
+          const look = { best: [O.greenBg, O.green], skip: [O.redBg, O.red], plain: [O.fill, O.muted] }[state];
           return (
             <PressableScale
               key={m}
               haptic="select"
-              onPress={() => set({ months: toggle(f.months, i + 1).sort((a, b) => a - b) })}
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: on }}
-              accessibilityLabel={m}
+              onPress={next}
+              accessibilityRole="button"
+              accessibilityLabel={`${m}: ${state === 'best' ? 'best month' : state === 'skip' ? 'month to skip' : 'okay month'}. Tap to change.`}
               outerStyle={{ width: '15%', flexGrow: 1 }}
-              style={[styles.month, { backgroundColor: on ? O.greenBg : O.fill }]}
+              style={[styles.month, { backgroundColor: look[0] }]}
             >
-              <T size={12} weight="700" color={on ? O.green : O.muted}>
+              <T size={12} weight="700" color={look[1]}>
                 {m}
               </T>
+              {state !== 'plain' ? (
+                <T size={9} weight="700" color={look[1]}>
+                  {state === 'best' ? 'BEST' : 'SKIP'}
+                </T>
+              ) : null}
             </PressableScale>
           );
         })}
       </View>
       <View style={{ flexDirection: 'row', gap: 10 }}>
-        <Field style={{ flex: 1 }} label="WEATHER" value={f.weather} onChangeText={(v) => set({ weather: v })} placeholder="27–31°, dry" />
-        <Field style={{ flex: 1 }} label="PLUGS" value={f.plugs} onChangeText={(v) => set({ plugs: v })} placeholder="Type G" />
+        <Field style={{ flex: 1 }} label="WEATHER" value={f.weather} onChangeText={(v) => set({ weather: v.slice(0, 200) })} placeholder="27–31°, dry" />
+        <Field style={{ flex: 1 }} label="PLUGS" value={f.plugs} onChangeText={(v) => set({ plugs: v.slice(0, 200) })} placeholder="Type G" />
       </View>
       <View style={{ flexDirection: 'row', gap: 10 }}>
-        <Field style={{ flex: 1 }} label="MONEY" value={f.currency} onChangeText={(v) => set({ currency: v.toUpperCase().slice(0, 3) })} placeholder="KES" autoCapitalize="characters" />
+        <Field style={{ flex: 1 }} label="MONEY" value={f.currency} onChangeText={(v) => set({ currency: v.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3) })} placeholder="KES" autoCapitalize="characters" hint={f.currency && f.currency.length !== 3 ? '3 letters, like KES or USD' : undefined} />
         <Field
           style={{ flex: 1 }}
           label="1 USD ="
@@ -543,12 +633,13 @@ function Details({ f, set }: { f: AdminDestIn; set: (p: Partial<AdminDestIn>) =>
           placeholder="129"
           keyboardType="decimal-pad"
         />
-        <Field style={{ flex: 1.2 }} label="PAY WITH" value={f.pay_with} onChangeText={(v) => set({ pay_with: v })} placeholder="Card, cash, mobile money" />
+        <Field style={{ flex: 1.2 }} label="PAY WITH" value={f.pay_with} onChangeText={(v) => set({ pay_with: v.slice(0, 200) })} placeholder="Card, cash, mobile money" />
       </View>
       <View style={{ flexDirection: 'row', gap: 10 }}>
-        <Field style={{ flex: 1 }} label="LANGUAGE" value={f.language} onChangeText={(v) => set({ language: v })} placeholder="Swahili, English" />
-        <Field style={{ flex: 1 }} label="SAY HELLO" value={f.hello} onChangeText={(v) => set({ hello: v })} placeholder="Jambo" />
+        <Field style={{ flex: 1 }} label="LANGUAGE" value={f.language} onChangeText={(v) => set({ language: v.slice(0, 200) })} placeholder="Swahili, English" />
+        <Field style={{ flex: 1 }} label="SAY HELLO" value={f.hello} onChangeText={(v) => set({ hello: v.slice(0, 200) })} placeholder="Jambo" />
       </View>
+      <DayCostFields f={f} set={set} />
       <Field label="GETTING THERE" value={f.getting_there} onChangeText={(v) => set({ getting_there: v.slice(0, 200) })} multiline placeholder="Nearest airport and how long it takes" />
       <Field label="VISA AND ENTRY" value={f.entry} onChangeText={(v) => set({ entry: v.slice(0, 200) })} multiline placeholder="What most travellers need to enter" />
       <Label>SAFETY RIGHT NOW</Label>
@@ -627,61 +718,234 @@ function Details({ f, set }: { f: AdminDestIn; set: (p: Partial<AdminDestIn>) =>
 }
 
 // ---------- 4. top spots ----------
+// Things to do, and photo spots: a place with an example photo, so travellers know the shot they can get there.
+const SHOT_TIMES = ['Sunrise', 'Morning', 'Midday', 'Afternoon', 'Sunset', 'Night'];
+
 function Spots({ f, set, hasPin }: { f: AdminDestIn; set: (p: Partial<AdminDestIn>) => void; hasPin: boolean }) {
+  const toast = useToast();
+  const [type, setType] = useState<'todo' | 'photo'>('todo');
   const [kind, setKind] = useState(KINDS[0]);
   const [name, setName] = useState('');
   const [note, setNote] = useState('');
+  const [best, setBest] = useState('');
+  const [photo, setPhoto] = useState('');
+  const [pin, setPin] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const [editing, setEditing] = useState<number | null>(null); // which spot is in the form, or null for a new one
+
+  const m = pin.match(/(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)/);
+  const pinOk = !!m && Math.abs(Number(m[1])) <= 90 && Math.abs(Number(m[2])) <= 180;
+  const pinBad = pin.trim() !== '' && !pinOk;
+
+  const pick = async () => {
+    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) return toast('Allow photo access to add the example photo', 'info');
+    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7, base64: true, allowsEditing: true, aspect: [4, 3] });
+    const a = res.assets?.[0];
+    if (res.canceled || !a?.base64) return;
+    const ct = a.mimeType === 'image/png' ? 'image/png' : a.mimeType === 'image/webp' ? 'image/webp' : 'image/jpeg';
+    setUploading(true);
+    try {
+      const up = await api.uploadAny(a.base64, ct);
+      setPhoto(up.url);
+      haptic.firm();
+    } catch (e) {
+      toast(errorMessage(e), 'error');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const reset = () => {
+    setEditing(null);
+    setName('');
+    setNote('');
+    setBest('');
+    setPhoto('');
+    setPin('');
+  };
+
+  /** Put a spot in the form to change it. */
+  const edit = (i: number) => {
+    const s = f.spots[i];
+    haptic.tap();
+    setEditing(i);
+    setType(s.kind === 'photo' ? 'photo' : 'todo');
+    if (s.kind !== 'photo') setKind(KINDS.includes(s.tag) ? s.tag : KINDS[0]);
+    setName(s.name);
+    setNote(s.note);
+    setBest(s.best_time ?? '');
+    setPhoto(s.photo_url ?? '');
+    setPin(s.kind === 'photo' && s.lat != null && s.lng != null ? `${s.lat}, ${s.lng}` : '');
+  };
+
+  const canAdd = name.trim().length >= 2 && (hasPin || pinOk) && !pinBad && !uploading && (type === 'todo' || !!photo);
+  const add = () => {
+    const spot: AdminSpot =
+      type === 'photo'
+        ? {
+            kind: 'photo',
+            tag: 'Photo spot',
+            name: name.trim(),
+            note: note.trim(),
+            best_time: best,
+            photo_url: photo,
+            lat: pinOk ? Number(m![1]) : null,
+            lng: pinOk ? Number(m![2]) : null,
+          }
+        : { kind: 'todo', tag: kind, name: name.trim(), note: note.trim(), best_time: '', photo_url: '', lat: null, lng: null };
+    if (editing != null) {
+      const old = f.spots[editing];
+      // Keep its id so the same spot is changed, and keep a to-do's pin where it is.
+      const kept: AdminSpot = { ...spot, id: old.id, ...(spot.kind === 'todo' ? { lat: old.lat ?? null, lng: old.lng ?? null } : {}) };
+      set({ spots: f.spots.map((x, j) => (j === editing ? kept : x)) });
+      toast(`${kept.name} changed. Save to keep it.`, 'ok');
+    } else set({ spots: [...f.spots, spot] });
+    haptic.firm();
+    reset();
+  };
+
+  const photos = f.spots.filter((s) => s.kind === 'photo').length;
   return (
     <OCard style={{ padding: 18, gap: 14 }}>
-      <Section title="Top things to do" sub="The spots travellers will want to see. Add 3 or more." />
+      <Section
+        title="Top spots"
+        sub={`Things to do, and photo spots with an example shot. Add 3 or more.${photos ? ` · ${photos} photo spot${photos > 1 ? 's' : ''}` : ''}`}
+      />
       {!hasPin ? (
         <View style={[styles.well, { backgroundColor: O.amberBg }]}>
           <T size={13} color={O.amber} weight="600">
-            Add the place on the map (step 1) first, so these show on the map too.
+            Add the place on the map (step 1) first, or give each spot its own pin.
           </T>
         </View>
       ) : null}
       {f.spots.map((s, i) => (
-        <View key={`${s.id ?? 'new'}-${i}`} style={[styles.well, { flexDirection: 'row', alignItems: 'center', gap: 12 }]}>
+        <Pressable
+          key={`${s.id ?? 'new'}-${i}`}
+          onPress={() => edit(i)}
+          accessibilityRole="button"
+          accessibilityLabel={`Change ${s.name}`}
+          style={[styles.well, { flexDirection: 'row', alignItems: 'center', gap: 12 }, editing === i ? styles.spotEditing : null]}
+        >
+          {s.kind === 'photo' && s.photo_url ? (
+            <Image source={{ uri: mediaUrl(s.photo_url) }} style={styles.spotThumb} accessibilityIgnoresInvertColors />
+          ) : null}
           <View style={{ flex: 1, gap: 2 }}>
             <T size={12} weight="700" color={O.blue}>
-              {s.tag || 'Thing to do'}
+              {s.kind === 'photo' ? `Photo spot${s.best_time ? ` · best at ${s.best_time.toLowerCase()}` : ''}` : s.tag || 'Thing to do'}
             </T>
             <T size={15} weight="700">
               {s.name}
             </T>
             {s.note ? (
-              <T size={13} color={O.muted}>
+              <T size={13} color={O.muted} lines={2}>
                 {s.note}
               </T>
             ) : null}
           </View>
-          <Pressable onPress={() => set({ spots: f.spots.filter((_, j) => j !== i) })} accessibilityRole="button" accessibilityLabel={`Remove ${s.name}`} hitSlop={8} style={styles.x}>
+          <Pressable onPress={() => edit(i)} accessibilityRole="button" accessibilityLabel={`Change ${s.name}`} hitSlop={8} style={styles.x}>
+            <Ionicons name="pencil" size={15} color={O.blue} />
+          </Pressable>
+          <Pressable
+            onPress={() => {
+              set({ spots: f.spots.filter((_, j) => j !== i) });
+              if (editing === i) reset();
+              else if (editing != null && editing > i) setEditing(editing - 1);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={`Remove ${s.name}`}
+            hitSlop={8}
+            style={styles.x}
+          >
             <Ionicons name="close" size={18} color={O.muted} />
           </Pressable>
-        </View>
+        </Pressable>
       ))}
-      <View style={styles.addSpot}>
+      <View style={[styles.addSpot, editing != null ? { borderStyle: 'solid', borderColor: O.blue } : null]}>
         <T size={14} weight="700">
-          Add a spot
+          {editing != null ? `Change ${f.spots[editing]?.name ?? 'spot'}` : 'Add a spot'}
         </T>
-        <View style={styles.wrap}>
-          {KINDS.map((k) => (
-            <Pill key={k} small label={k} on={kind === k} onPress={() => setKind(k)} />
-          ))}
-        </View>
-        <Field label="NAME" value={name} onChangeText={setName} placeholder="e.g. Kongo Mosque" />
-        <Field label="ONE LINE" value={note} onChangeText={(v) => setNote(v.slice(0, 200))} placeholder="e.g. 16th-century mosque by the river mouth" />
-        <OButton
-          label="Add spot"
-          icon="add"
-          disabled={name.trim().length < 2 || !hasPin}
-          onPress={() => {
-            set({ spots: [...f.spots, { tag: kind, name: name.trim(), note: note.trim() }] });
-            setName('');
-            setNote('');
-          }}
+        <OSeg
+          value={type}
+          onChange={(v) => setType(v as 'todo' | 'photo')}
+          options={[
+            { key: 'todo', label: 'Thing to do' },
+            { key: 'photo', label: 'Photo spot' },
+          ]}
         />
+        {type === 'photo' ? (
+          <Pressable onPress={pick} disabled={uploading} accessibilityRole="button" accessibilityLabel={photo ? 'Change the example photo' : 'Add the example photo'} style={styles.shotPick}>
+            {photo ? (
+              <>
+                <Image source={{ uri: mediaUrl(photo) }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors />
+                <View style={styles.shotChange}>
+                  <Ionicons name="refresh" size={13} color="#fff" />
+                  <T size={12} weight="700" color="#fff">
+                    Change photo
+                  </T>
+                </View>
+              </>
+            ) : (
+              <View style={{ alignItems: 'center', gap: 6 }}>
+                <Ionicons name={uploading ? 'cloud-upload-outline' : 'camera-outline'} size={26} color={O.blue} />
+                <T size={14} weight="700" color={O.blue}>
+                  {uploading ? 'Uploading…' : 'Add the example photo'}
+                </T>
+                <T size={12} color={O.muted} style={{ textAlign: 'center' }}>
+                  A real shot taken from this spot, so travellers see what they can get.
+                </T>
+              </View>
+            )}
+          </Pressable>
+        ) : (
+          <View style={styles.wrap}>
+            {KINDS.map((k) => (
+              <Pill key={k} small label={k} on={kind === k} onPress={() => setKind(k)} />
+            ))}
+          </View>
+        )}
+        <Field
+          label="NAME"
+          value={name}
+          onChangeText={setName}
+          placeholder={type === 'photo' ? 'e.g. Fort Jesus walls at golden hour' : 'e.g. Kongo Mosque'}
+        />
+        <Field
+          label={type === 'photo' ? 'TIP FOR THE SHOT' : 'ONE LINE'}
+          value={note}
+          onChangeText={(v) => setNote(v.slice(0, 200))}
+          placeholder={type === 'photo' ? 'e.g. Stand by the cannon and face the old town' : 'e.g. 16th-century mosque by the river mouth'}
+        />
+        {type === 'photo' ? (
+          <>
+            <Label>BEST TIME</Label>
+            <View style={styles.wrap}>
+              {SHOT_TIMES.map((t) => (
+                <Pill key={t} small label={t} on={best === t} onPress={() => setBest(best === t ? '' : t)} />
+              ))}
+            </View>
+            <Field
+              label="WHERE TO STAND"
+              value={pin}
+              onChangeText={setPin}
+              placeholder="-4.0626, 39.6794"
+              keyboardType="numbers-and-punctuation"
+              hint={pinBad ? 'Two numbers, like -4.0626, 39.6794' : pinOk ? '✓ Its own pin on the map' : 'Optional. Empty = the destination’s pin.'}
+            />
+          </>
+        ) : null}
+        <OButton
+          label={editing != null ? 'Save changes' : type === 'photo' ? 'Add photo spot' : 'Add spot'}
+          icon={editing != null ? 'checkmark' : 'add'}
+          disabled={!canAdd}
+          onPress={add}
+        />
+        {editing != null ? <OButton label="Cancel" tone="soft" onPress={reset} /> : null}
+        {type === 'photo' && !photo && name.trim().length >= 2 ? (
+          <T size={12} color={O.muted}>
+            A photo spot needs its example photo.
+          </T>
+        ) : null}
       </View>
     </OCard>
   );
@@ -868,6 +1132,31 @@ const styles = StyleSheet.create({
   month: { minHeight: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   priceRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 },
   line: { borderTopWidth: 1, borderTopColor: O.line },
+  spotEditing: { borderWidth: 2, borderColor: O.blue },
+  spotThumb: { width: 56, height: 56, borderRadius: 12, backgroundColor: O.white },
+  shotPick: {
+    height: 170,
+    borderRadius: 16,
+    overflow: 'hidden',
+    borderWidth: 1.5,
+    borderColor: O.blueLine,
+    backgroundColor: O.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 16,
+  },
+  shotChange: {
+    position: 'absolute',
+    right: 10,
+    bottom: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: 'rgba(15,23,42,0.6)',
+  },
   x: { width: 30, height: 30, borderRadius: 15, backgroundColor: O.white, alignItems: 'center', justifyContent: 'center' },
   input: { minHeight: 48, borderRadius: 14, backgroundColor: O.fill, paddingHorizontal: 12, fontSize: 15, color: O.ink },
   addSpot: { padding: 14, borderRadius: 16, borderWidth: 2, borderStyle: 'dashed', borderColor: O.blueLine, gap: 12 },

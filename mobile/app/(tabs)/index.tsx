@@ -3,7 +3,7 @@ import * as Location from 'expo-location';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, Image, Linking, RefreshControl, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Animated, Easing, Image, Linking, Platform, RefreshControl, ScrollView, StyleSheet, TextInput, View, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AlertBanner } from '../../src/ComingSoon';
@@ -13,7 +13,7 @@ import { addDays, dayName, hhmm, isoDate, money, parseDate, shortDate } from '..
 import { SectionHead, countLabel, dateRange, daysUntil, gradientFor, haversine, serviceMeta, shadowBlue, shadowCard, shadowSoft, soonLabel } from '../../src/kit';
 import { checklist, todayIndex, useTrips } from '../../src/trips';
 import type { Booking, DestinationCard, Interest, PlanItem, SavedItem, TripDetail } from '../../src/types';
-import { C, FadeIn, type IconName, PressableScale, Skeleton, T, haptic, smooth, useToast } from '../../src/ui';
+import { C, FadeIn, haptic, type IconName, Nudge, PressableScale, Skeleton, smooth, T, useToast } from '../../src/ui';
 import { useAsync } from '../../src/useAsync';
 import { type DayWeather, forecast } from '../../src/weather';
 
@@ -29,7 +29,11 @@ const CARD_GAP = 14;
 const LIVE = (b: Booking) => !['cancelled', 'refunded', 'expired'].includes(b.status);
 const PAID = (b: Booking) => ['held', 'checked_in', 'completed'].includes(b.status);
 
-const TREND_CHIPS: { key: 'you' | 'top' | Interest; label: string }[] = [
+/** How many trending destinations Home shows. Explore has them all. */
+const TRENDING_ON_HOME = 8;
+
+const TREND_CHIPS: { key: 'trend' | 'you' | 'top' | Interest; label: string }[] = [
+  { key: 'trend', label: '🔥 Trending' },
   { key: 'you', label: 'For you' },
   { key: 'top', label: '★ Top rated' },
   { key: 'beach', label: 'Beaches' },
@@ -410,13 +414,19 @@ function TrendCard({ d, rank, x, index }: { d: DestinationCard; rank: number; x:
 }
 
 function Trending({ places, interests }: { places: DestinationCard[]; interests: Interest[] }) {
-  const [chip, setChip] = useState<'you' | 'top' | Interest>('you');
+  const [chip, setChip] = useState<'trend' | 'you' | 'top' | Interest>('trend');
   const x = useRef(new Animated.Value(0)).current;
+  // The server sends destinations in trending order; Home shows only the top ones.
   const list = useMemo(() => {
-    if (chip === 'top') return [...places].sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0) || b.rating_count - a.rating_count);
-    if (chip !== 'you') return places.filter((d) => d.interests.includes(chip));
-    const score = (d: DestinationCard) => d.interests.filter((i) => interests.includes(i)).length;
-    return [...places].sort((a, b) => score(b) - score(a));
+    let out: DestinationCard[];
+    if (chip === 'trend') out = places;
+    else if (chip === 'top') out = [...places].filter((d) => d.rating_count > 0).sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0) || b.rating_count - a.rating_count);
+    else if (chip !== 'you') out = places.filter((d) => d.interests.includes(chip));
+    else {
+      const score = (d: DestinationCard) => d.interests.filter((i) => interests.includes(i)).length;
+      out = [...places].sort((a, b) => score(b) - score(a));
+    }
+    return out.slice(0, TRENDING_ON_HOME);
   }, [chip, places, interests]);
 
   return (
@@ -451,10 +461,21 @@ function Trending({ places, interests }: { places: DestinationCard[]; interests:
               <TrendCard d={d} index={i} x={x} rank={chip === 'top' ? i + 1 : places.indexOf(d) + 1} />
             </FadeIn>
           ))}
+          {places.length > list.length ? (
+            <PressableScale onPress={() => router.navigate('/explore')} accessibilityRole="button" style={styles.seeAllCard}>
+              <Ionicons name="compass-outline" size={28} color={C.primary} />
+              <T size={15} weight="700" color={C.primary} style={{ textAlign: 'center' }}>
+                See all {places.length}
+              </T>
+              <T size={12} color={C.muted} style={{ textAlign: 'center' }}>
+                destinations in Explore
+              </T>
+            </PressableScale>
+          ) : null}
         </Animated.ScrollView>
       ) : (
         <View style={[styles.emptyRow, { marginHorizontal: 24 }]}>
-          <T color={C.muted}>No destinations for this yet. More are coming.</T>
+          <T color={C.muted}>{chip === 'top' ? 'No ratings yet. Travellers rate places after their trip.' : 'No destinations for this yet. More are coming.'}</T>
         </View>
       )}
     </View>
@@ -513,7 +534,7 @@ function YourPlan({ trip, weather, startDay }: { trip: TripDetail; weather: DayW
         action="All plans"
         onAction={() => router.navigate('/profile')}
       />
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 24 }}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, paddingHorizontal: 24, paddingTop: 2, paddingBottom: 10 }}>
         {Array.from({ length: trip.day_count }, (_, i) => {
           const on = i === day;
           const wx = wxFor(i);
@@ -529,11 +550,14 @@ function YourPlan({ trip, weather, startDay }: { trip: TripDetail; weather: DayW
               accessibilityState={{ selected: on }}
               style={[styles.dayChip, on ? styles.dayChipOn : null]}
             >
-              <T size={11} weight="600" color={on ? C.edge : '#64748B'}>
-                {[start ? dayName(addDays(start, i)) : null, wx ? `${wx.icon} ${wx.high}°` : null].filter(Boolean).join(' · ') || ' '}
+              <T size={12} weight="600" color={on ? 'rgba(255,255,255,0.85)' : C.muted}>
+                {start ? dayName(addDays(start, i)) : ' '}
               </T>
-              <T size={14} weight="700" color={on ? C.white : C.ink}>
+              <T size={16} weight="700" color={on ? C.white : C.ink}>
                 Day {i + 1}
+              </T>
+              <T size={12} weight="600" color={on ? 'rgba(255,255,255,0.9)' : C.muted}>
+                {wx ? `${wx.icon} ${wx.high}°` : ' '}
               </T>
             </PressableScale>
           );
@@ -988,7 +1012,8 @@ export default function Home() {
   const alerts = useAsync(() => api.myAlerts().catch(() => []), [user?.id]);
   const unread = (notes.data ?? []).filter((n) => n.unread).length;
   const convos = useAsync(() => api.conversations().catch(() => []), []);
-  const newMessages = (convos.data ?? []).reduce((n, c) => n + c.unread, 0);
+  // Unread guest-place chats, plus messages from Romoa not opened yet (they're in the notifications too).
+  const newMessages = (convos.data ?? []).reduce((n, c) => n + c.unread, 0) + (notes.data ?? []).filter((n) => n.unread && n.kind === 'romoa').length;
 
   // Refresh when coming back to Home (the first visit already loads).
   const firstFocus = useRef(true);
@@ -1003,6 +1028,17 @@ export default function Home() {
       notes.reload(true);
       convos.reload(true);
       alerts.reload(true);
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []),
+  );
+  // While Home is open, check every 20 seconds for replies and news, so the bell and chat badges update by themselves.
+  useFocusEffect(
+    useCallback(() => {
+      const t = setInterval(() => {
+        notes.reload(true);
+        convos.reload(true);
+      }, 20_000);
+      return () => clearInterval(t);
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []),
   );
@@ -1054,7 +1090,9 @@ export default function Home() {
             accessibilityLabel={newMessages ? `Messages, ${newMessages} new` : 'Messages'}
             style={styles.bell}
           >
-            <Ionicons name="chatbubble-ellipses-outline" size={20} color={C.ink} />
+            <Nudge count={newMessages}>
+              <Ionicons name="chatbubble-ellipses-outline" size={20} color={C.ink} />
+            </Nudge>
             {newMessages ? (
               <View style={[styles.bellBadge, { backgroundColor: C.primary }]}>
                 <T size={10} weight="700" color={C.white} style={{ lineHeight: 13 }}>
@@ -1069,7 +1107,9 @@ export default function Home() {
             accessibilityLabel={unread ? `Notifications, ${unread} new` : 'Notifications'}
             style={styles.bell}
           >
-            <Ionicons name="notifications-outline" size={20} color={C.ink} />
+            <Nudge count={unread}>
+              <Ionicons name="notifications-outline" size={20} color={C.ink} />
+            </Nudge>
             {unread ? (
               <View style={styles.bellBadge}>
                 <T size={10} weight="700" color={C.white} style={{ lineHeight: 13 }}>
@@ -1278,12 +1318,30 @@ const styles = StyleSheet.create({
   trend: { width: CARD_W, height: 300, borderRadius: 26, overflow: 'hidden' },
   trendCircle: { position: 'absolute', width: 220, height: 220, borderRadius: 110, right: -90, top: -80, backgroundColor: 'rgba(255,255,255,0.16)' },
   trendShade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 170 },
+  seeAllCard: { width: 140, alignSelf: 'stretch', borderRadius: 24, borderWidth: 1.5, borderColor: C.line, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', gap: 6, padding: 12 },
   rank: { position: 'absolute', top: 14, left: 14, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 11, backgroundColor: 'rgba(234,88,12,0.92)' },
   trendText: { position: 'absolute', left: 16, right: 16, bottom: 16, gap: 6 },
   ratingPill: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 10, backgroundColor: 'rgba(15,23,42,0.45)' },
   fitPill: { alignSelf: 'flex-start', paddingHorizontal: 9, paddingVertical: 5, borderRadius: 10, backgroundColor: C.amberSoft },
-  dayChip: { height: 48, paddingHorizontal: 12, borderRadius: 14, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' },
-  dayChipOn: { backgroundColor: C.ink, borderColor: C.ink },
+  dayChip: {
+    width: 78,
+    paddingVertical: 10,
+    borderRadius: 20,
+    backgroundColor: C.white,
+    borderWidth: 1.5,
+    borderColor: C.line,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+  },
+  dayChipOn: {
+    backgroundColor: C.primary,
+    borderColor: C.primary,
+    ...Platform.select<ViewStyle>({
+      ios: { shadowColor: C.primary, shadowOpacity: 0.3, shadowRadius: 8, shadowOffset: { width: 0, height: 6 } },
+      default: { elevation: 4 },
+    }),
+  },
   wx: { marginHorizontal: 24, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 16, backgroundColor: C.soft, flexDirection: 'row', alignItems: 'center', gap: 10 },
   wxWarn: { backgroundColor: C.amberSoft },
   planCard: { marginHorizontal: 24, paddingHorizontal: 16, paddingTop: 6, borderRadius: 22, backgroundColor: C.white, borderWidth: 1, borderColor: C.line },

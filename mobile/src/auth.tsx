@@ -33,6 +33,8 @@ interface AuthState {
   verifyEmail: (code: string) => Promise<User>;
   resendCode: () => Promise<CodeSent>;
   changeEmail: (email: string) => Promise<User>;
+  /** Forgot password, step 2: the emailed code and a new password. Signs you in. */
+  resetPassword: (email: string, code: string, password: string) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -169,6 +171,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return next;
   }, []);
 
+  const resetPassword = useCallback(
+    async (email: string, code: string, password: string) => {
+      const out = await api.resetPassword(email, code, password);
+      await adopt(out.access_token, out.user);
+    },
+    [adopt],
+  );
+
   const value = useMemo<AuthState>(
     () => ({
       ready,
@@ -186,8 +196,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       verifyEmail,
       resendCode,
       changeEmail,
+      resetPassword,
     }),
-    [ready, user, adminStep, guestNeeds, signIn, adminVerify, adminResend, cancelAdmin, signUp, signOut, setNeeds, updateProfile, verifyEmail, resendCode, changeEmail],
+    [ready, user, adminStep, guestNeeds, signIn, adminVerify, adminResend, cancelAdmin, signUp, signOut, setNeeds, updateProfile, verifyEmail, resendCode, changeEmail, resetPassword],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

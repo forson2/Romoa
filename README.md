@@ -52,7 +52,8 @@ python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\
 pip install -r requirements-dev.txt
 cp .env.example .env                      # then set ROMOA_JWT_SECRET to a long random value
 python -m app.migrate                     # create the tables
-python -m app.seed                        # sample destinations, stays and demo sign-ins
+python -m app.seed --demo                 # made-up sample data for testing (remove: python -m app.clean_demo --yes)
+python -m app.add_destinations --yes     # 24 real destinations worldwide, with open-licence photos from Wikimedia Commons
 python -m app.make_admin you+admin@example.com "Your Name"   # your admin account (asks for its password)
 uvicorn app.main:app --reload --host 0.0.0.0     # --host lets your phone reach it
 ```

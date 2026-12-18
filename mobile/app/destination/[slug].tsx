@@ -2,15 +2,17 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useRef, useState } from 'react';
-import { Animated, Image, Keyboard, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Animated, Image, Keyboard, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AlertBanner, ComingSoon } from '../../src/ComingSoon';
 import { api, errorMessage, mediaUrl } from '../../src/api';
 import { useAuth } from '../../src/auth';
+import { useApprox, useRates } from '../../src/currency';
+import { BUDGET_WORD, MONTHS, MONTHS_LONG, type MonthKind, dayUsd, fitFor, fitTone, monthKind } from '../../src/fit';
 import { KIND, money, needInfo } from '../../src/format';
 import { INTEREST, SPOT, SectionHead, TRAVELLER, ago, countLabel, gradientFor, serviceMeta, shadowCard, shadowSoft } from '../../src/kit';
-import type { BusinessKind, Comment, ServiceCard, TravellerType } from '../../src/types';
+import type { BusinessKind, Comment, DayCost, DestinationDetail, DestPhoto, ServiceCard, TravellerType, User } from '../../src/types';
 import { C, Chip, ErrorState, FadeIn, Glass, Loading, PressableScale, RoundButton, T, haptic, smooth, useToast } from '../../src/ui';
 import { useAsync } from '../../src/useAsync';
 
@@ -22,6 +24,296 @@ const FILTERS: { key: TravellerType; label: string }[] = [
   { key: 'solo', label: 'Solo women' },
   { key: 'access', label: 'Step-free' },
 ];
+
+/** The destination's photos: swipe through them. Each shows who took it, as open licences ask. */
+function HeroPhotos({ photos, name }: { photos: DestPhoto[]; name: string }) {
+  const { width } = useWindowDimensions();
+  const [at, setAt] = useState(0);
+  const p = photos[Math.min(at, photos.length - 1)];
+  const line = [p?.caption, p?.credit ? `Photo: ${p.credit.replace(/^Photo:\s*/i, '')}` : ''].filter(Boolean).join(' · ');
+  return (
+    <View style={StyleSheet.absoluteFill}>
+      <ScrollView
+        horizontal
+        pagingEnabled
+        showsHorizontalScrollIndicator={false}
+        onMomentumScrollEnd={(e) => setAt(Math.round(e.nativeEvent.contentOffset.x / Math.max(1, width)))}
+        accessibilityLabel={`Photos of ${name}, ${photos.length} in all`}
+      >
+        {photos.map((x) => (
+          <Image
+            key={x.id}
+            source={{ uri: mediaUrl(x.url) }}
+            style={{ width, height: '100%' }}
+            resizeMode="cover"
+            accessibilityLabel={x.caption || `${name}`}
+            accessibilityIgnoresInvertColors
+          />
+        ))}
+      </ScrollView>
+      <LinearGradient pointerEvents="none" colors={['rgba(2,6,23,0.35)', 'transparent', 'transparent', 'rgba(2,6,23,0.45)']} style={StyleSheet.absoluteFill} />
+      <View pointerEvents="none" style={styles.heroFoot}>
+        {line ? (
+          <T size={10} color="rgba(255,255,255,0.9)" lines={1} style={{ flex: 1 }}>
+            {line}
+          </T>
+        ) : (
+          <View style={{ flex: 1 }} />
+        )}
+        {photos.length > 1 ? (
+          <View style={{ flexDirection: 'row', gap: 4 }}>
+            {photos.slice(0, 8).map((x, i) => (
+              <View key={x.id} style={[styles.heroDot, i === at ? styles.heroDotOn : null]} />
+            ))}
+          </View>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+// ---------- is it right for you? ----------
+function RightForYou({ d, user }: { d: DestinationDetail; user: User }) {
+  const rates = useRates();
+  const month = new Date().getMonth() + 1;
+  const fit = fitFor(d, { interests: user.interests, needs: user.needs, budget: user.budget }, month, rates?.usd_per ?? null);
+  const tone = fitTone(fit.score);
+  const kind = monthKind(d, month);
+  const great = (d.months ?? []).map((m) => MONTHS[m - 1]).join(', ');
+  type Line = { ok: 'yes' | 'no' | 'maybe'; text: string };
+  const lines: Line[] = [];
+
+  const moods = user.interests.filter((i) => d.interests.includes(i));
+  if (user.interests.length)
+    lines.push(moods.length
+      ? { ok: 'yes', text: `Matches your moods: ${moods.map((i) => INTEREST[i].label.split(' ')[0]).join(', ')}` }
+      : { ok: 'maybe', text: `Not your usual moods: it's more ${d.interests.slice(0, 2).map((i) => INTEREST[i].label.split(' ')[0].toLowerCase()).join(' and ')}` });
+  for (const n of user.needs) {
+    const ok = d.needs_available.includes(n);
+    lines.push({ ok: ok ? 'yes' : 'no', text: ok ? `${needInfo(n).label}: ${needInfo(n).met.toLowerCase()} at stays here` : `${needInfo(n).label}: no stay here confirms it yet` });
+  }
+  lines.push(
+    kind === 'great'
+      ? { ok: 'yes', text: `${MONTHS_LONG[month - 1]} is one of the best months to go` }
+      : kind === 'avoid'
+        ? { ok: 'no', text: `${MONTHS_LONG[month - 1]} is a month to skip. Best: ${great}` }
+        : { ok: 'maybe', text: `${MONTHS_LONG[month - 1]} is ${kind === 'good' ? 'a good' : 'an okay'} time. Best: ${great}` },
+  );
+  if (user.budget) {
+    const tier = ({ low: 'budget', mid: 'mid', high: 'comfort' } as const)[user.budget];
+    const usd = dayUsd(d, tier, rates?.usd_per ?? null);
+    if (usd != null) {
+      const limit = { low: 50, mid: 120, high: Infinity }[user.budget];
+      lines.push({ ok: usd <= limit ? 'yes' : 'maybe', text: `${usd <= limit ? 'Fits' : 'Pricey for'} ${BUDGET_WORD[user.budget]}: about $${Math.round(usd)} a day, not counting your stay` });
+    }
+  }
+  lines.push(
+    d.safety === 'avoid'
+      ? { ok: 'no', text: 'Romoa advises against travel here right now' }
+      : d.safety === 'care'
+        ? { ok: 'maybe', text: 'Take extra care: keep valuables out of sight, use ride apps at night' }
+        : { ok: 'yes', text: 'No special safety warnings from Romoa' },
+  );
+  const ICON = { yes: ['checkmark-circle', C.green], no: ['close-circle', '#B45309'], maybe: ['alert-circle', '#D97706'] } as const;
+
+  return (
+    <View style={styles.fitBox}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <View style={[styles.fitScore, { backgroundColor: tone.bg }]}>
+          <T size={20} weight="700" color={tone.ink} style={{ lineHeight: 22 }}>
+            {fit.score}%
+          </T>
+          <T size={10} weight="700" color={tone.ink}>
+            FIT
+          </T>
+        </View>
+        <View style={{ flex: 1 }}>
+          <T size={17} weight="700" color="#1E3A8A">
+            Is it right for you?
+          </T>
+          <T size={12} color={C.muted}>
+            From your moods, needs, budget and this month
+          </T>
+        </View>
+      </View>
+      <View style={{ gap: 8 }}>
+        {lines.map((l) => (
+          <View key={l.text} style={styles.fitItem}>
+            <Ionicons name={ICON[l.ok][0]} size={17} color={ICON[l.ok][1]} />
+            <T size={13} color={C.ink} style={{ flex: 1, lineHeight: 18 }}>
+              {l.text}
+            </T>
+          </View>
+        ))}
+      </View>
+      {!user.interests.length || !user.budget ? (
+        <PressableScale onPress={() => router.push('/needs')} accessibilityRole="link" style={{ alignSelf: 'flex-start', minHeight: 32, justifyContent: 'center' }}>
+          <T size={13} weight="700" color={C.primary}>
+            Add your moods and budget for a better match
+          </T>
+        </PressableScale>
+      ) : null}
+    </View>
+  );
+}
+
+// ---------- when to go ----------
+const MONTH_LOOK: Record<MonthKind, { bg: string; ink: string; word: string }> = {
+  great: { bg: '#16A34A', ink: '#FFFFFF', word: 'Great' },
+  good: { bg: '#BBF7D0', ink: '#14532D', word: 'Good' },
+  ok: { bg: '#E2E8F0', ink: '#475569', word: 'Okay' },
+  avoid: { bg: '#FECACA', ink: '#991B1B', word: 'Skip' },
+};
+
+function WhenToGo({ d, weather }: { d: DestinationDetail; weather?: string }) {
+  const now = new Date().getMonth() + 1;
+  const [pick, setPick] = useState(now);
+  const k = monthKind(d, pick);
+  const note = {
+    great: 'One of the best months: the weather is at its best.',
+    good: 'A good month, often with fewer people than the best months.',
+    ok: 'An okay month. Check the weather before you book.',
+    avoid: 'A month to skip: rains, heat or many places closed.',
+  }[k];
+  return (
+    <View style={{ gap: 10 }}>
+      <SectionHead title="When to go" sub={d.best_months ? `Best ${d.best_months}` : undefined} pad={0} />
+      <View style={styles.whenCard}>
+        <View style={styles.monthRow} accessibilityRole="tablist">
+          {MONTHS.map((m, i) => {
+            const kind = monthKind(d, i + 1);
+            const look = MONTH_LOOK[kind];
+            const on = pick === i + 1;
+            return (
+              <PressableScale
+                key={m}
+                haptic="select"
+                onPress={() => setPick(i + 1)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: on }}
+                accessibilityLabel={`${MONTHS_LONG[i]}: ${look.word}${i + 1 === now ? ', this month' : ''}`}
+                outerStyle={{ flex: 1 }}
+                style={[styles.monthCell, { backgroundColor: look.bg }, on ? styles.monthOn : null]}
+              >
+                <T size={10} weight="700" color={look.ink}>
+                  {m.slice(0, 1)}
+                </T>
+              </PressableScale>
+            );
+          })}
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <View style={[styles.monthTag, { backgroundColor: MONTH_LOOK[k].bg }]}>
+            <T size={12} weight="700" color={MONTH_LOOK[k].ink}>
+              {MONTH_LOOK[k].word}
+            </T>
+          </View>
+          <T size={14} weight="700">
+            {MONTHS_LONG[pick - 1]}
+            {pick === now ? ' · this month' : ''}
+          </T>
+        </View>
+        <T size={13} color={C.muted}>
+          {note}
+        </T>
+        {weather ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Ionicons name="partly-sunny-outline" size={15} color={C.muted} />
+            <T size={12} color={C.muted} style={{ flex: 1 }}>
+              {weather}
+            </T>
+          </View>
+        ) : null}
+        <View style={styles.legend}>
+          {(['great', 'good', 'ok', 'avoid'] as MonthKind[]).map((x) => (
+            <View key={x} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <View style={[styles.legendDot, { backgroundColor: MONTH_LOOK[x].bg }]} />
+              <T size={11} color={C.muted}>
+                {MONTH_LOOK[x].word}
+              </T>
+            </View>
+          ))}
+        </View>
+      </View>
+    </View>
+  );
+}
+
+// ---------- a day here costs ----------
+function DayCostCard({ d }: { d: DestinationDetail }) {
+  const approx = useApprox();
+  const rates = useRates();
+  const { user } = useAuth();
+  const cur = d.local_currency as string;
+  const mine = user?.budget ? ({ low: 'budget', mid: 'mid', high: 'comfort' } as const)[user.budget] : null;
+  const tiers: { key: keyof DayCost; label: string; sub: string; icon: string }[] = [
+    { key: 'budget', label: 'Budget', sub: 'Street food, buses', icon: 'wallet-outline' },
+    { key: 'mid', label: 'Mid-range', sub: 'Restaurants, taxis, a tour', icon: 'restaurant-outline' },
+    { key: 'comfort', label: 'Comfortable', sub: 'Nice dinners, guided days', icon: 'sparkles-outline' },
+  ];
+  const second = (tier: keyof DayCost, local: number) => {
+    const a = approx(Math.round(local * 100), cur);
+    if (a) return a;
+    const usd = cur !== 'USD' ? dayUsd(d, tier, rates?.usd_per ?? null) : null;
+    return usd != null ? `≈ $${Math.round(usd)}` : null;
+  };
+  return (
+    <View style={{ gap: 10 }}>
+      <SectionHead title="A day here costs about" sub="Per person, not counting your stay" pad={0} />
+      <View style={styles.costCard}>
+        {tiers.map((t, i) => {
+          const v = d.day_cost?.[t.key];
+          if (v == null) return null;
+          const on = mine === t.key;
+          const other = second(t.key, v);
+          return (
+            <View
+              key={t.key}
+              style={[styles.costRow, i > 0 ? styles.costLine : null, on ? styles.costOn : null]}
+              accessibilityLabel={`${t.label}: ${money(Math.round(v * 100), cur)} a day${other ? `, ${other}` : ''}${on ? ', your budget' : ''}`}
+            >
+              <View style={[styles.costIcon, on ? { backgroundColor: C.primary } : null]}>
+                <Ionicons name={t.icon as never} size={18} color={on ? C.white : C.primary} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <T size={14} weight="700">
+                    {t.label}
+                  </T>
+                  {on ? (
+                    <View style={styles.youTag}>
+                      <T size={10} weight="700" color={C.white}>
+                        YOUR BUDGET
+                      </T>
+                    </View>
+                  ) : null}
+                </View>
+                <T size={12} color={C.muted}>
+                  {t.sub}
+                </T>
+              </View>
+              <View style={{ alignItems: 'flex-end' }}>
+                <T size={16} weight="700" style={{ letterSpacing: -0.3 }}>
+                  {money(Math.round(v * 100), cur)}
+                </T>
+                {other ? (
+                  <T size={11} color={C.muted}>
+                    {other}
+                  </T>
+                ) : null}
+              </View>
+            </View>
+          );
+        })}
+      </View>
+      {d.from_price_cents != null && d.currency ? (
+        <T size={12} color={C.muted}>
+          Stays here from {money(d.from_price_cents, d.currency)} a night.
+        </T>
+      ) : null}
+    </View>
+  );
+}
 
 export default function DestinationScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
@@ -85,7 +377,8 @@ export default function DestinationScreen() {
   const wanted = user?.needs ?? [];
   const fitStays = (extra.data?.stays ?? []).filter((s) => s.fit != null && s.fit >= 60).slice(0, 3);
   const staysToShow = fitStays.length ? fitStays : (extra.data?.stays ?? []).slice(0, 3);
-  const todo = (extra.data?.places ?? []).filter((p) => p.kind !== 'quiet').slice(0, 6);
+  const shots = (extra.data?.places ?? []).filter((p) => p.kind === 'photo' && p.photo_url).slice(0, 8);
+  const todo = (extra.data?.places ?? []).filter((p) => p.kind !== 'quiet' && !(p.kind === 'photo' && p.photo_url)).slice(0, 6);
 
   const toggleLike = async () => {
     const on = !isLiked;
@@ -181,7 +474,9 @@ export default function DestinationScreen() {
       >
         <Animated.View style={[{ height: HERO }, heroStyle]}>
           <LinearGradient colors={g} start={{ x: 0.2, y: 0 }} end={{ x: 0.8, y: 1 }} style={StyleSheet.absoluteFill} />
-          {d.cover_url ? (
+          {d.photos && d.photos.length ? (
+            <HeroPhotos photos={d.photos} name={d.name} />
+          ) : d.cover_url ? (
             <Image source={{ uri: mediaUrl(d.cover_url) }} style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />
           ) : (
             <>
@@ -246,34 +541,9 @@ export default function DestinationScreen() {
             </View>
           </FadeIn>
 
-          {wanted.length ? (
-            <FadeIn index={1} style={styles.fitBox}>
-              <View style={styles.between}>
-                <T size={16} weight="700" color="#1E3A8A">
-                  Why it fits you
-                </T>
-                <View style={styles.amber}>
-                  <T size={12} weight="700" color={C.amberInk}>
-                    {d.fit_count ? `${d.fit_count} ${d.fit_count === 1 ? 'stay scores' : 'stays score'} 100` : 'No full match yet'}
-                  </T>
-                </View>
-              </View>
-              <View style={styles.fitGrid}>
-                {wanted.map((n) => {
-                  const ok = d.needs_available.includes(n);
-                  return (
-                    <View key={n} style={styles.fitItem}>
-                      <Ionicons name={ok ? 'checkmark-circle' : 'close-circle'} size={16} color={ok ? C.green : '#B45309'} />
-                      <T size={13} color={ok ? C.ink : C.muted} style={{ flex: 1 }}>
-                        {ok ? needInfo(n).met : needInfo(n).unmet}
-                      </T>
-                    </View>
-                  );
-                })}
-              </View>
-              <T size={12} color={C.muted}>
-                From what the stays confirm and the needs you picked
-              </T>
+          {user ? (
+            <FadeIn index={1}>
+              <RightForYou d={d} user={user} />
             </FadeIn>
           ) : null}
 
@@ -306,6 +576,60 @@ export default function DestinationScreen() {
               <Ionicons name="chevron-forward" size={16} color={C.redDark} />
             </PressableScale>
           </FadeIn>
+
+          {d.months?.length ? (
+            <FadeIn index={2}>
+              <WhenToGo d={d} weather={know('Weather')} />
+            </FadeIn>
+          ) : null}
+
+          {d.day_cost?.budget && d.local_currency ? (
+            <FadeIn index={2}>
+              <DayCostCard d={d} />
+            </FadeIn>
+          ) : null}
+
+          {shots.length ? (
+            <FadeIn index={3} style={{ gap: 10 }}>
+              <SectionHead title="Photo spots" action="See on map" onAction={() => router.navigate({ pathname: '/map', params: { dest: d.slug, cat: 'photo' } })} pad={0} />
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.bleed} contentContainerStyle={styles.hRow}>
+                {shots.map((p) => (
+                  <PressableScale
+                    key={p.id}
+                    onPress={() => router.navigate({ pathname: '/map', params: { dest: d.slug, focus: `place:${p.id}` } })}
+                    accessibilityLabel={`${p.name}, photo spot${p.best_time ? `, best at ${p.best_time}` : ''}`}
+                    style={[styles.shot, shadowSoft]}
+                  >
+                    <Image source={{ uri: mediaUrl(p.photo_url) }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityIgnoresInvertColors />
+                    <LinearGradient colors={['transparent', 'rgba(2,6,23,0.78)']} style={StyleSheet.absoluteFill} />
+                    {p.best_time ? (
+                      <View style={styles.shotTime}>
+                        <Ionicons name="sunny-outline" size={11} color={C.white} />
+                        <T size={11} weight="700" color={C.white}>
+                          {p.best_time}
+                        </T>
+                      </View>
+                    ) : null}
+                    <View style={{ position: 'absolute', left: 12, right: 12, bottom: 12, gap: 2 }}>
+                      <T size={14} weight="700" color={C.white} lines={2}>
+                        {p.name}
+                      </T>
+                      {p.note ? (
+                        <T size={11} color="rgba(255,255,255,0.85)" lines={1}>
+                          {p.note}
+                        </T>
+                      ) : null}
+                      {p.photo_credit ? (
+                        <T size={9} color="rgba(255,255,255,0.65)" lines={1}>
+                          Photo: {p.photo_credit}
+                        </T>
+                      ) : null}
+                    </View>
+                  </PressableScale>
+                ))}
+              </ScrollView>
+            </FadeIn>
+          ) : null}
 
           {todo.length ? (
             <FadeIn index={3} style={{ gap: 10 }}>
@@ -545,6 +869,9 @@ export default function DestinationScreen() {
 const styles = StyleSheet.create({
   sun: { position: 'absolute', right: 48, top: '30%', width: 64, height: 64, borderRadius: 32, backgroundColor: '#FFF7ED', opacity: 0.85 },
   hill: { position: 'absolute', width: 340, height: 300, borderRadius: 170, backgroundColor: 'rgba(255,255,255,0.35)' },
+  heroFoot: { position: 'absolute', left: 16, right: 16, bottom: 42, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  heroDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.5)' },
+  heroDotOn: { width: 16, backgroundColor: '#fff' },
   tags: { position: 'absolute', left: 20, right: 20, flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   glassTag: { paddingHorizontal: 10, height: 28, borderRadius: 14, backgroundColor: 'rgba(15,23,42,0.3)', justifyContent: 'center' },
   sheet: { marginTop: -30, borderTopLeftRadius: 30, borderTopRightRadius: 30, backgroundColor: C.page, padding: 20, paddingTop: 22, gap: 24 },
@@ -552,6 +879,20 @@ const styles = StyleSheet.create({
   likeRow: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', minHeight: 40, paddingHorizontal: 12, borderRadius: 20, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, marginTop: 4 },
   rateRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6, padding: 12, borderRadius: 18, backgroundColor: C.white, borderWidth: 1, borderColor: C.line },
   starBtn: { width: 34, height: 40, alignItems: 'center', justifyContent: 'center' },
+  fitScore: { width: 62, height: 62, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  whenCard: { padding: 14, borderRadius: 20, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, gap: 10 },
+  monthRow: { flexDirection: 'row', gap: 4 },
+  monthCell: { height: 40, borderRadius: 10, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: 'transparent' },
+  monthOn: { borderColor: C.ink },
+  monthTag: { paddingHorizontal: 9, paddingVertical: 3, borderRadius: 8 },
+  legend: { flexDirection: 'row', gap: 12, flexWrap: 'wrap' },
+  legendDot: { width: 10, height: 10, borderRadius: 3 },
+  costCard: { borderRadius: 20, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, overflow: 'hidden' },
+  costRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 12 },
+  costLine: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.line },
+  costOn: { backgroundColor: C.soft },
+  costIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },
+  youTag: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, backgroundColor: C.primary },
   fitBox: { padding: 14, borderRadius: 20, backgroundColor: C.soft, borderWidth: 1, borderColor: C.softLine, gap: 10 },
   amber: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 9, backgroundColor: C.amberSoft },
   fitGrid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 8 },
@@ -563,6 +904,19 @@ const styles = StyleSheet.create({
   hRow: { paddingHorizontal: 20, gap: 10, paddingBottom: 6 },
   hRowChips: { paddingHorizontal: 20, gap: 8 },
   todo: { width: 150, padding: 12, borderRadius: 18, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, gap: 4 },
+  shot: { width: 190, height: 230, borderRadius: 20, overflow: 'hidden', backgroundColor: '#E2E8F0' },
+  shotTime: {
+    position: 'absolute',
+    top: 10,
+    left: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: 'rgba(15,23,42,0.55)',
+  },
   todoIcon: { width: 34, height: 34, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   stay: { flexDirection: 'row', gap: 12, padding: 10, borderRadius: 20, backgroundColor: C.white, borderWidth: 1, borderColor: C.line },
   stayTile: { width: 76, height: 76, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },

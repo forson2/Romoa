@@ -14,11 +14,11 @@ const ALL: Record<string, TabMeta> = {
 const STAFF: Record<string, TabMeta> = { index: ALL.index, bookings: ALL.bookings, inbox: ALL.inbox };
 
 function BizTabs() {
-  const { me } = useBiz();
+  const { me, counts } = useBiz();
   const owner = me?.is_owner ?? true;
   const tabs = owner ? ALL : STAFF;
   return (
-    <Tabs screenOptions={{ headerShown: false, animation: 'shift' }} tabBar={(props) => <GlassTabBar {...props} tabs={tabs} base="/business" />}>
+    <Tabs screenOptions={{ headerShown: false, animation: 'shift' }} tabBar={(props) => <GlassTabBar {...props} tabs={tabs} base="/business" badges={{ inbox: counts.messages, bookings: counts.bookings }} />}>
       <Tabs.Screen name="index" />
       <Tabs.Screen name="listings" options={owner ? undefined : { href: null }} />
       <Tabs.Screen name="bookings" />

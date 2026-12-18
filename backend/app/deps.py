@@ -20,7 +20,7 @@ Conn = Annotated[Connection[DictRow], Depends(get_conn)]
 # Columns returned for "the signed-in user" everywhere (matches schemas.UserOut).
 USER_COLS = (
     "id, email, full_name, phone, role, needs, (email_verified_at IS NOT NULL) AS email_verified, "
-    "interests, budget, business_name, business_kind, city, admin_level, created_at"
+    "interests, budget, business_name, business_kind, city, admin_level, created_at, prefs, safety_contacts"
 )
 
 

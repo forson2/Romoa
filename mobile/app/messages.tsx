@@ -6,7 +6,8 @@ import { Image, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react
 import { api, errorMessage, mediaUrl } from '../src/api';
 import { avatarColor } from '../src/business';
 import { ago } from '../src/kit';
-import type { Conversation, ConversationTag } from '../src/types';
+import { FromRomoa } from '../src/FromRomoa';
+import type { Conversation, ConversationTag, RomoaMessage } from '../src/types';
 import { C, Card, Empty, ErrorState, FadeIn, H1, PressableScale, RoundButton, Screen, Skeleton, T, smooth } from '../src/ui';
 
 type Tab = 'all' | 'unread' | ConversationTag;
@@ -19,6 +20,7 @@ const TAG: Record<ConversationTag, { label: string; bg: string; ink: string }> =
 
 export default function Messages() {
   const [list, setList] = useState<Conversation[] | null>(null);
+  const [romoa, setRomoa] = useState<RomoaMessage[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('all');
   const [q, setQ] = useState('');
@@ -27,9 +29,10 @@ export default function Messages() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const l = await api.conversations();
+      const [l, r] = await Promise.all([api.conversations(), api.romoaMessages().catch(() => [] as RomoaMessage[])]);
       smooth();
       setList(l);
+      setRomoa(r);
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -41,7 +44,9 @@ export default function Messages() {
   );
 
   const all: Conversation[] = list ?? [];
-  const unread = all.reduce((n, c) => n + c.unread, 0);
+  const romoaNew = romoa.filter((m) => !m.read).length;
+  const unread = all.reduce((n, c) => n + c.unread, 0) + romoaNew;
+  const romoaShown = tab === 'all' ? romoa : tab === 'unread' ? romoa.filter((m) => !m.read) : [];
   const needle = q.trim().toLowerCase();
   const shown = all.filter(
     (c) =>
@@ -73,7 +78,7 @@ export default function Messages() {
           <View style={{ flex: 1 }}>
             <H1>Messages</H1>
             <T size={13} color={C.muted}>
-              {unread ? `${unread} new from places you contacted` : 'All caught up'}
+              {unread ? `${unread} new message${unread === 1 ? '' : 's'}` : 'All caught up'}
             </T>
           </View>
         </FadeIn>
@@ -103,6 +108,8 @@ export default function Messages() {
             );
           })}
         </ScrollView>
+
+        {!needle ? <FromRomoa items={romoaShown} /> : null}
 
         {error && !list ? (
           <ErrorState message={error} onRetry={load} />
