@@ -31,9 +31,10 @@ const g = (key: string, label: string, step: boolean, rows: string): TagGroup =>
 });
 
 export const TAG_GROUPS: TagGroup[] = [
-  g('type', 'What kind of place', true, `beach 🏖️ Beaches|island 🏝️ Islands|mountain 🏔️ Mountains|city 🏙️ Cities|park 🌲 National parks|
-    wildlife 🦁 Wildlife|lake 🏞️ Lakes|waterfall 💦 Waterfalls|desert 🏜️ Deserts|volcano 🌋 Volcanoes|forest 🌳 Forests|snow ❄️ Snow|
-    historic 🏛️ Historic sites|religious ⛪ Religious sites|landmark 🌉 Landmarks|resort 🏨 Resorts|gardens 🌸 Gardens|views 🌅 Scenic views`),
+  g('type', 'What kind of place', true, `beach 🏖️ Beaches|mountain 🏔️ Mountains|forest 🌳 Forests|lake 🏞️ Lakes|waterfall 💦 Waterfalls|
+    island 🏝️ Islands|desert 🏜️ Deserts|volcano 🌋 Volcanoes|snow ❄️ Snow destinations|gardens 🌸 Gardens|views 🌅 Scenic views|
+    park 🌲 National parks|wildlife 🦁 Wildlife reserves|campsite 🏕️ Camping sites|historic 🏛️ Historical sites|religious ⛪ Religious sites|
+    landmark 🌉 Landmarks|themepark 🎡 Theme parks|resort 🏨 Resorts|cruise 🚢 Cruise destinations|city 🏙️ Cities`),
   g('do', 'What you want to do', true, `safari 🦓 Safari|hiking 🥾 Hiking|camping 🏕️ Camping|beachtime 🏖️ Beach time|swimming 🏊 Swimming|
     snorkeling 🤿 Snorkelling|diving 🐠 Diving|surfing 🏄 Surfing|skiing ⛷️ Skiing|watersports 🚤 Water sports|boat ⛵ Boat trips|
     photography 📸 Photography|roadtrip 🚗 Road trips|food 🍴 Food tours|culture 🎭 Culture|history 🏛️ History|art 🎨 Art|music 🎵 Music|
@@ -61,3 +62,20 @@ export const tagLabel = (key: string) => {
   const t = ITEM.get(key);
   return t ? `${t.emoji} ${t.label}` : key;
 };
+
+/** The five families of places, for "What kind of place". Picking a family means any place type inside it. */
+export interface TypeFamily {
+  key: string;
+  label: string;
+  emoji: string;
+  sub: string;
+  types: string[];
+}
+export const TYPE_FAMILIES: TypeFamily[] = [
+  { key: 'nature', label: 'Nature', emoji: '🌿', sub: 'Beaches, mountains, lakes, islands', types: ['beach', 'mountain', 'forest', 'lake', 'waterfall', 'island', 'desert', 'volcano', 'snow', 'gardens', 'views'] },
+  { key: 'protected', label: 'Protected areas', emoji: '🏞️', sub: 'Parks, wildlife, camping', types: ['park', 'wildlife', 'campsite'] },
+  { key: 'heritage', label: 'Culture & heritage', emoji: '🏛️', sub: 'History, faith, landmarks', types: ['historic', 'religious', 'landmark'] },
+  { key: 'fun', label: 'Entertainment', emoji: '🎉', sub: 'Theme parks, resorts, cruises', types: ['themepark', 'resort', 'cruise'] },
+  { key: 'urban', label: 'Urban', emoji: '🌆', sub: 'Cities', types: ['city'] },
+];
+export const familyOf = (type: string) => TYPE_FAMILIES.find((f) => f.types.includes(type));

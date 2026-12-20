@@ -11,7 +11,8 @@ import { useRates } from '../../src/currency';
 import { type Fit, MONTHS, fitFor, fitTone } from '../../src/fit';
 import { money } from '../../src/format';
 import { INTEREST, SectionHead, countLabel, gradientFor, shadowBlue, shadowCard, shadowSoft, soonLabel } from '../../src/kit';
-import { PREF_GROUPS, STEP_GROUPS, tagInfo } from '../../src/tags';
+import { familyTypes } from '../../src/finder';
+import { PREF_GROUPS, STEP_GROUPS, TYPE_FAMILIES, tagInfo } from '../../src/tags';
 import type { DestinationCard, Interest, Need } from '../../src/types';
 import { CONTINENTS, type Continent, continentOf } from '../../src/world';
 import { C, Chip, ErrorState, FadeIn, type IconName, PressableScale, Segmented, Skeleton, T, smooth } from '../../src/ui';
@@ -29,7 +30,7 @@ const NEED_NAME = Object.fromEntries(NEED_CHIPS.map((n) => [n.key, n.label])) as
 
 const MOODS: { key: Interest | 'photo'; label: string; sub?: string; icon: IconName; tile: string; ink: string }[] = [
   ...(['beach', 'nature', 'culture', 'spa', 'adventure'] as Interest[]).map((k) => ({ key: k, ...INTEREST[k] })),
-  { key: 'photo', label: 'Photo spots', sub: 'Best views by time', icon: 'camera-outline', tile: '#FFEDD5', ink: '#C2410C' },
+  { key: 'photo', label: 'Find my place', sub: 'Answer 4 questions', icon: 'sparkles-outline', tile: '#E0E7FF', ink: '#4338CA' },
 ];
 
 const MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][
@@ -212,15 +213,19 @@ export default function Explore() {
   const [continent, setContinent] = useState<Continent | 'Other' | null>(null);
   const [country, setCountry] = useState<string | null>(null);
   const [steps, setSteps] = useState<Record<string, string[]>>({});
+  const [families, setFamilies] = useState<string[]>([]);
   const [prefs, setPrefs] = useState<string[]>([]);
   const [fullOnly, setFullOnly] = useState(false);
   const [sheet, setSheet] = useState(false);
   const has = (d: DestinationCard, k: string) => (d.tags ?? []).includes(k);
   const inWhere = (d: DestinationCard) => (!continent || continentOf(d.country) === continent) && (!country || d.country === country);
   // Passes every step except `skip` (so a step's chip counts show what picking that chip would give).
+  // Place types that count: picked sub-types, else every type in the picked families.
+  const typeWant = steps.type?.length ? steps.type : familyTypes(families);
   const passSteps = (d: DestinationCard, skip?: string) =>
-    STEP_GROUPS.every((grp) => grp.key === skip || !(steps[grp.key]?.length) || steps[grp.key].some((k) => has(d, k)));
-  const filtered = useMemo(() => all.filter((d) => inWhere(d) && passSteps(d)), [all, continent, country, steps]); // eslint-disable-line react-hooks/exhaustive-deps
+    (skip === 'type' || !typeWant.length || typeWant.some((k) => has(d, k))) &&
+    STEP_GROUPS.every((grp) => grp.key === 'type' || grp.key === skip || !(steps[grp.key]?.length) || steps[grp.key].some((k) => has(d, k)));
+  const filtered = useMemo(() => all.filter((d) => inWhere(d) && passSteps(d)), [all, continent, country, steps, families]); // eslint-disable-line react-hooks/exhaustive-deps
   const matchOf = (d: DestinationCard): Match => ({ have: prefs.filter((k) => has(d, k)), miss: prefs.filter((k) => !has(d, k)) });
 
   const fits = useMemo(() => {
@@ -245,12 +250,12 @@ export default function Explore() {
     const m = new Map<string, number>();
     for (const d of all) if (passSteps(d)) m.set(continentOf(d.country), (m.get(continentOf(d.country)) ?? 0) + 1);
     return m;
-  }, [all, steps]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [all, steps, families]); // eslint-disable-line react-hooks/exhaustive-deps
   const countryCounts = useMemo(() => {
     const m = new Map<string, number>();
     for (const d of all) if (continentOf(d.country) === continent && passSteps(d)) m.set(d.country, (m.get(d.country) ?? 0) + 1);
     return [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  }, [all, continent, steps]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [all, continent, steps, families]); // eslint-disable-line react-hooks/exhaustive-deps
   const stepCount = (group: string, k: string) => all.filter((d) => inWhere(d) && passSteps(d, group) && has(d, k)).length;
   const prefCount = (k: string) => filtered.filter((d) => has(d, k)).length;
   const toggleStep = (group: string, k: string) => {
@@ -261,7 +266,20 @@ export default function Explore() {
     });
   };
   const togglePref = (k: string) => setPrefs((p) => (p.includes(k) ? p.filter((x) => x !== k) : [...p, k]));
-  const stepPicked = STEP_GROUPS.flatMap((grp) => steps[grp.key] ?? []);
+  const familyCount = (fam: (typeof TYPE_FAMILIES)[number]) => all.filter((d) => inWhere(d) && passSteps(d, 'type') && fam.types.some((k) => has(d, k))).length;
+  const toggleFamily = (key: string) => {
+    smooth();
+    const fam = TYPE_FAMILIES.find((f) => f.key === key);
+    if (families.includes(key)) {
+      setFamilies((f) => f.filter((x) => x !== key));
+      // Drop sub-types that belonged to it.
+      setSteps((s) => ({ ...s, type: (s.type ?? []).filter((t) => !fam?.types.includes(t)) }));
+    } else setFamilies((f) => [...f, key]);
+  };
+  const stepPicked = [
+    ...(steps.type?.length ? [] : TYPE_FAMILIES.filter((f) => families.includes(f.key)).map((f) => f.label)),
+    ...STEP_GROUPS.flatMap((grp) => steps[grp.key] ?? []),
+  ];
   const moreCount = prefs.length + (month ? 1 : 0) + picked.length;
   const anyFilter = !!continent || stepPicked.length > 0 || prefs.length > 0;
   const clearAll = () => {
@@ -269,6 +287,7 @@ export default function Explore() {
     setContinent(null);
     setCountry(null);
     setSteps({});
+    setFamilies([]);
     setPrefs([]);
     setFullOnly(false);
     setMonth(null);
@@ -282,7 +301,7 @@ export default function Explore() {
   }, [query, all]);
 
   const moodSub = (k: Interest | 'photo') => {
-    if (k === 'photo') return 'Best views by time';
+    if (k === 'photo') return 'Answer 4 questions';
     const names = all.filter((d) => d.interests.includes(k)).map((d) => d.name);
     return names.length ? names.slice(0, 2).join(', ') : INTEREST[k].sub;
   };
@@ -379,7 +398,7 @@ export default function Explore() {
             key={m.key}
             outerStyle={styles.moodOuter}
             onPress={() =>
-              m.key === 'photo' ? router.navigate({ pathname: '/map', params: { cat: 'photo' } }) : router.push(`/mood/${m.key}`)
+              m.key === 'photo' ? router.push('/find') : router.push(`/mood/${m.key}`)
             }
             accessibilityRole="button"
             accessibilityLabel={m.label}
@@ -441,13 +460,54 @@ export default function Explore() {
           ) : null}
         </View>
 
-        {/* 2 · Kind of place, 3 · Things to do */}
-        {STEP_GROUPS.map((grp, gi) => {
+        {/* 2 · Kind of place: five families, then the types inside the ones picked */}
+        <View style={{ gap: 8 }}>
+          <StepLabel n={2} label="What kind of place" />
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+            {TYPE_FAMILIES.map((fam) => {
+              const n = familyCount(fam);
+              const on = families.includes(fam.key);
+              if (!n && !on) return null;
+              return (
+                <PressableScale
+                  key={fam.key}
+                  haptic="select"
+                  onPress={() => toggleFamily(fam.key)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: on }}
+                  accessibilityLabel={`${fam.label}, ${n} places`}
+                  style={[styles.family, on ? styles.familyOn : null]}
+                >
+                  <T size={22}>{fam.emoji}</T>
+                  <T size={13} weight="700" color={on ? C.white : C.ink} lines={1}>
+                    {fam.label}
+                  </T>
+                  <T size={11} color={on ? '#DBEAFE' : C.muted} lines={1}>
+                    {n} {n === 1 ? 'place' : 'places'}
+                  </T>
+                </PressableScale>
+              );
+            })}
+          </ScrollView>
+          {families.length ? (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+              {familyTypes(families)
+                .map((k) => ({ k, info: tagInfo(k), n: stepCount('type', k) }))
+                .filter((x) => x.n > 0 || (steps.type ?? []).includes(x.k))
+                .map(({ k, info, n }) => (
+                  <Chip key={k} small tone="blue" label={`${info?.emoji ?? ''} ${info?.label ?? k} · ${n}`} on={(steps.type ?? []).includes(k)} onPress={() => toggleStep('type', k)} />
+                ))}
+            </ScrollView>
+          ) : null}
+        </View>
+
+        {/* 3 · Things to do */}
+        {STEP_GROUPS.filter((grp) => grp.key !== 'type').map((grp) => {
           const items = grp.items.filter((it) => (steps[grp.key] ?? []).includes(it.key) || stepCount(grp.key, it.key) > 0);
           if (!items.length) return null;
           return (
             <View key={grp.key} style={{ gap: 8 }}>
-              <StepLabel n={gi + 2} label={grp.label} />
+              <StepLabel n={3} label={grp.label} />
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
                 {items.map((it) => {
                   const on = (steps[grp.key] ?? []).includes(it.key);
@@ -697,6 +757,8 @@ const styles = StyleSheet.create({
   glassTag: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 9, height: 26, borderRadius: 13, backgroundColor: 'rgba(15,23,42,0.28)' },
   bigBody: { padding: 14, gap: 10 },
   chipRow: { gap: 8, paddingHorizontal: 24 },
+  family: { width: 116, padding: 12, borderRadius: 18, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, gap: 3 },
+  familyOn: { backgroundColor: C.primary, borderColor: C.primary },
   stepDot: { width: 20, height: 20, borderRadius: 10, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },
   moreBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, minHeight: 44, borderRadius: 14, backgroundColor: C.white, borderWidth: 1, borderColor: C.line },
   moreOn: { backgroundColor: C.ink, borderColor: C.ink },

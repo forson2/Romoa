@@ -1,7 +1,8 @@
 """Tags Explore can filter and rank by. Keep in step with mobile/src/tags.ts (the app holds the labels)."""
 
 TAG_GROUPS: dict[str, list[str]] = {
-    "type": "beach island mountain city park wildlife lake waterfall desert volcano forest snow historic religious landmark resort gardens views".split(),
+    "type": ("beach mountain forest lake waterfall island desert volcano snow gardens views park wildlife campsite historic religious landmark "
+             "themepark resort cruise city").split(),
     "do": ("safari hiking camping beachtime swimming snorkeling diving surfing skiing watersports boat photography roadtrip food "
            "culture history art music festivals wellness spiritual shopping stargazing honeymoon").split(),
     "budget": "budget mid luxury free".split(),

@@ -11,12 +11,12 @@ import sys
 from .tag_catalogue import ALL_TAGS
 
 TAGS: dict[str, str] = {
-    "Zanzibar": "beach island historic views beachtime swimming snorkeling diving boat watersports food culture history shopping honeymoon "
+    "Zanzibar": "resort beach island historic views beachtime swimming snorkeling diving boat watersports food culture history shopping honeymoon "
                 "budget mid luxury couple family friends solo kids relaxing romantic quiet easy lightwalk walkable touristfriendly restaurants "
                 "popular days3 week tropical hot unesco",
-    "Maasai Mara": "wildlife park views safari photography camping honeymoon culture mid luxury couple family friends solo group kids senior "
+    "Maasai Mara": "campsite wildlife park views safari photography camping honeymoon culture mid luxury couple family friends solo group kids senior "
                    "quiet romantic easy adventure touristfriendly secluded popular days3 tropical mild",
-    "Cape Town": "city beach mountain views gardens landmark hiking food photography surfing roadtrip shopping wellness history culture swimming "
+    "Cape Town": "cruise city beach mountain views gardens landmark hiking food photography surfing roadtrip shopping wellness history culture swimming "
                  "budget mid luxury free solo couple family friends nomad business backpacker kids senior lively nightlife relaxing romantic "
                  "lightwalk active adventure transit parking medical touristfriendly wifi cards restaurants clean popular week weeks2 mild unesco",
     "Marrakech": "city historic gardens religious desert food shopping culture history photography wellness art budget mid luxury solo couple "
@@ -34,39 +34,39 @@ TAGS: dict[str, str] = {
     "Albanian Riviera": "beach mountain historic views beachtime swimming boat roadtrip food hiking snorkeling budget mid couple friends "
                         "backpacker family solo kids relaxing lively nightlife easy lightwalk parking touristfriendly restaurants hiddengem "
                         "days3 week hot mild unesco",
-    "Sardinia": "island beach mountain historic views beachtime swimming snorkeling diving boat watersports hiking food roadtrip mid luxury "
+    "Sardinia": "resort island beach mountain historic views beachtime swimming snorkeling diving boat watersports hiking food roadtrip mid luxury "
                 "couple family friends kids baby senior relaxing quiet romantic easy lightwalk active parking verysafe safenight medical "
                 "wifi cards restaurants clean popular secluded week weeks2 hot unesco",
-    "Santorini": "island beach volcano views landmark religious boat photography food honeymoon swimming wellness mid luxury couple friends "
+    "Santorini": "resort cruise island beach volcano views landmark religious boat photography food honeymoon swimming wellness mid luxury couple friends "
                  "romantic lively nightlife easy lightwalk walkable verysafe safenight touristfriendly wifi cards restaurants clean popular "
                  "days3 hot dry",
-    "Istanbul": "city historic religious landmark views food culture history shopping boat photography art music budget mid luxury solo "
+    "Istanbul": "cruise city historic religious landmark views food culture history shopping boat photography art music budget mid luxury solo "
                 "couple family friends group business nomad kids lively nightlife lightwalk active walkable transit medical touristfriendly "
                 "wifi cards restaurants popular days3 week mild unesco",
-    "Reykjavík and the South Coast": "city waterfall volcano snow views hiking roadtrip photography wellness stargazing mid luxury couple "
+    "Reykjavík and the South Coast": "campsite city waterfall volcano snow views hiking roadtrip photography wellness stargazing mid luxury couple "
                                      "friends solo family kids senior quiet relaxing romantic lightwalk active adventure parking walkable "
                                      "verysafe safenight medical wifi cards restaurants clean popular week cold unesco",
-    "Okinawa": "island beach historic views beachtime swimming snorkeling diving boat watersports food culture history wellness budget mid "
+    "Okinawa": "resort island beach historic views beachtime swimming snorkeling diving boat watersports food culture history wellness budget mid "
                "luxury family couple friends solo kids baby senior relaxing quiet easy lightwalk parking verysafe safenight medical "
                "touristfriendly wifi cards restaurants clean hiddengem days3 week tropical unesco",
     "Kyoto": "city historic religious gardens landmark forest culture history food photography art shopping wellness spiritual budget mid "
              "luxury solo couple family friends group kids senior quiet romantic lightwalk active walkable transit bike verysafe safenight "
              "medical touristfriendly wifi cards restaurants clean popular days3 week mild unesco",
-    "Bangkok": "city historic religious landmark food shopping culture history boat wellness budget mid luxury solo couple family friends "
+    "Bangkok": "themepark city historic religious landmark food shopping culture history boat wellness budget mid luxury solo couple family friends "
                "group nomad backpacker business kids lively nightlife party lightwalk transit medical touristfriendly wifi cards restaurants "
                "popular days3 week tropical hot",
-    "Phu Quoc": "island beach forest views beachtime swimming snorkeling diving boat food budget mid luxury couple family friends kids "
+    "Phu Quoc": "resort island beach forest views beachtime swimming snorkeling diving boat food budget mid luxury couple family friends kids "
                 "relaxing quiet romantic easy parking touristfriendly restaurants hiddengem days3 week tropical hot",
-    "Bali": "island beach volcano religious forest waterfall views beachtime surfing snorkeling diving hiking wellness spiritual food culture "
+    "Bali": "resort island beach volcano religious forest waterfall views beachtime surfing snorkeling diving hiking wellness spiritual food culture "
             "photography honeymoon budget mid luxury solo couple friends nomad backpacker family kids relaxing romantic lively nightlife party "
             "easy active adventure medical touristfriendly wifi cards restaurants popular week weeks2 tropical hot unesco",
-    "Dubai": "city desert beach landmark resort shopping food watersports photography wellness mid luxury couple family friends business "
+    "Dubai": "themepark resort cruise city desert beach landmark resort shopping food watersports photography wellness mid luxury couple family friends business "
              "group kids baby senior lively nightlife relaxing easy transit parking wheelchair stroller verysafe safenight medical "
              "touristfriendly wifi cards restaurants clean popular weekend days3 hot dry",
-    "Rio de Janeiro": "city beach mountain landmark views forest beachtime surfing hiking food music festivals photography budget mid luxury "
+    "Rio de Janeiro": "cruise city beach mountain landmark views forest beachtime surfing hiking food music festivals photography budget mid luxury "
                       "solo couple friends group backpacker lively nightlife party active lightwalk transit medical touristfriendly cards "
                       "restaurants wifi popular week tropical hot unesco",
-    "Bariloche": "mountain lake forest snow views hiking skiing camping roadtrip food photography boat budget mid couple family friends kids "
+    "Bariloche": "campsite mountain lake forest snow views hiking skiing camping roadtrip food photography boat budget mid couple family friends kids "
                  "senior quiet relaxing romantic lightwalk active adventure parking verysafe touristfriendly cards restaurants hiddengem week "
                  "cold alpine",
     "Oaxaca": "city historic religious mountain food culture history art festivals shopping budget mid solo couple friends backpacker nomad "
@@ -74,10 +74,10 @@ TAGS: dict[str, str] = {
     "Cusco and Machu Picchu": "historic mountain religious city views landmark hiking history culture photography food budget mid luxury solo "
                               "couple friends group backpacker lively active adventure walkable touristfriendly restaurants popular week cold "
                               "alpine unesco",
-    "Sedona": "desert mountain views park hiking photography wellness spiritual stargazing roadtrip mid luxury couple friends family kids "
+    "Sedona": "campsite desert mountain views park hiking photography wellness spiritual stargazing roadtrip mid luxury couple friends family kids "
               "pets senior quiet relaxing romantic lightwalk active adventure parking verysafe safenight medical wifi cards restaurants clean "
               "popular weekend days3 hot dry",
-    "Diani Beach": "beach beachtime swimming snorkeling diving watersports budget mid luxury couple family friends kids relaxing easy parking "
+    "Diani Beach": "resort beach beachtime swimming snorkeling diving watersports budget mid luxury couple family friends kids relaxing easy parking "
                    "touristfriendly restaurants popular week tropical hot",
 }
 
