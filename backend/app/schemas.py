@@ -875,7 +875,8 @@ class LocalInfoOut(BaseModel):
     lng: float
     currency: str
     usd_rate: float = Field(description="US dollars per 1 unit of the local currency (approximate)")
-    utc_offset: float = Field(description="Hours ahead of UTC (standard time), for prayer times")
+    utc_offset: float = Field(description="Hours ahead of UTC right now (summer time included), for prayer times and opening hours")
+    country: str = ""
     prices: list[PriceGroup]
     essentials: list[InfoCard]
     customs: list[InfoCard]

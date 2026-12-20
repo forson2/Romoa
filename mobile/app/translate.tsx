@@ -7,7 +7,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { readCache, writeCache } from '../src/cache';
 import { Tag } from '../src/kit';
-import { BOOKS, CATS, LANGS, type LangCode, type Phrase, type PhraseCat, findPhrase, langFor } from '../src/phrases';
+import { useHere } from '../src/here';
+import { BOOKS, CATS, LANGS, type LangCode, type Phrase, type PhraseCat, findPhrase, langForCountry, langForPlace } from '../src/phrases';
+import { countryByCode } from '../src/world';
 import { useTrips } from '../src/trips';
 import { C, Card, Chip, FadeIn, H1, type IconName, PressableScale, RoundButton, Screen, T, haptic, smooth, useToast } from '../src/ui';
 
@@ -44,7 +46,20 @@ export default function Translate() {
   const insets = useSafeAreaInsets();
   const toast = useToast();
   const { current } = useTrips();
-  const [lang, setLang] = useState<LangCode>(() => langFor(current?.destination.slug));
+  // Follow the traveller: the language of the country they're in, else of their trip.
+  const { here } = useHere();
+  const hereLang = langForCountry(here?.country);
+  const tripLang = langForPlace(current?.destination.slug);
+  const [lang, setLang] = useState<LangCode>(() => tripLang ?? 'sw');
+  const [chosen, setChosen] = useState(false);
+  useEffect(() => {
+    if (!chosen && hereLang) setLang(hereLang);
+  }, [hereLang]); // eslint-disable-line react-hooks/exhaustive-deps
+  const langOrder = useMemo(() => {
+    const all = (Object.keys(LANGS) as LangCode[]).sort((a, b) => LANGS[a].name.localeCompare(LANGS[b].name));
+    const first = [hereLang, tripLang].filter((x, i, a): x is LangCode => !!x && a.indexOf(x) === i);
+    return [...first, ...all.filter((k) => !first.includes(k))];
+  }, [hereLang, tripLang]);
   const [fromEnglish, setFromEnglish] = useState(true);
   const [text, setText] = useState('');
   const [result, setResult] = useState<Result | null>(null);
@@ -78,7 +93,7 @@ export default function Translate() {
     }
     setBusy(true);
     try {
-      const code = lang === 'ja' ? 'ja' : lang === 'pt' ? 'pt-PT' : 'sw';
+      const code = LANGS[lang].mt;
       const out = await translateOnline(q, fromEnglish ? 'en' : code, fromEnglish ? code : 'en');
       smooth();
       setResult({ from: q, to: out, offline: false });
@@ -106,7 +121,7 @@ export default function Translate() {
   };
 
   const list: Phrase[] = useMemo(
-    () => (cat === 'saved' ? saved.filter((s) => s.lang === lang) : BOOKS[lang][cat]),
+    () => (cat === 'saved' ? saved.filter((s) => s.lang === lang) : (BOOKS[lang]?.[cat] ?? [])),
     [cat, saved, lang],
   );
 
@@ -124,20 +139,27 @@ export default function Translate() {
 
           <FadeIn index={1}>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.bleed} contentContainerStyle={styles.chips}>
-              {(Object.keys(LANGS) as LangCode[]).map((k) => (
+              {langOrder.map((k) => (
                 <Chip
                   key={k}
-                  label={LANGS[k].name}
+                  label={k === hereLang ? `📍 ${LANGS[k].name}` : LANGS[k].name}
                   on={k === lang}
                   tone="blue"
                   onPress={() => {
                     smooth();
+                    setChosen(true);
                     setLang(k);
                     setResult(null);
+                    if (cat !== 'saved' && !BOOKS[k]?.[cat]?.length) setCat('basics');
                   }}
                 />
               ))}
             </ScrollView>
+            {hereLang && here?.country ? (
+              <T size={12} color={C.muted} style={{ marginTop: 6 }}>
+                📍 You're in {countryByCode(here.country)?.name ?? here.country}, where people speak {LANGS[hereLang].name} ({LANGS[hereLang].native}).
+              </T>
+            ) : null}
           </FadeIn>
 
           <FadeIn index={2}>
@@ -213,7 +235,7 @@ export default function Translate() {
             </T>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.bleed} contentContainerStyle={styles.chips}>
               <Chip label={`Saved${saved.filter((s) => s.lang === lang).length ? ` · ${saved.filter((s) => s.lang === lang).length}` : ''}`} icon="bookmark" on={cat === 'saved'} onPress={() => { smooth(); setCat('saved'); }} small />
-              {CATS.map((c) => (
+              {CATS.filter((c) => BOOKS[lang]?.[c.key]?.length).map((c) => (
                 <Chip key={c.key} label={c.label} on={cat === c.key} onPress={() => { smooth(); setCat(c.key); }} small />
               ))}
             </ScrollView>

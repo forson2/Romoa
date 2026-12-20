@@ -283,13 +283,14 @@ function TodayCard({ trip, day, weather }: { trip: TripDetail; day: number; weat
   );
 }
 
+/** Before the trip: days to go and the next few things to do. */
 function Countdown({ trip }: { trip: TripDetail }) {
   const { user } = useAuth();
   const { run, apply } = useTrips();
   const toast = useToast();
   const all = checklist(trip, !!user?.needs.includes('kids'));
   const left = all.filter((c) => !c.on);
-  
+  // Keep the same three on screen while you tick them; move on once all three are done.
   const candidates = all.filter((c) => !(c.key === 'paid' && c.on));
   const firstThree = candidates.slice(0, 3);
   const shown = firstThree.every((c) => c.on) ? candidates.filter((c) => !c.on).slice(0, 3) : firstThree;
@@ -1192,8 +1193,8 @@ export default function Home() {
               '#FEF3C7',
               C.amberInk,
               () => {
-                const slug = trip?.destination.slug ?? places.data?.[0]?.slug;
-                if (slug) router.push(`/local/${slug}`);
+                // On a trip: that place. Otherwise the screen finds the destination nearest to you.
+                router.push(`/local/${trip?.destination.slug ?? 'near'}`);
               },
             ],
             ['shield-checkmark-outline', 'SOS', '#FEF2F2', C.red, () => router.push(trip ? { pathname: '/safety', params: { place: trip.destination.slug } } : '/safety')],

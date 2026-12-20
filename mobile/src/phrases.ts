@@ -1,6 +1,8 @@
 // Phrasebook built into the app, so it works with no internet.
+import { MORE_BOOKS } from './phrasebooks';
 
-export type LangCode = 'sw' | 'ja' | 'pt';
+export type LangCode =
+  | 'sw' | 'ja' | 'pt' | 'ar' | 'fr' | 'es' | 'it' | 'de' | 'el' | 'tr' | 'is' | 'th' | 'vi' | 'id' | 'zh' | 'hi' | 'ko' | 'ru' | 'ka' | 'sq' | 'rw';
 export type PhraseCat = 'basics' | 'taxi' | 'directions' | 'food' | 'shopping' | 'emergency';
 
 export interface Phrase {
@@ -10,14 +12,52 @@ export interface Phrase {
   say?: string;
 }
 
-export const LANGS: Record<LangCode, { name: string; speech: string; places: string[]; for: string }> = {
-  sw: { name: 'Kiswahili', speech: 'sw', places: ['mombasa', 'zanzibar'], for: 'Mombasa & Zanzibar' },
-  ja: { name: 'Japanese', speech: 'ja-JP', places: ['kyoto'], for: 'Kyoto' },
-  pt: { name: 'Portuguese', speech: 'pt-PT', places: ['lisbon'], for: 'Lisbon' },
+interface LangInfo {
+  name: string;
+  /** The language's own name for itself. */
+  native: string;
+  /** Voice for reading aloud. */
+  speech: string;
+  /** Code for online translation of typed sentences. */
+  mt: string;
+  /** Romoa destinations where it's spoken. */
+  places: string[];
+  /** Countries (ISO codes) where it's the main language, to follow the traveller. */
+  countries: string[];
+  for: string;
+}
+
+export const LANGS: Record<LangCode, LangInfo> = {
+  sw: { name: 'Kiswahili', native: 'Kiswahili', speech: 'sw', mt: 'sw', places: ['mombasa', 'zanzibar', 'maasai-mara', 'diani-beach'], countries: ['KE', 'TZ', 'UG'], for: 'Kenya, Tanzania & Zanzibar' },
+  ja: { name: 'Japanese', native: '日本語', speech: 'ja-JP', mt: 'ja', places: ['kyoto', 'okinawa'], countries: ['JP'], for: 'Kyoto & Okinawa' },
+  pt: { name: 'Portuguese', native: 'Português', speech: 'pt-PT', mt: 'pt-PT', places: ['lisbon', 'madeira', 'rio-de-janeiro'], countries: ['PT', 'BR', 'AO', 'MZ', 'CV'], for: 'Madeira & Rio' },
+  ar: { name: 'Arabic', native: 'العربية', speech: 'ar-SA', mt: 'ar', places: ['marrakech', 'cairo-and-giza', 'dubai'], countries: ['MA', 'EG', 'AE', 'SA', 'QA', 'KW', 'BH', 'OM', 'JO', 'LB', 'DZ', 'TN', 'LY', 'IQ', 'SD', 'YE', 'SY', 'PS'], for: 'Marrakech, Cairo & Dubai' },
+  fr: { name: 'French', native: 'Français', speech: 'fr-FR', mt: 'fr', places: [], countries: ['FR', 'BE', 'LU', 'MC', 'SN', 'CI', 'CM', 'ML', 'BF', 'NE', 'TG', 'BJ', 'GA', 'CG', 'CD', 'MG', 'HT'], for: 'France & French-speaking Africa' },
+  es: { name: 'Spanish', native: 'Español', speech: 'es-ES', mt: 'es', places: ['oaxaca', 'cusco-and-machu-picchu', 'bariloche'], countries: ['ES', 'MX', 'AR', 'PE', 'CO', 'CL', 'VE', 'EC', 'GT', 'CU', 'BO', 'DO', 'HN', 'PY', 'SV', 'NI', 'CR', 'PA', 'UY', 'PR'], for: 'Oaxaca, Cusco & Bariloche' },
+  it: { name: 'Italian', native: 'Italiano', speech: 'it-IT', mt: 'it', places: ['sardinia'], countries: ['IT', 'SM', 'VA'], for: 'Sardinia' },
+  de: { name: 'German', native: 'Deutsch', speech: 'de-DE', mt: 'de', places: [], countries: ['DE', 'AT', 'CH', 'LI'], for: 'Germany, Austria & Switzerland' },
+  el: { name: 'Greek', native: 'Ελληνικά', speech: 'el-GR', mt: 'el', places: ['santorini'], countries: ['GR', 'CY'], for: 'Santorini' },
+  tr: { name: 'Turkish', native: 'Türkçe', speech: 'tr-TR', mt: 'tr', places: ['istanbul'], countries: ['TR'], for: 'Istanbul' },
+  is: { name: 'Icelandic', native: 'Íslenska', speech: 'is-IS', mt: 'is', places: ['reykjavik-and-the-south-coast'], countries: ['IS'], for: 'Iceland' },
+  th: { name: 'Thai', native: 'ไทย', speech: 'th-TH', mt: 'th', places: ['bangkok'], countries: ['TH'], for: 'Bangkok' },
+  vi: { name: 'Vietnamese', native: 'Tiếng Việt', speech: 'vi-VN', mt: 'vi', places: ['phu-quoc'], countries: ['VN'], for: 'Phu Quoc' },
+  id: { name: 'Indonesian', native: 'Bahasa Indonesia', speech: 'id-ID', mt: 'id', places: ['bali'], countries: ['ID'], for: 'Bali' },
+  zh: { name: 'Chinese', native: '中文', speech: 'zh-CN', mt: 'zh-CN', places: [], countries: ['CN', 'TW', 'HK', 'MO', 'SG'], for: 'China, Taiwan & Singapore' },
+  hi: { name: 'Hindi', native: 'हिन्दी', speech: 'hi-IN', mt: 'hi', places: [], countries: ['IN'], for: 'India' },
+  ko: { name: 'Korean', native: '한국어', speech: 'ko-KR', mt: 'ko', places: [], countries: ['KR'], for: 'South Korea' },
+  ru: { name: 'Russian', native: 'Русский', speech: 'ru-RU', mt: 'ru', places: [], countries: ['RU', 'BY', 'KZ', 'KG'], for: 'Russia & Central Asia' },
+  ka: { name: 'Georgian', native: 'ქართული', speech: 'ka-GE', mt: 'ka', places: ['tbilisi'], countries: ['GE'], for: 'Tbilisi' },
+  sq: { name: 'Albanian', native: 'Shqip', speech: 'sq-AL', mt: 'sq', places: ['albanian-riviera'], countries: ['AL', 'XK'], for: 'Albanian Riviera' },
+  rw: { name: 'Kinyarwanda', native: 'Ikinyarwanda', speech: 'rw', mt: 'rw', places: ['kigali-and-volcanoes'], countries: ['RW'], for: 'Rwanda' },
 };
 
-export const langFor = (slug: string | null | undefined): LangCode =>
-  (Object.keys(LANGS) as LangCode[]).find((k) => slug && LANGS[k].places.includes(slug)) ?? 'sw';
+/** The phrasebook for a destination, or undefined where the local language is English. */
+export const langForPlace = (slug: string | null | undefined): LangCode | undefined =>
+  (Object.keys(LANGS) as LangCode[]).find((k) => slug && LANGS[k].places.includes(slug));
+/** The phrasebook for a country (ISO code). */
+export const langForCountry = (code: string | null | undefined): LangCode | undefined =>
+  (Object.keys(LANGS) as LangCode[]).find((k) => code && LANGS[k].countries.includes(code.toUpperCase()));
+export const langFor = (slug: string | null | undefined): LangCode => langForPlace(slug) ?? 'sw';
 
 export const CATS: { key: PhraseCat; label: string }[] = [
   { key: 'basics', label: 'Basics' },
@@ -28,9 +68,9 @@ export const CATS: { key: PhraseCat; label: string }[] = [
   { key: 'emergency', label: 'Emergency' },
 ];
 
-type Book = Record<PhraseCat, Phrase[]>;
+type Book = Partial<Record<PhraseCat, Phrase[]>>;
 
-export const BOOKS: Record<LangCode, Book> = {
+const FIRST: Record<'sw' | 'ja' | 'pt', Book> = {
   sw: {
     basics: [
       { en: 'Hello', text: 'Habari / Jambo' },
@@ -146,7 +186,9 @@ export const BOOKS: Record<LangCode, Book> = {
   },
 };
 
-export const allPhrases = (lang: LangCode): Phrase[] => Object.values(BOOKS[lang]).flat();
+export const BOOKS = { ...FIRST, ...MORE_BOOKS } as Record<LangCode, Book>;
+
+export const allPhrases = (lang: LangCode): Phrase[] => Object.values(BOOKS[lang] ?? {}).flat() as Phrase[];
 
 /** A phrase from the book that matches what was typed, in either direction. */
 export function findPhrase(lang: LangCode, typed: string, fromEnglish: boolean): Phrase | undefined {

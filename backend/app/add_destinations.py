@@ -529,6 +529,10 @@ def main(argv: list[str]) -> None:
                    WHERE lower(name) = lower(%s)""",
                 (d["avoid_months"], Jsonb(d["day_cost"]), d["name"]),
             )
+        # Local tips (essentials, customs, opening hours, time zone) where a destination has few or none.
+        from .local_tips import fill as fill_tips
+
+        print(f"Local tips added for {fill_tips(conn, replace='--update-tips' in sys.argv)} destinations.")
         # The starting trending order, for destinations that don't have one yet.
         for i, name in enumerate(TRENDING, 1):
             conn.execute("UPDATE destinations SET editorial_rank = %s WHERE lower(name) = lower(%s) AND editorial_rank IS NULL", (i, name))

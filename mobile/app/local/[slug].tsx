@@ -5,14 +5,27 @@ import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View
 
 import { api, errorMessage } from '../../src/api';
 import { fetchOrCached } from '../../src/cache';
+import { NEAR_KM, km, kmLabel, useHere } from '../../src/here';
 import { Tag, ago } from '../../src/kit';
 import { PlanSheet } from '../../src/plan';
 import { type PrayerTime, nextPrayer, prayerTimes } from '../../src/prayer';
 import type { LocalInfo } from '../../src/types';
-import { Button, C, Card, Chip, ErrorState, FadeIn, H1, Segmented, Skeleton, RoundButton, Screen, T, haptic, smooth, useToast } from '../../src/ui';
+import { Button, C, Card, Chip, ErrorState, FadeIn, H1, PressableScale, Segmented, Skeleton, RoundButton, Screen, T, haptic, smooth, useToast } from '../../src/ui';
 import { useAsync } from '../../src/useAsync';
 
 type Tab = 'prices' | 'essentials' | 'customs' | 'hours';
+
+// An icon for customs cards, from their tag.
+const TAG_ICON: Record<string, string> = {
+  Dress: '👗', Greeting: '👋', Tips: '💵', Photos: '📷', Scams: '⚠️', Money: '🤝', Alcohol: '🍷', Hands: '✋', Ramadan: '🌙',
+  Safety: '🛡️', Time: '⏳', Wildlife: '🐾', Maasai: '🪘', Drones: '🚁', Plastic: '🛍️', Mosques: '🕌', Churches: '⛪', Temples: '🛕',
+  Food: '🍽️', Meals: '🍽️', Coffee: '☕', Tea: '🍵', Wine: '🍷', Mezcal: '🥃', Mate: '🧉', Asado: '🔥', Politics: '🗳️',
+  Hospitality: '🏡', Gestures: '🙆', Siesta: '😴', Fire: '🔥', Pools: '♨️', Nature: '🌿', Toilets: '🚻', Names: '🪪',
+  Behaviour: '🙂', Weekend: '📅', Gion: '🏮', Manners: '🤫', Eating: '🍡', Chopsticks: '🥢', Queues: '🚶', Onsen: '♨️',
+  Reef: '🪸', Sacred: '⛩️', Pace: '🌺', History: '🕯️', Royalty: '👑', 'Head and feet': '🙏', Monks: '🧡', Calm: '😌',
+  Vapes: '🚭', Offerings: '🌸', Nyepi: '🤫', Rules: '📜', Favelas: '🏘️', Gesture: '👌', Graves: '🕯️', Pachamama: '🌄',
+  Trails: '🥾', Vortex: '🧘', Umuganda: '🧹', Clean: '♻️', Dining: '🍽️',
+};
 
 /** Minutes since midnight right now, in the place's own time zone. */
 function placeNow(utcOffset: number): number {
@@ -30,10 +43,26 @@ export default function LocalTips() {
   const [refreshing, setRefreshing] = useState(false);
   const [report, setReport] = useState(false);
   const places = useAsync(() => api.destinations(), []);
+  // Follow the traveller: switch to the nearest destination, unless they pick one themselves.
+  const { here, status: hereStatus, retry: findMe } = useHere();
+  const [chosen, setChosen] = useState(false);
+  const byDistance = useMemo(() => {
+    const list = places.data ?? [];
+    if (!here) return list.map((p) => ({ p, dist: null as number | null }));
+    return list.map((p) => ({ p, dist: km(here, p) })).sort((a, b) => (a.dist as number) - (b.dist as number));
+  }, [places.data, here]);
+  const nearest = here ? byDistance[0] : undefined;
+  useEffect(() => {
+    if (chosen || !places.data?.length) return;
+    if (nearest && nearest.dist != null && (nearest.dist <= NEAR_KM || slug === 'near')) {
+      if (nearest.p.slug !== slug) setSlug(nearest.p.slug);
+    } else if (slug === 'near' && hereStatus !== 'finding') setSlug(places.data[0].slug);
+  }, [nearest, chosen, places.data, slug, hereStatus]);
 
   const load = useCallback(async () => {
     setError(null);
     try {
+      if (slug === 'near') return; // waiting for the location
       const r = await fetchOrCached(`local-${slug}`, () => api.local(slug));
       smooth();
       setInfo(r);
@@ -50,6 +79,10 @@ export default function LocalTips() {
   const prayers = useMemo(() => (info ? prayerTimes(info.data.lat, info.data.lng, info.data.utc_offset) : []), [info]);
   const next = info ? nextPrayer(prayers, placeNow(info.data.utc_offset)) : undefined;
   const d = info?.data;
+  // Most destinations have tips but few listed prices: open on Essentials then.
+  useEffect(() => {
+    if (d && tab === 'prices' && !d.prices.length && d.essentials.length) setTab('essentials');
+  }, [d]); // eslint-disable-line react-hooks/exhaustive-deps
   const usd = (n: number) => (d ? `≈ $${(n * d.usd_rate).toFixed(n * d.usd_rate < 10 ? 2 : 0)}` : '');
 
   return (
@@ -74,10 +107,58 @@ export default function LocalTips() {
             </T>
           </FadeIn>
 
-          {places.data?.length ? (
+          {hereStatus === 'finding' && !here ? (
+            <View style={styles.here}>
+              <Ionicons name="locate" size={16} color={C.primary} />
+              <T size={13} color={C.primary} style={{ flex: 1 }}>
+                Finding tips for where you are…
+              </T>
+            </View>
+          ) : nearest && nearest.dist != null ? (
+            <PressableScale
+              onPress={() => {
+                smooth();
+                setChosen(false);
+                setSlug(nearest.p.slug);
+              }}
+              accessibilityRole="button"
+              style={styles.here}
+            >
+              <Ionicons name="location" size={16} color={C.primary} />
+              <T size={13} color={C.primary} weight="600" style={{ flex: 1 }}>
+                {nearest.dist <= NEAR_KM ? `You're near ${nearest.p.name}` : `Nearest Romoa place: ${nearest.p.name} · ${kmLabel(nearest.dist)}`}
+              </T>
+              {slug !== nearest.p.slug ? (
+                <T size={12} weight="700" color={C.primary}>
+                  Show
+                </T>
+              ) : null}
+            </PressableScale>
+          ) : hereStatus === 'off' || hereStatus === 'failed' ? (
+            <PressableScale onPress={findMe} accessibilityRole="button" style={styles.here}>
+              <Ionicons name="location-outline" size={16} color={C.muted} />
+              <T size={13} color={C.muted} style={{ flex: 1 }}>
+                Turn on location to see tips for where you are
+              </T>
+              <T size={12} weight="700" color={C.primary}>
+                Try again
+              </T>
+            </PressableScale>
+          ) : null}
+
+          {byDistance.length ? (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.bleed} contentContainerStyle={styles.chips}>
-              {places.data.map((p) => (
-                <Chip key={p.slug} label={p.name} on={p.slug === slug} tone="blue" onPress={() => setSlug(p.slug)} />
+              {byDistance.map(({ p, dist }, i) => (
+                <Chip
+                  key={p.slug}
+                  label={dist != null && i < 3 ? `${p.name} · ${kmLabel(dist)}` : p.name}
+                  on={p.slug === slug}
+                  tone="blue"
+                  onPress={() => {
+                    setChosen(true);
+                    setSlug(p.slug);
+                  }}
+                />
               ))}
             </ScrollView>
           ) : null}
@@ -166,10 +247,15 @@ export default function LocalTips() {
           ) : tab === 'essentials' || tab === 'customs' ? (
             <View style={{ gap: 12 }}>
               {tab === 'customs' && next ? <PrayerCard next={next} /> : null}
+              {d[tab].length === 0 ? (
+                <Card style={{ padding: 16 }}>
+                  <T color={C.muted}>No {tab} tips for {d.name} yet. Check Key facts on the destination page.</T>
+                </Card>
+              ) : null}
               {d[tab].map((c, i) => (
-                <FadeIn key={c.title} index={i}>
+                <FadeIn key={`${i}-${c.title}`} index={Math.min(i, 8)}>
                   <Card style={styles.tip}>
-                    <T size={26}>{c.icon}</T>
+                    <T size={26}>{c.icon || TAG_ICON[c.tag] || '💡'}</T>
                     <View style={{ flex: 1, gap: 4 }}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                         <T weight="700">{c.title}</T>
@@ -315,6 +401,7 @@ function ReportSheet({
 }
 
 const styles = StyleSheet.create({
+  here: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 14, backgroundColor: C.soft, minHeight: 44 },
   pad: { paddingHorizontal: 20, gap: 16 },
   bleed: { marginHorizontal: -20 },
   chips: { paddingHorizontal: 20, gap: 8 },

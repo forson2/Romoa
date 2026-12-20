@@ -8,6 +8,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, status
 from psycopg.types.json import Jsonb
 
+from ..local_tips import utc_offset
 from ..deps import Conn, VerifiedUser, api_error
 from ..schemas import LocalInfoOut, NotificationOut, NotifyPrefs, PriceReportIn, PriceReportOut, ReadIn
 
@@ -18,7 +19,7 @@ router = APIRouter(tags=["tools"])
 @router.get("/destinations/{slug}/local", response_model=LocalInfoOut)
 def local_info(slug: str, conn: Conn) -> dict:
     """Fair prices, essentials, customs and opening hours, for saving on the phone."""
-    d = conn.execute("SELECT id, slug, name, lat, lng, local_info FROM destinations WHERE slug = %s AND status <> 'draft'", (slug,)).fetchone()
+    d = conn.execute("SELECT id, slug, name, country, lat, lng, local_info FROM destinations WHERE slug = %s AND status <> 'draft'", (slug,)).fetchone()
     if d is None:
         raise api_error(status.HTTP_404_NOT_FOUND, "destination_not_found", "Destination not found.")
     info = d["local_info"] or {}
@@ -34,7 +35,8 @@ def local_info(slug: str, conn: Conn) -> dict:
         "lng": d["lng"],
         "currency": info.get("currency", "USD"),
         "usd_rate": info.get("usd_rate", 1.0),
-        "utc_offset": info.get("utc_offset", 0),
+        "utc_offset": utc_offset(info.get("tz"), float(info.get("utc_offset") or 0), info.get("dst")),
+        "country": d["country"] or "",
         "prices": info.get("prices", []),
         "essentials": info.get("essentials", []),
         "customs": info.get("customs", []),
