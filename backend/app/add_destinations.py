@@ -533,6 +533,9 @@ def main(argv: list[str]) -> None:
         from .local_tips import fill as fill_tips
 
         print(f"Local tips added for {fill_tips(conn, replace='--update-tips' in sys.argv)} destinations.")
+        from .destination_tags import fill as fill_tags
+
+        print(f"Explore tags added for {fill_tags(conn)} destinations.")
         # The starting trending order, for destinations that don't have one yet.
         for i, name in enumerate(TRENDING, 1):
             conn.execute("UPDATE destinations SET editorial_rank = %s WHERE lower(name) = lower(%s) AND editorial_rank IS NULL", (i, name))

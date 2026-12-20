@@ -134,6 +134,8 @@ export interface DestinationCard extends Destination {
   /** A day's spending per person, not counting the stay, in local_currency. */
   day_cost?: Partial<DayCost>;
   local_currency?: string | null;
+  /** Explore tags (src/tags.ts). */
+  tags?: string[];
 }
 
 export interface DayCost {
@@ -1122,6 +1124,8 @@ export interface AdminDestIn {
   avoid_months?: number[];
   /** A day's spending per person, not counting the stay, in the destination's own money. */
   day_cost?: Partial<DayCost> | null;
+  /** Explore tags (src/tags.ts). Leave out to keep the saved ones. */
+  tags?: string[] | null;
   lat: number | null;
   lng: number | null;
   weather: string;

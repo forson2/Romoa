@@ -217,6 +217,7 @@ class DestinationCard(DestinationOut):
     avoid_months: list[int] = Field(default_factory=list, description="Months to skip, 1-12")
     day_cost: dict[str, float] = Field(default_factory=dict, description="A day's spending, not counting the stay: budget, mid, comfort")
     local_currency: str | None = Field(default=None, description="The destination's own money, for day_cost")
+    tags: list[str] = Field(default_factory=list, description="Explore tags from app/tag_catalogue.py")
 
 
 class DestinationDetail(DestinationCard):
@@ -1465,6 +1466,20 @@ class AdminDestIn(BaseModel):
     spots: list[AdminSpot] = Field(default_factory=list, max_length=30)
     avoid_months: list[Annotated[int, Field(ge=1, le=12)]] = Field(default_factory=list)
     day_cost: "DayCost | None" = None
+    # None keeps the tags already saved (older apps don't send them).
+    tags: list[str] | None = Field(default=None, max_length=98)
+
+    @field_validator("tags")
+    @classmethod
+    def _known_tags(cls, v: list[str] | None) -> list[str] | None:
+        if v is None:
+            return None
+        from .tag_catalogue import ALL_TAGS
+
+        bad = [t for t in v if t not in ALL_TAGS]
+        if bad:
+            raise ValueError(f"Unknown tag: {', '.join(bad[:3])}")
+        return list(dict.fromkeys(v))
 
     @field_validator("interests", "good_for", "months", "avoid_months")
     @classmethod

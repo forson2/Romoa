@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { Image, RefreshControl, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Image, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { api, mediaUrl } from '../../src/api';
@@ -11,7 +11,9 @@ import { useRates } from '../../src/currency';
 import { type Fit, MONTHS, fitFor, fitTone } from '../../src/fit';
 import { money } from '../../src/format';
 import { INTEREST, SectionHead, countLabel, gradientFor, shadowBlue, shadowCard, shadowSoft, soonLabel } from '../../src/kit';
+import { PREF_GROUPS, STEP_GROUPS, tagInfo } from '../../src/tags';
 import type { DestinationCard, Interest, Need } from '../../src/types';
+import { CONTINENTS, type Continent, continentOf } from '../../src/world';
 import { C, Chip, ErrorState, FadeIn, type IconName, PressableScale, Segmented, Skeleton, T, smooth } from '../../src/ui';
 import { useAsync } from '../../src/useAsync';
 
@@ -34,7 +36,9 @@ const MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', '
   new Date().getMonth()
 ];
 
-function DestinationBig({ d, rank, fit }: { d: DestinationCard; rank: number; fit: Fit }) {
+type Match = { have: string[]; miss: string[] };
+
+function DestinationBig({ d, rank, fit, match }: { d: DestinationCard; rank: number; fit: Fit; match?: Match }) {
   const g = gradientFor(d.slug, rank - 1);
   const soon = soonLabel(d);
   const stays = soon
@@ -98,6 +102,18 @@ function DestinationBig({ d, rank, fit }: { d: DestinationCard; rank: number; fi
             </T>
           ) : null}
         </View>
+        {match && match.have.length + match.miss.length > 0 ? (
+          <View style={styles.matchRow} accessibilityLabel={`Matches ${match.have.length} of ${match.have.length + match.miss.length} of your filters`}>
+            <View style={[styles.matchPill, match.miss.length === 0 ? { backgroundColor: '#DCFCE7' } : null]}>
+              <T size={12} weight="700" color={match.miss.length === 0 ? '#166534' : '#1E3A8A'}>
+                {match.miss.length === 0 ? 'Matches all' : `Matches ${match.have.length} of ${match.have.length + match.miss.length}`}
+              </T>
+            </View>
+            <T size={12} color={C.muted} lines={2} style={{ flex: 1 }}>
+              {[...match.have.slice(0, 3).map((k) => `✓ ${tagInfo(k)?.label ?? k}`), ...match.miss.slice(0, 2).map((k) => `✗ ${tagInfo(k)?.label ?? k}`)].join('  ')}
+            </T>
+          </View>
+        ) : null}
         <View style={styles.fitRow}>
           <View style={[styles.score, { backgroundColor: tone.bg }]}>
             <T size={16} weight="700" color={tone.ink} style={{ lineHeight: 18 }}>
@@ -159,6 +175,21 @@ function DestinationBig({ d, rank, fit }: { d: DestinationCard; rank: number; fi
   );
 }
 
+function StepLabel({ n, label }: { n: number; label: string }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 24 }}>
+      <View style={styles.stepDot}>
+        <T size={11} weight="700" color={C.primary}>
+          {n}
+        </T>
+      </View>
+      <T size={13} weight="700" color={C.muted} style={{ letterSpacing: 0.3 }}>
+        {label.toUpperCase()}
+      </T>
+    </View>
+  );
+}
+
 export default function Explore() {
   const { user } = useAuth();
   const insets = useSafeAreaInsets();
@@ -172,25 +203,78 @@ export default function Explore() {
   }, [user?.needs.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const all = places.data ?? [];
-  // Every destination shows; the ones with stays that meet all your needs come first.
   const meetsAll = (d: DestinationCard) => picked.every((p) => d.needs_available.includes(p));
   const rates = useRates();
   const [month, setMonth] = useState<number | null>(null);
   const [order, setOrder] = useState<'trend' | 'fit'>('trend');
+
+  // Explore filters. Where → kind of place → things to do narrow the list; More filters rank it.
+  const [continent, setContinent] = useState<Continent | 'Other' | null>(null);
+  const [country, setCountry] = useState<string | null>(null);
+  const [steps, setSteps] = useState<Record<string, string[]>>({});
+  const [prefs, setPrefs] = useState<string[]>([]);
+  const [fullOnly, setFullOnly] = useState(false);
+  const [sheet, setSheet] = useState(false);
+  const has = (d: DestinationCard, k: string) => (d.tags ?? []).includes(k);
+  const inWhere = (d: DestinationCard) => (!continent || continentOf(d.country) === continent) && (!country || d.country === country);
+  // Passes every step except `skip` (so a step's chip counts show what picking that chip would give).
+  const passSteps = (d: DestinationCard, skip?: string) =>
+    STEP_GROUPS.every((grp) => grp.key === skip || !(steps[grp.key]?.length) || steps[grp.key].some((k) => has(d, k)));
+  const filtered = useMemo(() => all.filter((d) => inWhere(d) && passSteps(d)), [all, continent, country, steps]); // eslint-disable-line react-hooks/exhaustive-deps
+  const matchOf = (d: DestinationCard): Match => ({ have: prefs.filter((k) => has(d, k)), miss: prefs.filter((k) => !has(d, k)) });
+
   const fits = useMemo(() => {
     const who = { interests: user?.interests ?? [], needs: picked, budget: user?.budget ?? null };
     return new Map(all.map((d) => [d.slug, fitFor(d, who, month, rates?.usd_per ?? null)]));
   }, [all, picked, month, rates, user?.interests, user?.budget]);
   const fitOf = (d: DestinationCard) => fits.get(d.slug) as Fit;
-  // Trending: the server's order, with places that have stays for all your needs first. Best for you: highest fit first.
-  const shown = useMemo(
-    () =>
-      order === 'fit'
-        ? [...all].sort((a, b) => fitOf(b).score - fitOf(a).score)
-        : [...all.filter(meetsAll), ...all.filter((d) => !meetsAll(d))],
-    [all, picked, order, fits], // eslint-disable-line react-hooks/exhaustive-deps
-  );
-  const matching = useMemo(() => all.filter(meetsAll).length, [all, picked]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Trending: the server's order with stays for all your needs first. Best for you: highest fit first.
+  // With preferences picked, places matching more of them always come first.
+  const shown = useMemo(() => {
+    let list = order === 'fit' ? [...filtered].sort((a, b) => fitOf(b).score - fitOf(a).score) : [...filtered.filter(meetsAll), ...filtered.filter((d) => !meetsAll(d))];
+    if (prefs.length) {
+      if (fullOnly) list = list.filter((d) => prefs.every((k) => has(d, k)));
+      list = list.map((d, i) => ({ d, i, n: prefs.filter((k) => has(d, k)).length })).sort((a, b) => b.n - a.n || a.i - b.i).map((x) => x.d);
+    }
+    return list;
+  }, [filtered, picked, order, fits, prefs, fullOnly]); // eslint-disable-line react-hooks/exhaustive-deps
+  const matching = useMemo(() => filtered.filter(meetsAll).length, [filtered, picked]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Chip counts. Chips with nothing behind them hide (unless picked), so a tap never leads to an empty list.
+  const continentCounts = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const d of all) if (passSteps(d)) m.set(continentOf(d.country), (m.get(continentOf(d.country)) ?? 0) + 1);
+    return m;
+  }, [all, steps]); // eslint-disable-line react-hooks/exhaustive-deps
+  const countryCounts = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const d of all) if (continentOf(d.country) === continent && passSteps(d)) m.set(d.country, (m.get(d.country) ?? 0) + 1);
+    return [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  }, [all, continent, steps]); // eslint-disable-line react-hooks/exhaustive-deps
+  const stepCount = (group: string, k: string) => all.filter((d) => inWhere(d) && passSteps(d, group) && has(d, k)).length;
+  const prefCount = (k: string) => filtered.filter((d) => has(d, k)).length;
+  const toggleStep = (group: string, k: string) => {
+    smooth();
+    setSteps((s) => {
+      const cur = s[group] ?? [];
+      return { ...s, [group]: cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k] };
+    });
+  };
+  const togglePref = (k: string) => setPrefs((p) => (p.includes(k) ? p.filter((x) => x !== k) : [...p, k]));
+  const stepPicked = STEP_GROUPS.flatMap((grp) => steps[grp.key] ?? []);
+  const moreCount = prefs.length + (month ? 1 : 0) + picked.length;
+  const anyFilter = !!continent || stepPicked.length > 0 || prefs.length > 0;
+  const clearAll = () => {
+    smooth();
+    setContinent(null);
+    setCountry(null);
+    setSteps({});
+    setPrefs([]);
+    setFullOnly(false);
+    setMonth(null);
+  };
+  const summary = [continent && (country ? `${continent} › ${country}` : continent), ...stepPicked.map((k) => tagInfo(k)?.label ?? k)].filter(Boolean).join(' · ');
+
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return [];
@@ -327,38 +411,88 @@ export default function Explore() {
           action="View on map"
           onAction={() => router.navigate('/map')}
         />
-        <View style={{ paddingHorizontal: 24 }}>
-          <Segmented<'trend' | 'fit'>
-            value={order}
-            onChange={(k) => {
-              smooth();
-              setOrder(k);
-            }}
-            options={[
-              { key: 'trend', label: 'Trending', icon: 'trending-up' },
-              { key: 'fit', label: 'Best for you', icon: 'sparkles-outline' },
-            ]}
-          />
-        </View>
-        <View style={{ gap: 6 }}>
-          <T size={12} weight="700" color={C.muted} style={{ paddingHorizontal: 24, letterSpacing: 0.4 }}>
-            GOING IN
-          </T>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 24 }}>
-            <Chip label="Any time" on={month == null} onPress={() => { smooth(); setMonth(null); }} />
-            {MONTHS.map((m, i) => (
-              <Chip key={m} label={m} on={month === i + 1} onPress={() => { smooth(); setMonth(month === i + 1 ? null : i + 1); }} />
-            ))}
+        {/* 1 · Where */}
+        <View style={{ gap: 8 }}>
+          <StepLabel n={1} label="Where" />
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+            <Chip label="Anywhere" on={!continent} onPress={() => { smooth(); setContinent(null); setCountry(null); }} />
+            {[...CONTINENTS, 'Other' as const]
+              .filter((c) => (continentCounts.get(c) ?? 0) > 0 || continent === c)
+              .map((c) => (
+                <Chip
+                  key={c}
+                  label={`${c} · ${continentCounts.get(c) ?? 0}`}
+                  on={continent === c}
+                  onPress={() => {
+                    smooth();
+                    setContinent(continent === c ? null : c);
+                    setCountry(null);
+                  }}
+                />
+              ))}
           </ScrollView>
+          {continent && countryCounts.length > 1 ? (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+              <Chip small tone="blue" label={`All of ${continent}`} on={!country} onPress={() => { smooth(); setCountry(null); }} />
+              {countryCounts.map(([name, n]) => (
+                <Chip key={name} small tone="blue" label={`${name} · ${n}`} on={country === name} onPress={() => { smooth(); setCountry(country === name ? null : name); }} />
+              ))}
+            </ScrollView>
+          ) : null}
         </View>
-        <T size={12} weight="700" color={C.muted} style={{ paddingHorizontal: 24, letterSpacing: 0.4 }}>
-          YOUR NEEDS
-        </T>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 24 }}>
-          {NEED_CHIPS.map((n) => (
-            <Chip key={n.key} label={picked.includes(n.key) ? `✓ ${n.label}` : n.label} on={picked.includes(n.key)} tone="amber" onPress={() => toggle(n.key)} />
-          ))}
-        </ScrollView>
+
+        {/* 2 · Kind of place, 3 · Things to do */}
+        {STEP_GROUPS.map((grp, gi) => {
+          const items = grp.items.filter((it) => (steps[grp.key] ?? []).includes(it.key) || stepCount(grp.key, it.key) > 0);
+          if (!items.length) return null;
+          return (
+            <View key={grp.key} style={{ gap: 8 }}>
+              <StepLabel n={gi + 2} label={grp.label} />
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+                {items.map((it) => {
+                  const on = (steps[grp.key] ?? []).includes(it.key);
+                  return <Chip key={it.key} label={`${it.emoji} ${it.label} · ${stepCount(grp.key, it.key)}`} on={on} onPress={() => toggleStep(grp.key, it.key)} />;
+                })}
+              </ScrollView>
+            </View>
+          );
+        })}
+
+        <View style={{ paddingHorizontal: 24, flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+          <PressableScale onPress={() => setSheet(true)} accessibilityRole="button" accessibilityLabel={`More filters${moreCount ? `, ${moreCount} picked` : ''}`} style={[styles.moreBtn, moreCount ? styles.moreOn : null]}>
+            <Ionicons name="options-outline" size={17} color={moreCount ? C.white : C.ink} />
+            <T size={14} weight="700" color={moreCount ? C.white : C.ink}>
+              More filters{moreCount ? ` · ${moreCount}` : ''}
+            </T>
+          </PressableScale>
+          <View style={{ flex: 1 }}>
+            <Segmented<'trend' | 'fit'>
+              value={order}
+              onChange={(k) => {
+                smooth();
+                setOrder(k);
+              }}
+              options={[
+                { key: 'trend', label: 'Trending' },
+                { key: 'fit', label: 'Best for you' },
+              ]}
+            />
+          </View>
+        </View>
+        {anyFilter || moreCount ? (
+          <View style={styles.summary} accessibilityLiveRegion="polite">
+            <T size={13} weight="600" color={C.ink} style={{ flex: 1 }} lines={2}>
+              {shown.length} {shown.length === 1 ? 'place' : 'places'}
+              {summary ? ` · ${summary}` : ''}
+              {prefs.length ? ` · ranked by ${prefs.length} ${prefs.length === 1 ? 'preference' : 'preferences'}` : ''}
+            </T>
+            <PressableScale onPress={clearAll} accessibilityRole="button" style={{ minHeight: 32, justifyContent: 'center' }}>
+              <T size={13} weight="700" color={C.primary}>
+                Clear
+              </T>
+            </PressableScale>
+          </View>
+        ) : null}
         <View style={{ paddingHorizontal: 24, gap: 14 }}>
           {places.loading ? (
             <>
@@ -367,10 +501,27 @@ export default function Explore() {
             </>
           ) : places.error ? (
             <ErrorState message={places.error.message} onRetry={() => places.reload()} />
+          ) : shown.length === 0 && all.length ? (
+            <FadeIn style={styles.none}>
+              <Ionicons name="filter-outline" size={22} color={C.amberInk} />
+              <View style={{ flex: 1, gap: 4 }}>
+                <T size={15} weight="700">
+                  Nothing matches all of that
+                </T>
+                <T size={13} color={C.muted}>
+                  Try fewer filters, or turn off “Only full matches”.
+                </T>
+                <PressableScale onPress={clearAll} accessibilityRole="button" style={{ alignSelf: 'flex-start', minHeight: 32, justifyContent: 'center' }}>
+                  <T size={13} weight="700" color={C.primary}>
+                    Clear filters
+                  </T>
+                </PressableScale>
+              </View>
+            </FadeIn>
           ) : shown.length ? (
             shown.map((d, i) => (
               <FadeIn key={d.slug} index={Math.min(i, 5)}>
-                <DestinationBig d={d} rank={all.indexOf(d) + 1} fit={fitOf(d)} />
+                <DestinationBig d={d} rank={all.indexOf(d) + 1} fit={fitOf(d)} match={prefs.length ? matchOf(d) : undefined} />
               </FadeIn>
             ))
           ) : (
@@ -422,6 +573,95 @@ export default function Explore() {
           </View>
         </View>
       ) : null}
+      <Modal visible={sheet} animationType="slide" transparent onRequestClose={() => setSheet(false)}>
+        <Pressable style={styles.scrim} onPress={() => setSheet(false)} accessibilityLabel="Close filters" />
+        <View style={[styles.sheet, { paddingBottom: insets.bottom + 12 }]}>
+          <View style={styles.grab} />
+          <View style={styles.sheetHead}>
+            <T size={20} weight="700" style={{ flex: 1 }}>
+              More filters
+            </T>
+            {moreCount ? (
+              <PressableScale
+                onPress={() => {
+                  smooth();
+                  setPrefs([]);
+                  setMonth(null);
+                  setFullOnly(false);
+                }}
+                accessibilityRole="button"
+                style={{ minHeight: 36, justifyContent: 'center', paddingHorizontal: 6 }}
+              >
+                <T size={14} weight="700" color={C.primary}>
+                  Reset
+                </T>
+              </PressableScale>
+            ) : null}
+          </View>
+          <T size={13} color={C.muted} style={{ paddingHorizontal: 20, marginTop: -4 }}>
+            Pick what matters to you. Places that match more of them come first.
+          </T>
+          <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingVertical: 12, gap: 18 }} showsVerticalScrollIndicator={false}>
+            <View style={{ gap: 8 }}>
+              <T size={14} weight="700">
+                Going in
+              </T>
+              <View style={styles.wrap}>
+                <Chip small label="Any time" on={month == null} onPress={() => { smooth(); setMonth(null); }} />
+                {MONTHS.map((m, i) => (
+                  <Chip key={m} small label={m} on={month === i + 1} onPress={() => { smooth(); setMonth(month === i + 1 ? null : i + 1); }} />
+                ))}
+              </View>
+            </View>
+            <View style={{ gap: 8 }}>
+              <T size={14} weight="700">
+                Your needs at the stay
+              </T>
+              <View style={styles.wrap}>
+                {NEED_CHIPS.map((n) => (
+                  <Chip key={n.key} small tone="amber" label={picked.includes(n.key) ? `✓ ${n.label}` : n.label} on={picked.includes(n.key)} onPress={() => toggle(n.key)} />
+                ))}
+              </View>
+            </View>
+            {PREF_GROUPS.map((grp) => {
+              const items = grp.items.filter((it) => prefs.includes(it.key) || prefCount(it.key) > 0);
+              if (!items.length) return null;
+              return (
+                <View key={grp.key} style={{ gap: 8 }}>
+                  <T size={14} weight="700">
+                    {grp.label}
+                  </T>
+                  <View style={styles.wrap}>
+                    {items.map((it) => (
+                      <Chip key={it.key} small label={`${it.emoji} ${it.label}`} on={prefs.includes(it.key)} onPress={() => { smooth(); togglePref(it.key); }} />
+                    ))}
+                  </View>
+                </View>
+              );
+            })}
+            {prefs.length ? (
+              <View style={styles.fullRow}>
+                <View style={{ flex: 1 }}>
+                  <T size={14} weight="700">
+                    Only full matches
+                  </T>
+                  <T size={12} color={C.muted}>
+                    Hide places that miss any of your preferences
+                  </T>
+                </View>
+                <Switch value={fullOnly} onValueChange={(v) => { smooth(); setFullOnly(v); }} trackColor={{ true: C.primary, false: C.line }} accessibilityLabel="Only full matches" />
+              </View>
+            ) : null}
+          </ScrollView>
+          <View style={{ paddingHorizontal: 20 }}>
+            <PressableScale onPress={() => setSheet(false)} accessibilityRole="button" style={styles.showBtn}>
+              <T size={16} weight="700" color={C.white}>
+                Show {shown.length} {shown.length === 1 ? 'place' : 'places'}
+              </T>
+            </PressableScale>
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }
@@ -456,6 +696,20 @@ const styles = StyleSheet.create({
   bigCircle: { position: 'absolute', right: -50, top: -40, width: 170, height: 170, borderRadius: 85, backgroundColor: 'rgba(255,255,255,0.18)' },
   glassTag: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 9, height: 26, borderRadius: 13, backgroundColor: 'rgba(15,23,42,0.28)' },
   bigBody: { padding: 14, gap: 10 },
+  chipRow: { gap: 8, paddingHorizontal: 24 },
+  stepDot: { width: 20, height: 20, borderRadius: 10, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },
+  moreBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, minHeight: 44, borderRadius: 14, backgroundColor: C.white, borderWidth: 1, borderColor: C.line },
+  moreOn: { backgroundColor: C.ink, borderColor: C.ink },
+  summary: { marginHorizontal: 24, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 14, backgroundColor: C.soft },
+  scrim: { flex: 1, backgroundColor: 'rgba(15,23,42,0.35)' },
+  sheet: { maxHeight: '88%', backgroundColor: C.white, borderTopLeftRadius: 26, borderTopRightRadius: 26, paddingTop: 8, gap: 8 },
+  grab: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: C.line },
+  sheetHead: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingTop: 4 },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  fullRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 16, backgroundColor: C.page },
+  showBtn: { minHeight: 52, borderRadius: 16, backgroundColor: C.primary, alignItems: 'center', justifyContent: 'center' },
+  matchRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  matchPill: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: 999, backgroundColor: '#E0E7FF' },
   fitRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10, borderRadius: 16, backgroundColor: '#F8FAFC' },
   score: { width: 54, height: 54, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   fitPill: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: 10, backgroundColor: C.amberSoft },

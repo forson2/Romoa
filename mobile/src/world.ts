@@ -111,3 +111,25 @@ for (const [alias, code] of [
 export const countryByCode = (code: string | null | undefined) => (code ? BY_CODE.get(code.toUpperCase()) : undefined);
 export const countryByName = (name: string | null | undefined) => (name ? BY_NAME.get(name.trim().toLowerCase()) : undefined);
 export const currencyInfo = (code: string) => CURRENCIES.find((c) => c.code === code);
+
+// Continents, for Explore's "Where".
+export type Continent = 'Africa' | 'Europe' | 'Asia' | 'Middle East' | 'North America' | 'Central America & Caribbean' | 'South America' | 'Oceania';
+const CONTINENT_ROWS: Record<Continent, string> = {
+  Africa: 'AO BF BI BJ BW CD CF CG CI CM CV DJ DZ EG ER ET GA GH GM GN GQ GW KE KM LR LS LY MA MG ML MR MU MW MZ NA NE NG RW SC SD SL SN SO SS ST SZ TD TG TN TZ UG ZA ZM ZW',
+  Europe: 'AD AL AT BA BE BG BY CH CY CZ DE DK EE ES FI FR GB GR HR HU IE IS IT LI LT LU LV MC MD ME MK MT NL NO PL PT RO RS RU SE SI SK SM UA VA XK TR GE AM AZ',
+  Asia: 'AF BD BN BT CN HK ID IN JP KG KH KR KZ LA LK MM MN MO MV MY NP PH PK SG TH TJ TL TM TW UZ VN',
+  'Middle East': 'AE BH IL IQ IR JO KW LB OM PS QA SA SY YE',
+  'North America': 'CA US MX BM',
+  'Central America & Caribbean': 'AG AW BB BS BZ CR CU CW DM DO GD GT HN HT JM KN KY LC NI PA PR SV TT VC',
+  'South America': 'AR BO BR CL CO EC GY PE PY SR UY VE',
+  Oceania: 'AU FJ NZ PF PG SB TO VU WS',
+};
+const CONTINENT_BY_CODE = new Map<string, Continent>(
+  (Object.entries(CONTINENT_ROWS) as [Continent, string][]).flatMap(([c, codes]) => codes.split(' ').map((code) => [code, c] as const)),
+);
+export const CONTINENTS = Object.keys(CONTINENT_ROWS) as Continent[];
+/** Continent of a country name, like "Kenya" → "Africa". */
+export const continentOf = (countryName: string | null | undefined): Continent | 'Other' => {
+  const c = countryByName(countryName);
+  return (c && CONTINENT_BY_CODE.get(c.code)) || 'Other';
+};

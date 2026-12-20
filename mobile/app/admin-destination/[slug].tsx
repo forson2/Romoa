@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
 
 import { AdminBack, AdminScreen, Field, Label, O, OButton, OCard, OSeg, Pill, Tag, dayLabel } from '../../src/admin';
+import { PREF_GROUPS, STEP_GROUPS, TAG_GROUPS } from '../../src/tags';
 import { api, errorMessage, mediaUrl } from '../../src/api';
 import { dialog } from '../../src/dialog';
 import { INTEREST } from '../../src/kit';
@@ -37,6 +38,7 @@ const EMPTY: AdminDestIn = {
   months: [],
   avoid_months: [],
   day_cost: null,
+  tags: [],
   lat: null,
   lng: null,
   weather: '',
@@ -69,6 +71,7 @@ const pick = (d: AdminDestDetail): AdminDestIn => ({
   months: d.months,
   avoid_months: d.avoid_months ?? [],
   day_cost: d.day_cost ?? null,
+  tags: d.tags ?? [],
   lat: d.lat,
   lng: d.lng,
   weather: d.weather,
@@ -284,6 +287,44 @@ function Section({ title, sub }: { title: string; sub?: string }) {
 }
 
 // ---------- 1. basics ----------
+/** Tags travellers filter and rank by on Explore (src/tags.ts). */
+function ExploreTags({ f, set }: { f: AdminDestIn; set: (p: Partial<AdminDestIn>) => void }) {
+  const [more, setMore] = useState(false);
+  const tags = f.tags ?? [];
+  const flip = (k: string) => set({ tags: tags.includes(k) ? tags.filter((x) => x !== k) : [...tags, k] });
+  const prefCount = tags.filter((k) => PREF_GROUPS.some((g) => g.items.some((i) => i.key === k))).length;
+  const group = (g: (typeof TAG_GROUPS)[number]) => (
+    <View key={g.key} style={{ gap: 8 }}>
+      <Label>{g.label.toUpperCase()}</Label>
+      <View style={styles.wrap}>
+        {g.items.map((i) => (
+          <Pill key={i.key} small label={`${i.emoji} ${i.label}`} on={tags.includes(i.key)} onPress={() => flip(i.key)} />
+        ))}
+      </View>
+    </View>
+  );
+  return (
+    <View style={{ gap: 14 }}>
+      <View style={{ gap: 2 }}>
+        <T size={15} weight="700">
+          Explore filters
+        </T>
+        <T size={12} color={O.muted}>
+          Travellers find this place by these. Pick every one that is true. {tags.length} picked.
+        </T>
+      </View>
+      {STEP_GROUPS.map(group)}
+      <PressableScale onPress={() => setMore((m) => !m)} accessibilityRole="button" style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36 }}>
+        <Ionicons name={more ? 'chevron-up' : 'chevron-down'} size={16} color={O.blue} />
+        <T size={14} weight="700" color={O.blue}>
+          {more ? 'Hide' : 'Show'} budget, who it suits, atmosphere and more{prefCount ? ` · ${prefCount} picked` : ''}
+        </T>
+      </PressableScale>
+      {more ? PREF_GROUPS.map(group) : null}
+    </View>
+  );
+}
+
 function Basics({ f, set }: { f: AdminDestIn; set: (p: Partial<AdminDestIn>) => void }) {
   const [pin, setPin] = useState(f.lat != null ? `${f.lat}, ${f.lng}` : '');
   const [opens, setOpens] = useState(f.opens_on ?? '');
@@ -345,6 +386,7 @@ function Basics({ f, set }: { f: AdminDestIn; set: (p: Partial<AdminDestIn>) => 
           <Pill key={k} label={GOOD[k]} on={f.good_for.includes(k)} onPress={() => set({ good_for: toggle(f.good_for, k) })} />
         ))}
       </View>
+      <ExploreTags f={f} set={set} />
       <Field
         label="PLACE ON THE MAP"
         value={pin}

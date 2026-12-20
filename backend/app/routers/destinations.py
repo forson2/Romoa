@@ -46,7 +46,7 @@ def needs_for(needs: list[str] | None, user: dict | None) -> list[str]:
 _CARD_SQL = """
 SELECT d.slug, d.name, d.country, d.city, d.summary, d.lat, d.lng, d.interests, d.tagline, d.best_months,
        d.emergency, d.know, d.status, d.opens_on, d.region, d.good_for, d.safety,
-       d.months::int[] AS months, d.avoid_months::int[] AS avoid_months, d.day_cost, NULLIF(d.local_info->>'currency', '') AS local_currency,
+       d.months::int[] AS months, d.avoid_months::int[] AS avoid_months, d.day_cost, NULLIF(d.local_info->>'currency', '') AS local_currency, d.tags,
        (SELECT p.url FROM destination_photos p WHERE p.destination_id = d.id ORDER BY p.position, p.id LIMIT 1) AS cover_url,
        EXISTS (SELECT 1 FROM destination_follows f WHERE f.destination_id = d.id AND f.user_id = %(uid)s) AS followed,
        (SELECT count(*) FROM destination_follows f WHERE f.destination_id = d.id)::int AS follow_count,
