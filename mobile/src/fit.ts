@@ -1,6 +1,7 @@
 // "How well does this destination fit me?": one score from 0 to 100, with the reasons in plain words.
 // Explore and the destination page both use this, so they always agree.
 import { needInfo } from './format';
+import { type NeedOption, needMet } from './needs';
 import type { Budget, DayCost, DestinationCard, Interest, Need } from './types';
 
 export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -44,6 +45,8 @@ interface Who {
   interests: Interest[];
   needs: Need[];
   budget: Budget | null;
+  /** The traveller's needs (src/needs.ts). When given, these are used instead of `needs`. */
+  picks?: NeedOption[];
 }
 
 /** Score a destination for a traveller. month: 1-12 when they picked one, else null (season then doesn't count). */
@@ -60,8 +63,14 @@ export function fitFor(d: DestinationCard, who: Who, month: number | null, usdPe
     else misses.push('Not one of your usual moods');
   }
 
-  // Needs: stays here that support each of your needs.
-  if (who.needs.length) {
+  // Needs: the place has it (or a stay here confirms it).
+  if (who.picks?.length) {
+    const met = who.picks.filter((o) => needMet(d, o));
+    parts.push({ w: 30, v: met.length / who.picks.length });
+    if (met.length === who.picks.length) reasons.push(who.picks.length === 1 ? met[0].label : `Has all ${who.picks.length} of your needs`);
+    else if (met.length) reasons.push(`Has ${met.length} of ${who.picks.length} of your needs`);
+    for (const o of who.picks.filter((x) => !met.includes(x)).slice(0, 2)) misses.push(`${o.label}: not here yet`);
+  } else if (who.needs.length) {
     const has = who.needs.filter((n) => d.needs_available.includes(n));
     parts.push({ w: 30, v: has.length / who.needs.length });
     if (has.length === who.needs.length) reasons.push(who.needs.length === 1 ? `Stays for ${needInfo(who.needs[0]).label.toLowerCase()}` : 'Stays for all your needs');

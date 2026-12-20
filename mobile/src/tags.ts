@@ -39,17 +39,17 @@ export const TAG_GROUPS: TagGroup[] = [
     snorkeling 🤿 Snorkelling|diving 🐠 Diving|surfing 🏄 Surfing|skiing ⛷️ Skiing|watersports 🚤 Water sports|boat ⛵ Boat trips|
     photography 📸 Photography|roadtrip 🚗 Road trips|food 🍴 Food tours|culture 🎭 Culture|history 🏛️ History|art 🎨 Art|music 🎵 Music|
     festivals 🎉 Festivals|wellness 🧘 Wellness & spa|spiritual 🙏 Spiritual|shopping 🛍️ Shopping|stargazing 🌌 Stargazing|honeymoon 💍 Honeymoon`),
-  g('budget', 'Budget', false, `budget 💰 Budget friendly|mid 💳 Mid-range|luxury 💎 Luxury|free 🆓 Free things to do`),
+  g('budget', 'Budget', false, `budget 💰 Budget friendly|mid 💳 Mid-range|luxury 💎 Luxury|premium 👑 Premium|free 🆓 Free attractions`),
   g('who', 'Travelling as', false, `solo 🧍 Solo|couple ❤️ Couple|family 👨‍👩‍👧 Family|friends 👯 Friends|group 👥 Group|business 💼 Business|nomad 💻 Digital nomad|backpacker 🎒 Backpacker`),
-  g('family', 'Family needs', false, `kids 🧒 Kid friendly|baby 👶 Baby friendly|senior 👵 Senior friendly|pets 🐕 Pet friendly`),
-  g('vibe', 'Atmosphere', false, `quiet 🤫 Quiet & calm|relaxing 😌 Relaxing|romantic 🌹 Romantic|lively 🎶 Lively|nightlife 🌃 Nightlife|party 🎊 Party`),
-  g('level', 'Activity level', false, `easy 🛋️ Take it easy|lightwalk 🚶 Light walking|active 🚴 Active|adventure 🧗 Adventure`),
-  g('access', 'Getting around', false, `wheelchair ♿ Wheelchair accessible|stroller 🚼 Stroller friendly|walkable 🚶 Walkable|transit 🚆 Public transport|
+  g('family', 'Family & group needs', false, `kids 🧒 Kid friendly|baby 👶 Baby friendly|senior 👵 Senior friendly|pets 🐕 Pet friendly`),
+  g('vibe', 'Atmosphere', false, `quiet 🤫 Quiet & calm|peaceful 🌿 Peaceful retreat|relaxing 😌 Relaxing|romantic 🌹 Romantic|lively 🎉 Lively|nightlife 🌃 Nightlife|entertainment 🎶 Entertainment|party 🎊 Party`),
+  g('level', 'Activity level', false, `easy 😌 Relaxation|lightwalk 🚶 Light walking|active 🥾 Hiking & active|activerec 🎯 Active recreation|adventure 🚵 Adventure`),
+  g('access', 'Accessibility', false, `wheelchair ♿ Wheelchair accessible|stroller 🚼 Stroller friendly|walkable 🚶 Walkable|transit 🚆 Public transport|
     parking 🅿️ Easy parking|bike 🚲 Bike friendly`),
-  g('safety', 'Safety', false, `verysafe 🛡️ Very safe|safenight 🌙 Safe at night|medical 🚑 Good hospitals nearby|touristfriendly 👮 Tourist friendly`),
-  g('comfort', 'Comfort', false, `wifi 📶 Good Wi-Fi|cards 💳 Cards accepted|restaurants 🍽️ Lots of restaurants|clean 🚻 Clean facilities`),
-  g('crowds', 'Crowds', false, `secluded 🌄 Secluded|hiddengem 💎 Hidden gem|popular 🔥 Popular`),
-  g('time', 'Trip length', false, `short ⏳ Short visit|day 🗓️ Full day|weekend 📅 Weekend|days3 🧳 3–5 days|week 🗺️ 1 week|weeks2 ✈️ 2 weeks or more`),
+  g('safety', 'Safety', false, `verysafe 🛡️ Very safe|touristfriendly 👮 Tourist friendly|safenight 🌙 Safe at night|medical 🚑 Medical facilities nearby`),
+  g('comfort', 'Comfort & amenities', false, `wifi 📶 Free Wi-Fi|restaurants 🍽️ Restaurants nearby|shopnearby 🛍️ Shopping nearby|clean 🚻 Clean facilities|showers 🚿 Showers|lodging 🏨 Accommodation nearby|cards 💳 Card payments accepted`),
+  g('crowds', 'Privacy', false, `private 🔒 Private|secluded 🌄 Secluded|hiddengem 🏝️ Hidden gem|popular 🔥 Popular destination`),
+  g('time', 'Time', false, `short ⏳ Short visit|day 🗓️ Full day|overnight 🌙 Overnight|weekend 📅 Weekend getaway|days3 🧳 3–5 days|week 🗺️ 1 week|weeks2 ✈️ 2 weeks or more`),
   g('climate', 'Climate', false, `tropical 🌴 Tropical|hot ☀️ Hot|mild 🌤️ Mild|cold 🧥 Cold|dry 🌵 Dry|alpine 🏔️ Alpine`),
   g('heritage', 'Heritage', false, `unesco 🏛️ UNESCO World Heritage`),
 ];

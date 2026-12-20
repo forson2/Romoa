@@ -1,0 +1,30 @@
+-- 023: more traveller needs for Explore and the fit score: peaceful retreat, entertainment, premium, active recreation,
+--   private, overnight, showers, shopping nearby, accommodation nearby. Tag the places that have them (adds, never removes).
+UPDATE destinations d SET tags = ARRAY(SELECT DISTINCT unnest(d.tags || v.add)) FROM (VALUES
+  ('Dubai', ARRAY['premium', 'entertainment', 'showers', 'shopnearby', 'lodging']::text[]),
+  ('Santorini', ARRAY['premium', 'private', 'lodging']::text[]),
+  ('Maasai Mara', ARRAY['premium', 'private', 'lodging']::text[]),
+  ('Bali', ARRAY['premium', 'activerec', 'private', 'shopnearby', 'lodging']::text[]),
+  ('Madeira', ARRAY['peaceful', 'activerec', 'lodging']::text[]),
+  ('Okinawa', ARRAY['peaceful', 'showers', 'lodging']::text[]),
+  ('Phu Quoc', ARRAY['peaceful', 'private', 'lodging']::text[]),
+  ('Bariloche', ARRAY['peaceful', 'activerec', 'lodging']::text[]),
+  ('Sedona', ARRAY['peaceful', 'activerec', 'overnight', 'lodging']::text[]),
+  ('Zanzibar', ARRAY['peaceful', 'private', 'lodging']::text[]),
+  ('Kigali and Volcanoes', ARRAY['peaceful', 'lodging']::text[]),
+  ('Sardinia', ARRAY['peaceful', 'showers', 'lodging']::text[]),
+  ('Reykjavík and the South Coast', ARRAY['peaceful', 'lodging']::text[]),
+  ('Bangkok', ARRAY['entertainment', 'shopnearby', 'lodging']::text[]),
+  ('Istanbul', ARRAY['entertainment', 'shopnearby', 'lodging']::text[]),
+  ('Rio de Janeiro', ARRAY['entertainment', 'activerec', 'showers', 'shopnearby', 'lodging']::text[]),
+  ('Cape Town', ARRAY['entertainment', 'activerec', 'showers', 'shopnearby', 'lodging']::text[]),
+  ('Diani Beach', ARRAY['overnight', 'showers', 'lodging']::text[]),
+  ('Marrakech', ARRAY['shopnearby', 'lodging']::text[]),
+  ('Cairo and Giza', ARRAY['shopnearby', 'lodging']::text[]),
+  ('Kyoto', ARRAY['shopnearby', 'lodging']::text[]),
+  ('Tbilisi', ARRAY['lodging']::text[]),
+  ('Albanian Riviera', ARRAY['lodging']::text[]),
+  ('Oaxaca', ARRAY['lodging']::text[]),
+  ('Cusco and Machu Picchu', ARRAY['lodging']::text[])
+) AS v(name, add)
+WHERE lower(d.name) = lower(v.name) AND cardinality(d.tags) > 0;

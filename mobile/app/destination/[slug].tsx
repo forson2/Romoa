@@ -10,6 +10,7 @@ import { api, errorMessage, mediaUrl } from '../../src/api';
 import { useAuth } from '../../src/auth';
 import { useApprox, useRates } from '../../src/currency';
 import { BUDGET_WORD, MONTHS, MONTHS_LONG, type MonthKind, dayUsd, fitFor, fitTone, monthKind } from '../../src/fit';
+import { type NeedOption, needMet, needOption, useMyNeeds } from '../../src/needs';
 import { KIND, money, needInfo } from '../../src/format';
 import { INTEREST, SPOT, SectionHead, TRAVELLER, ago, countLabel, gradientFor, serviceMeta, shadowCard, shadowSoft } from '../../src/kit';
 import type { BusinessKind, Comment, DayCost, DestinationDetail, DestPhoto, ServiceCard, TravellerType, User } from '../../src/types';
@@ -76,7 +77,9 @@ function HeroPhotos({ photos, name }: { photos: DestPhoto[]; name: string }) {
 function RightForYou({ d, user }: { d: DestinationDetail; user: User }) {
   const rates = useRates();
   const month = new Date().getMonth() + 1;
-  const fit = fitFor(d, { interests: user.interests, needs: user.needs, budget: user.budget }, month, rates?.usd_per ?? null);
+  const [picks] = useMyNeeds(user.needs);
+  const pickOpts = picks.map(needOption).filter((o): o is NeedOption => !!o);
+  const fit = fitFor(d, { interests: user.interests, needs: user.needs, budget: user.budget, picks: pickOpts }, month, rates?.usd_per ?? null);
   const tone = fitTone(fit.score);
   const kind = monthKind(d, month);
   const great = (d.months ?? []).map((m) => MONTHS[m - 1]).join(', ');
@@ -88,9 +91,10 @@ function RightForYou({ d, user }: { d: DestinationDetail; user: User }) {
     lines.push(moods.length
       ? { ok: 'yes', text: `Matches your moods: ${moods.map((i) => INTEREST[i].label.split(' ')[0]).join(', ')}` }
       : { ok: 'maybe', text: `Not your usual moods: it's more ${d.interests.slice(0, 2).map((i) => INTEREST[i].label.split(' ')[0].toLowerCase()).join(' and ')}` });
-  for (const n of user.needs) {
-    const ok = d.needs_available.includes(n);
-    lines.push({ ok: ok ? 'yes' : 'no', text: ok ? `${needInfo(n).label}: ${needInfo(n).met.toLowerCase()} at stays here` : `${needInfo(n).label}: no stay here confirms it yet` });
+  for (const o of pickOpts) {
+    const ok = needMet(d, o);
+    const byStay = !!o.stay && d.needs_available.includes(o.stay) && !(o.tag && (d.tags ?? []).includes(o.tag));
+    lines.push({ ok: ok ? 'yes' : 'no', text: ok ? `${o.label}${byStay ? ': stays here confirm it' : ''}` : `${o.label}: not here yet` });
   }
   lines.push(
     kind === 'great'
@@ -146,10 +150,10 @@ function RightForYou({ d, user }: { d: DestinationDetail; user: User }) {
           </View>
         ))}
       </View>
-      {!user.interests.length || !user.budget ? (
-        <PressableScale onPress={() => router.push('/needs')} accessibilityRole="link" style={{ alignSelf: 'flex-start', minHeight: 32, justifyContent: 'center' }}>
+      {!user.interests.length || !user.budget || !pickOpts.length ? (
+        <PressableScale onPress={() => (pickOpts.length ? router.push('/needs') : router.navigate('/explore'))} accessibilityRole="link" style={{ alignSelf: 'flex-start', minHeight: 32, justifyContent: 'center' }}>
           <T size={13} weight="700" color={C.primary}>
-            Add your moods and budget for a better match
+            {pickOpts.length ? 'Add your moods and budget for a better match' : 'Pick your needs on Explore for a better match'}
           </T>
         </PressableScale>
       ) : null}
