@@ -283,14 +283,13 @@ function TodayCard({ trip, day, weather }: { trip: TripDetail; day: number; weat
   );
 }
 
-/** Before the trip: days to go and the next few things to do. */
 function Countdown({ trip }: { trip: TripDetail }) {
   const { user } = useAuth();
   const { run, apply } = useTrips();
   const toast = useToast();
   const all = checklist(trip, !!user?.needs.includes('kids'));
   const left = all.filter((c) => !c.on);
-  // Keep the same three on screen while you tick them; move on once all three are done.
+  
   const candidates = all.filter((c) => !(c.key === 'paid' && c.on));
   const firstThree = candidates.slice(0, 3);
   const shown = firstThree.every((c) => c.on) ? candidates.filter((c) => !c.on).slice(0, 3) : firstThree;
