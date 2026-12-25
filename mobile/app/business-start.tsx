@@ -9,15 +9,23 @@ import { api, errorMessage, mediaUrl } from '../src/api';
 import { type Keyboard, PAYOUT_WAYS, type PayoutMethod, payoutProblem, payoutWay } from '../src/payouts';
 import { useAuth } from '../src/auth';
 import type { BusinessKind, Listing } from '../src/types';
-import { BottomBar, Button, C, Card, Chip, FadeIn, H1, type IconName, PressableScale, RoundButton, Screen, T, haptic, smooth, useToast } from '../src/ui';
+import { BottomBar, Button, C, Card, FadeIn, H1, type IconName, PressableScale, RoundButton, Screen, T, haptic, smooth, useToast } from '../src/ui';
 
-const TYPES: { key: BusinessKind; label: string; sub: string; icon: IconName; tint: string; ink: string }[] = [
-  { key: 'hotel', label: 'Stay', sub: 'Hotel, guesthouse, villa or apartment', icon: 'bed-outline', tint: '#EFF6FF', ink: '#1D4ED8' },
-  { key: 'spa', label: 'Massage & spa', sub: 'Massage, spa and wellness', icon: 'flower-outline', tint: '#F3E8FF', ink: '#6D28D9' },
-  { key: 'photographer', label: 'Photographer', sub: 'Photo shoots at the best spots', icon: 'camera-outline', tint: '#FEF3C7', ink: '#D97706' },
-  { key: 'driver', label: 'Driver', sub: 'Airport pickups and day hire', icon: 'car-outline', tint: '#DCFCE7', ink: '#15803D' },
-  { key: 'guide', label: 'Guide & trips', sub: 'Tours, boat trips, experiences', icon: 'compass-outline', tint: '#CFFAFE', ink: '#0E7490' },
-  { key: 'chef', label: 'Chef', sub: "Cooks at the traveller's stay", icon: 'restaurant-outline', tint: '#FEE2E2', ink: '#B91C1C' },
+const TYPES: { key: BusinessKind; label: string; sub: string; icon: IconName }[] = [
+  { key: 'hotel', label: 'Hotel', sub: 'Rooms with a front desk', icon: 'business-outline' },
+  { key: 'guesthouse', label: 'Guesthouse or B&B', sub: 'A few rooms, often with breakfast', icon: 'home-outline' },
+  { key: 'lodge', label: 'Resort or lodge', sub: 'Rooms or cottages with a pool, beach or park', icon: 'leaf-outline' },
+  { key: 'villa', label: 'Villa or holiday home', sub: 'A whole house for one group', icon: 'sunny-outline' },
+  { key: 'apartment', label: 'Apartment', sub: 'A flat with its own kitchen', icon: 'key-outline' },
+];
+// Services a stay can offer its guests. They are booked with the stay, as extras.
+const EXTRAS: { name: string; icon: IconName; cents: number }[] = [
+  { name: 'Airport pickup', icon: 'car-outline', cents: 2500 },
+  { name: 'Breakfast', icon: 'cafe-outline', cents: 800 },
+  { name: 'Spa & massage', icon: 'flower-outline', cents: 4000 },
+  { name: 'Tours & trips', icon: 'compass-outline', cents: 3500 },
+  { name: 'Private chef', icon: 'restaurant-outline', cents: 6000 },
+  { name: 'Laundry', icon: 'shirt-outline', cents: 1000 },
 ];
 const DOCS: { key: 'reg' | 'id' | 'tax'; label: string; sub: string }[] = [
   { key: 'reg', label: 'Business registration', sub: 'Business permit or certificate' },
@@ -46,6 +54,7 @@ export default function BusinessStart() {
   const [address, setAddress] = useState('');
   const [phone, setPhone] = useState(user?.phone ?? '');
   const [about, setAbout] = useState('');
+  const [extras, setExtras] = useState<Record<string, string>>({});
   const [listing, setListing] = useState<Listing | null>(null);
   const [photos, setPhotos] = useState<string[]>([]);
   const [docs, setDocs] = useState<string[]>([]);
@@ -67,7 +76,8 @@ export default function BusinessStart() {
       if (listing) return go(2);
       setBusy(true);
       try {
-        const l = await api.biz.start({ kind, name: name.trim(), destination_slug: city, address: address.trim(), phone: phone.trim(), about: about.trim() });
+        const picked = Object.keys(extras).map((n) => ({ name: n, price_cents: Math.max(0, Math.round((parseFloat(String(extras[n]).replace(',', '.')) || 0) * 100)) }));
+        const l = await api.biz.start({ kind, name: name.trim(), destination_slug: city, address: address.trim(), phone: phone.trim(), about: about.trim(), extras: picked });
         setListing(l);
         await updateProfile({}).catch(() => undefined); // you are now a business account
         haptic.success();
@@ -128,7 +138,7 @@ export default function BusinessStart() {
     }
   };
 
-  const notes = ['You can add more types later.', 'You can change these any time.', 'Your files are only seen by the Romoa team.', 'By sending, you agree to the Romoa business terms.'];
+  const notes = ['You can list more stays later.', 'You can change these any time.', 'Your files are only seen by the Romoa team.', 'By sending, you agree to the Romoa business terms.'];
 
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: C.page }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -136,7 +146,7 @@ export default function BusinessStart() {
         <View style={styles.pad}>
           <FadeIn style={{ gap: 14 }}>
             <RoundButton icon="chevron-back" label="Back" onPress={() => (step > 0 && step < 4 ? go(step - 1) : router.canGoBack() ? router.back() : router.replace('/business'))} />
-            <H1>List your business</H1>
+            <H1>List your stay</H1>
             <T color={C.muted} style={{ marginTop: -10 }}>
               Free to list. Romoa checks every business before travellers can see it.
             </T>
@@ -158,13 +168,13 @@ export default function BusinessStart() {
           {step === 0 ? (
             <FadeIn style={{ gap: 12 }}>
               <T size={19} weight="700">
-                What do you offer?
+                What kind of stay is it?
               </T>
               <View style={styles.grid}>
                 {TYPES.map((t) => (
                   <PressableScale key={t.key} onPress={() => setKind(t.key)} style={[styles.type, kind === t.key && styles.typeOn]}>
-                    <View style={[styles.typeIcon, { backgroundColor: t.tint }]}>
-                      <Ionicons name={t.icon} size={22} color={t.ink} />
+                    <View style={[styles.typeIcon, { backgroundColor: kind === t.key ? C.primary : C.soft }]}>
+                      <Ionicons name={t.icon} size={22} color={kind === t.key ? C.white : C.primary} />
                     </View>
                     <T weight="700">{t.label}</T>
                     <T size={12} color={C.muted}>
@@ -177,9 +187,9 @@ export default function BusinessStart() {
           ) : step === 1 ? (
             <FadeIn style={{ gap: 14 }}>
               <T size={19} weight="700">
-                About your business
+                About your stay
               </T>
-              <Field label="Business name" value={name} onChange={setName} placeholder="The name guests know you by" />
+              <Field label="Name of your stay" value={name} onChange={setName} placeholder="The name guests know you by" />
               <View style={{ gap: 6 }}>
                 <T size={13} weight="700">
                   City
@@ -192,6 +202,59 @@ export default function BusinessStart() {
               <Field label="Address" value={address} onChange={setAddress} placeholder="Street, area and city" />
               <Field label="Phone for bookings" value={phone} onChange={setPhone} placeholder="+XX XXX XXX XXX" keyboard="phone-pad" />
               <Field label="About" value={about} onChange={setAbout} placeholder="What makes your place special? At least 20 characters." multiline />
+              <View style={{ gap: 8, marginTop: 4 }}>
+                <T size={15} weight="700">
+                  Extras you offer
+                </T>
+                <T size={12} color={C.faint}>
+                  Guests add these when they book. Set a price per booking. You can change them later.
+                </T>
+                <View style={styles.extraGrid}>
+                  {EXTRAS.map((x) => {
+                    const on = x.name in extras;
+                    return (
+                      <PressableScale
+                        key={x.name}
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked: on }}
+                        onPress={() => {
+                          smooth(200);
+                          setExtras((e) => {
+                            const n = { ...e };
+                            if (on) delete n[x.name];
+                            else n[x.name] = String(x.cents / 100);
+                            return n;
+                          });
+                        }}
+                        style={[styles.extra, on && styles.extraOn]}
+                      >
+                        <Ionicons name={on ? 'checkmark' : x.icon} size={15} color={on ? C.white : C.muted} />
+                        <T size={13} weight="600" color={on ? C.white : C.ink}>
+                          {x.name}
+                        </T>
+                      </PressableScale>
+                    );
+                  })}
+                </View>
+                {Object.keys(extras).map((n) => (
+                  <View key={n} style={styles.extraRow}>
+                    <T size={14} style={{ flex: 1 }}>
+                      {n}
+                    </T>
+                    <T size={14} color={C.faint}>
+                      USD
+                    </T>
+                    <TextInput
+                      value={extras[n]}
+                      onChangeText={(v) => setExtras((e) => ({ ...e, [n]: v.replace(/[^0-9.,]/g, '') }))}
+                      keyboardType="decimal-pad"
+                      accessibilityLabel={`Price for ${n}`}
+                      style={styles.extraPrice}
+                      maxLength={8}
+                    />
+                  </View>
+                ))}
+              </View>
             </FadeIn>
           ) : step === 2 ? (
             <FadeIn style={{ gap: 14 }}>
@@ -391,6 +454,11 @@ function Field({
 }
 
 const styles = StyleSheet.create({
+  extraGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  extra: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 38, paddingHorizontal: 12, borderRadius: 19, borderWidth: 1.5, borderColor: C.edge, backgroundColor: C.white },
+  extraOn: { backgroundColor: C.ink, borderColor: C.ink },
+  extraRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: C.line },
+  extraPrice: { width: 84, height: 40, borderRadius: 10, borderWidth: 1.5, borderColor: C.edge, paddingHorizontal: 10, fontSize: 15, textAlign: 'right', color: C.ink, backgroundColor: C.white },
   pad: { paddingHorizontal: 20, gap: 20 },
   steps: { flexDirection: 'row', gap: 6 },
   bar: { height: 6, borderRadius: 3 },

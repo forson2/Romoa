@@ -14,7 +14,7 @@ import { useApprox } from '../../src/currency';
 import { messagePlace } from '../../src/messages';
 import { PlaceInfo } from '../../src/placeinfo';
 import { useTrips } from '../../src/trips';
-import type { Need, RoomAvailability, TravellerType } from '../../src/types';
+import type { Need, RoomAvailability, StayUpdate, TravellerType } from '../../src/types';
 import {
   C,
   Chip,
@@ -280,23 +280,7 @@ export default function StayScreen() {
             ) : null}
           </FadeIn>
 
-          {(s.updates ?? []).map((u) => {
-            const full = u.kind === 'full';
-            const when = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-            return (
-              <View key={u.id} style={[styles.update, { backgroundColor: full ? C.redSoft : C.soft }]}>
-                <T size={18}>{{ news: '📰', event: '🎉', offer: '🏷️', closed: '🔧', full: '🔴' }[u.kind]}</T>
-                <View style={{ flex: 1, gap: 2 }}>
-                  <T size={13} weight="700" color={full ? C.redDark : '#1E3A8A'}>
-                    {full && u.full_from && u.full_to ? `Fully booked ${when(u.full_from)} – ${when(u.full_to)}` : `News from ${s.name}`}
-                  </T>
-                  <T size={12} color={full ? C.redDark : '#1E3A8A'}>
-                    {full && u.next_free ? `Next free night: ${when(u.next_free)}. Save this place to hear when rooms open up.` : u.body}
-                  </T>
-                </View>
-              </View>
-            );
-          })}
+          {s.updates?.length ? <FromTheHotel name={s.name} updates={s.updates} /> : null}
 
           <FadeIn index={1} style={styles.card}>
             <View style={styles.between}>
@@ -712,8 +696,88 @@ export default function StayScreen() {
   );
 }
 
+/** Updates the place has shared. Each one shows only until the date the place picked. */
+function FromTheHotel({ name, updates }: { name: string; updates: StayUpdate[] }) {
+  const [all, setAll] = useState(false);
+  const when = (d: string) => new Date(`${d.slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  const posted = (d: string) => {
+    const days = Math.floor((Date.now() - new Date(d).getTime()) / 86_400_000);
+    return days <= 0 ? 'Posted today' : days === 1 ? 'Posted yesterday' : `Posted ${days} days ago`;
+  };
+  const LOOK: Record<string, { tag: string; ink: string; tint: string; bg: string; edge: string }> = {
+    full: { tag: 'IMPORTANT', ink: '#7A4B00', tint: '#FFFFFF', bg: '#FFF4CC', edge: '#FFD966' },
+    closed: { tag: 'IMPORTANT', ink: '#7A4B00', tint: '#FFFFFF', bg: '#FFF4CC', edge: '#FFD966' },
+    offer: { tag: 'OFFER', ink: '#15803D', tint: '#DCFCE7', bg: '#F8FAFC', edge: C.line },
+    event: { tag: 'EVENT', ink: '#1D4ED8', tint: '#EEF4FF', bg: '#F8FAFC', edge: C.line },
+    news: { tag: 'NEW', ink: '#1D4ED8', tint: '#EEF4FF', bg: '#F8FAFC', edge: C.line },
+  };
+  const shown = all ? updates : updates.slice(0, 2);
+  return (
+    <FadeIn style={styles.hotelBox}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <View style={styles.hotelIcon}>
+          <Ionicons name="megaphone-outline" size={18} color={C.primary} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <T size={15} weight="700">
+            From the hotel
+          </T>
+          <T size={12} color={C.faint} lines={1}>
+            What {name} wants you to know now
+          </T>
+        </View>
+        <T size={12} weight="700" color={C.muted}>
+          {updates.length} active
+        </T>
+      </View>
+      {shown.map((u) => {
+        const look = LOOK[u.kind] ?? LOOK.news;
+        const full = u.kind === 'full';
+        const text =
+          full && u.full_from && u.full_to
+            ? `Fully booked ${when(u.full_from)} to ${when(u.full_to)}.${u.next_free ? ` Next free night: ${when(u.next_free)}.` : ''}`
+            : u.body;
+        const until = full ? u.full_to : u.show_until;
+        return (
+          <View key={u.id} style={[styles.hotelItem, { backgroundColor: look.bg, borderColor: look.edge }]}>
+            <View style={[styles.hotelTag, { backgroundColor: look.tint }]}>
+              <T size={11} weight="700" color={look.ink} style={{ letterSpacing: 0.3 }}>
+                {look.tag}
+              </T>
+            </View>
+            <T size={14} weight="600" style={{ lineHeight: 20 }}>
+              {text}
+            </T>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Ionicons name="time-outline" size={13} color={C.faint} />
+              <T size={12} color={C.faint}>
+                {posted(u.created_at)}
+                {until ? ` · shows until ${when(until)}` : ''}
+              </T>
+            </View>
+          </View>
+        );
+      })}
+      {updates.length > 2 ? (
+        <PressableScale onPress={() => setAll((a) => !a)} accessibilityRole="button" style={styles.hotelMore}>
+          <T size={13} weight="700">
+            {all ? 'Show less' : `See all ${updates.length} updates`}
+          </T>
+        </PressableScale>
+      ) : null}
+      <T size={12} color={C.faint} style={{ lineHeight: 17 }}>
+        Each update shows only for the time the hotel chose, then it disappears. Romoa checks them before they go live.
+      </T>
+    </FadeIn>
+  );
+}
+
 const styles = StyleSheet.create({
-  update: { flexDirection: 'row', gap: 10, padding: 12, borderRadius: 16 },
+  hotelBox: { padding: 14, borderRadius: 20, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, gap: 12 },
+  hotelIcon: { width: 36, height: 36, borderRadius: 12, backgroundColor: '#EEF4FF', alignItems: 'center', justifyContent: 'center' },
+  hotelItem: { padding: 12, borderRadius: 14, borderWidth: 1, gap: 6 },
+  hotelTag: { alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8 },
+  hotelMore: { height: 40, borderRadius: 12, borderWidth: 1.5, borderColor: C.edge, alignItems: 'center', justifyContent: 'center' },
   msgBtn: { width: 50, height: 50, borderRadius: 16, borderWidth: 1.5, borderColor: C.softLine, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' },
   sun: { position: 'absolute', right: 50, top: '26%', width: 60, height: 60, borderRadius: 30, backgroundColor: '#FFF7ED', opacity: 0.85 },
   wave: { position: 'absolute', left: -40, right: -40, height: 90, borderRadius: 60, backgroundColor: 'rgba(255,255,255,0.3)' },

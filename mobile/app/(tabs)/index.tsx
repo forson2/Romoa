@@ -12,7 +12,7 @@ import { useAuth } from '../../src/auth';
 import { addDays, dayName, hhmm, isoDate, money, parseDate, shortDate } from '../../src/format';
 import { SectionHead, countLabel, dateRange, daysUntil, gradientFor, haversine, serviceMeta, shadowBlue, shadowCard, shadowSoft, soonLabel } from '../../src/kit';
 import { checklist, todayIndex, useTrips } from '../../src/trips';
-import type { Booking, DestinationCard, Interest, PlanItem, SavedItem, TripDetail } from '../../src/types';
+import type { Booking, DestinationCard, Interest, PlanItem, SavedItem, Trip, TripDetail } from '../../src/types';
 import { C, FadeIn, haptic, type IconName, Nudge, PressableScale, Skeleton, smooth, T, useToast } from '../../src/ui';
 import { useAsync } from '../../src/useAsync';
 import { type DayWeather, forecast } from '../../src/weather';
@@ -264,18 +264,8 @@ function TodayCard({ trip, day, weather }: { trip: TripDetail; day: number; weat
         ) : (
           <View style={{ gap: 10 }}>
             <T size={20} weight="700" color={C.white}>
-              {items.length ? 'All done for today 🎉' : 'A free day'}
+              {items.length ? 'All done for today' : 'A free day'}
             </T>
-            <PressableScale
-              haptic="firm"
-              onPress={() => router.push({ pathname: '/memory/[trip]/[day]', params: { trip: trip.id, day: String(day) } })}
-              style={[styles.todayBtn, { alignSelf: 'flex-start', paddingHorizontal: 16 }]}
-            >
-              <Ionicons name="images-outline" size={16} color={C.primary} />
-              <T size={14} weight="700">
-                Save today as a memory
-              </T>
-            </PressableScale>
           </View>
         )}
       </LinearGradient>
@@ -611,28 +601,6 @@ function YourPlan({ trip, weather, startDay }: { trip: TripDetail; weather: DayW
             </T>
           </View>
         )}
-        {items.length > 0 && done === items.length ? (
-          <FadeIn>
-            <PressableScale
-              haptic="firm"
-              onPress={() => router.push({ pathname: '/memory/[trip]/[day]', params: { trip: trip.id, day: String(day) } })}
-              style={styles.memoryBanner}
-            >
-              <View style={styles.memoryIcon}>
-                <Ionicons name="images" size={18} color={C.white} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <T size={14} weight="700" color="#78350F">
-                  Day {day + 1} done · save it as a memory
-                </T>
-                <T size={12} color="#92400E">
-                  Add photos and write what happened
-                </T>
-              </View>
-              <Ionicons name="chevron-forward" size={16} color="#92400E" />
-            </PressableScale>
-          </FadeIn>
-        ) : null}
         <PressableScale onPress={() => router.navigate('/profile')} accessibilityRole="button" style={styles.addRow}>
           <T size={14} weight="700" color={C.primary}>
             + Add to Day {day + 1}
@@ -640,6 +608,31 @@ function YourPlan({ trip, weather, startDay }: { trip: TripDetail; weather: DayW
         </PressableScale>
       </View>
     </View>
+  );
+}
+
+/** A trip that's over and not saved to Memories yet. */
+function SaveTripCard({ trip }: { trip: Trip }) {
+  return (
+    <PressableScale
+      haptic="firm"
+      onPress={() => router.push({ pathname: '/memory/[trip]', params: { trip: trip.id } })}
+      accessibilityRole="button"
+      style={[styles.memoryBanner, { marginHorizontal: 24 }]}
+    >
+      <View style={styles.memoryIcon}>
+        <Ionicons name="images-outline" size={20} color="#7A4B00" />
+      </View>
+      <View style={{ flex: 1, gap: 2 }}>
+        <T size={15} weight="700" color="#4A2E00">
+          Save your trip to {trip.destination.name}
+        </T>
+        <T size={13} color="#7A4B00">
+          Add photos and a few words for each day, then keep it in Memories.
+        </T>
+      </View>
+      <Ionicons name="chevron-forward" size={18} color="#7A4B00" />
+    </PressableScale>
   );
 }
 
@@ -1008,6 +1001,15 @@ export default function Home() {
     return null;
   }, [tripList, places.data]);
 
+  // The latest trip that's over (in the last 60 days) and not saved to Memories yet.
+  const toSave = useMemo(
+    () =>
+      tripList
+        .filter((t) => t.end_date && daysUntil(t.end_date) < 0 && daysUntil(t.end_date) >= -60 && !t.memory_saved_at)
+        .sort((a, b) => (b.end_date ?? '').localeCompare(a.end_date ?? ''))[0] ?? null,
+    [tripList],
+  );
+
   const notes = useAsync(() => api.notifications().catch(() => []), []);
   const alerts = useAsync(() => api.myAlerts().catch(() => []), [user?.id]);
   const unread = (notes.data ?? []).filter((n) => n.unread).length;
@@ -1240,6 +1242,12 @@ export default function Home() {
 
       <FadeIn index={4}>{trip ? <YourPlan trip={trip} weather={weather.data ?? []} startDay={live ?? 0} /> : <NoPlans />}</FadeIn>
 
+      {toSave ? (
+        <FadeIn index={5}>
+          <SaveTripCard trip={toSave} />
+        </FadeIn>
+      ) : null}
+
       {toRate ? (
         <FadeIn index={5}>
           <RateCard d={toRate.d} month={toRate.month} />
@@ -1347,8 +1355,8 @@ const styles = StyleSheet.create({
   planCard: { marginHorizontal: 24, paddingHorizontal: 16, paddingTop: 6, borderRadius: 22, backgroundColor: C.white, borderWidth: 1, borderColor: C.line },
   planRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingVertical: 12 },
   planLine: { borderBottomWidth: 1, borderBottomColor: '#F1F5F9' },
-  memoryBanner: { marginTop: 10, marginBottom: 4, padding: 12, borderRadius: 16, backgroundColor: '#FDE68A', flexDirection: 'row', alignItems: 'center', gap: 12 },
-  memoryIcon: { width: 40, height: 40, borderRadius: 13, backgroundColor: '#F59E0B', alignItems: 'center', justifyContent: 'center' },
+  memoryBanner: { padding: 14, borderRadius: 18, backgroundColor: '#FFF4CC', borderWidth: 1, borderColor: '#FFD966', flexDirection: 'row', alignItems: 'center', gap: 12 },
+  memoryIcon: { width: 42, height: 42, borderRadius: 13, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
   addRow: { minHeight: 44, justifyContent: 'center', borderTopWidth: 1, borderTopColor: '#F1F5F9' },
   emptyIcon: { width: 52, height: 52, borderRadius: 26, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },
   smallPrimary: { marginTop: 4, height: 44, paddingHorizontal: 20, borderRadius: 14, backgroundColor: C.primary, justifyContent: 'center' },

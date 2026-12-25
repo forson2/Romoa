@@ -300,6 +300,14 @@ def start_business(body: StartIn, user: User, conn: Conn) -> dict:
            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
         (user["id"], body.kind, body.name, dest, body.address, body.phone, body.about, lat_lng["lat"], lat_lng["lng"]),
     ).fetchone()
+    # Extras the stay offers (airport pickup, spa, tours...), each named once.
+    seen: set[str] = set()
+    for extra in body.extras:
+        key = extra.name.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        conn.execute("INSERT INTO extras (business_id, name, price_cents) VALUES (%s, %s, %s)", (row["id"], extra.name, extra.price_cents))
     return _listing(conn, row["id"])
 
 

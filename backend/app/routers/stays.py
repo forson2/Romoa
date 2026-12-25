@@ -86,7 +86,7 @@ def stays_nearby(
 
 def _visible(conn: Connection, business_id: UUID, user: dict | None, stay: bool, needs: list[str]) -> dict:
     found = load_stay(conn, business_id, needs, include_inactive=False, user_id=user["id"] if user else None)
-    is_stay = found is not None and found["kind"] in ("hotel", "guesthouse", "lodge", "apartment")
+    is_stay = found is not None and found["kind"] in ("hotel", "guesthouse", "lodge", "villa", "apartment")
     if found is None or is_stay != stay or (found["status"] != "verified" and not _can_see_any_status(user, found["owner_id"])):
         what = "Stay" if stay else "Service"
         raise api_error(status.HTTP_404_NOT_FOUND, "listing_not_found", f"{what} not found.")

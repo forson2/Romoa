@@ -74,3 +74,15 @@ def test_onboarding_profile_fields():
         ProfileIn(interests=["shopping"])
     with pytest.raises(ValidationError):
         ProfileIn(budget="cheap")
+
+
+def test_new_businesses_are_stays_with_extras():
+    from app.schemas import ListingCreate, StartIn
+
+    s = StartIn(kind="villa", name="Blue Villa", destination_slug="diani", extras=[{"name": "Airport pickup", "price_cents": 2500}])
+    assert s.extras[0].name == "Airport pickup"
+    for kind in ("driver", "spa", "guide", "chef", "photographer"):
+        with pytest.raises(ValidationError):
+            StartIn(kind=kind, name="Some name", destination_slug="diani")
+        with pytest.raises(ValidationError):
+            ListingCreate(kind=kind, name="Some name")

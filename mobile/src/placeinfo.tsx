@@ -44,7 +44,7 @@ export function PlaceInfo({ s }: { s: Info }) {
   const amenities = s.amenities ?? [];
   const langs = s.languages ?? [];
   const rules = RULES.filter((r) => s.rules && s.rules[r.key] !== undefined);
-  const stay = ['hotel', 'guesthouse', 'lodge', 'apartment'].includes(s.kind);
+  const stay = ['hotel', 'guesthouse', 'lodge', 'villa', 'apartment'].includes(s.kind);
   const facts = [
     langs.length ? { label: 'Speaks', value: langs.map(langName).join(', ') } : null,
     s.answer_hours != null ? { label: 'Answers', value: `Within ${Math.max(1, Math.round(s.answer_hours))} h` } : null,

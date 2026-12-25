@@ -75,8 +75,9 @@ export const POLICY: Record<CancelPolicy, string> = {
 
 export const KIND: Record<string, string> = {
   hotel: 'Hotel',
-  guesthouse: 'Guesthouse',
-  lodge: 'Lodge / camp',
+  guesthouse: 'Guesthouse or B&B',
+  lodge: 'Resort or lodge',
+  villa: 'Villa or holiday home',
   apartment: 'Apartment',
   spa: 'Massage & spa',
   beauty: 'Beauty & hair',

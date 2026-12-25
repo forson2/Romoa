@@ -53,12 +53,12 @@ def stay_deals(conn: Connection, business_id: UUID) -> list[dict]:
 def stay_updates(conn: Connection, business_id: UUID, count_seen: bool) -> list[dict]:
     """Live updates for the stay page. "Fully booked" comes first, with the next free night."""
     rows = conn.execute(
-        """SELECT id, kind, body, full_from, full_to, created_at,
+        """SELECT id, kind, body, full_from, full_to, created_at, show_until,
                   CASE WHEN kind = 'full' THEN full_to + 1 END AS next_free
            FROM business_updates
            WHERE business_id = %s AND ended_at IS NULL AND show_until >= current_date
              AND (kind <> 'full' OR full_to >= current_date)
-           ORDER BY kind = 'full' DESC, created_at DESC LIMIT 4""",
+           ORDER BY kind = 'full' DESC, kind = 'closed' DESC, created_at DESC LIMIT 6""",
         (business_id,),
     ).fetchall()
     if count_seen and rows:

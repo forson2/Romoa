@@ -7,6 +7,7 @@ export type BusinessKind =
   | 'hotel'
   | 'guesthouse'
   | 'lodge'
+  | 'villa'
   | 'apartment'
   | 'spa'
   | 'beauty'
@@ -279,6 +280,7 @@ export interface Trip {
   checks: CheckKey[];
   item_count: number;
   created_at: string;
+  memory_saved_at?: string | null;
 }
 
 export interface TripDetail extends Trip {
@@ -1186,6 +1188,7 @@ export interface StayUpdate {
   full_from: string | null;
   full_to: string | null;
   next_free: string | null;
+  show_until?: string | null;
   created_at: string;
 }
 

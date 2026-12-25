@@ -160,7 +160,8 @@ export default function SaveMemory() {
       haptic.success();
       toast('Memory saved');
       Keyboard.dismiss();
-      router.replace({ pathname: '/memories', params: { trip: tripId } });
+      if (router.canGoBack()) router.back();
+      else router.replace({ pathname: '/memories', params: { trip: tripId } });
     } catch (e) {
       toast(errorMessage(e), 'error');
     } finally {

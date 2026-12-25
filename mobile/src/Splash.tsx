@@ -1,58 +1,77 @@
-import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useRef } from 'react';
 import { Animated, Easing, StyleSheet, View } from 'react-native';
 
-import { Logo } from './Logo';
+import { AnimatedRouteMark, finishMark, markAnimation, useMarkSteps, useReduceMotion } from './Logo';
 import { T } from './ui';
 
-const MIN_MS = 1500;
+const BLUE = '#136BEA';
+/** Long enough to see the route draw itself once. */
+const MIN_MS = 2000;
+const out = Easing.bezier(0.23, 1, 0.32, 1);
 
-/** Full-screen animated logo. Stays up until `ready` and at least MIN_MS, then fades away. */
+/**
+ * Opening screen: the Romoa route draws itself (bottom stop, the climb, both branches, the end stops),
+ * then "romoa" and the line under it slide up. It stays until the app is `ready`, then fades away.
+ */
 export function Splash({ ready, onDone }: { ready: boolean; onDone: () => void }) {
-  const enter = useRef(new Animated.Value(0)).current;
+  const steps = useMarkSteps();
+  const word = useRef(new Animated.Value(0)).current;
+  const tag = useRef(new Animated.Value(0)).current;
   const leave = useRef(new Animated.Value(1)).current;
   const started = useRef(Date.now()).current;
+  const still = useRef(false);
 
-  useEffect(() => {
-    Animated.timing(enter, { toValue: 1, duration: 900, easing: Easing.out(Easing.back(1.6)), useNativeDriver: true }).start();
-  }, [enter]);
+  useReduceMotion((reduce) => {
+    if (reduce) {
+      still.current = true;
+      finishMark(steps);
+      word.setValue(1);
+      tag.setValue(1);
+      return;
+    }
+    Animated.sequence([
+      markAnimation(steps),
+      Animated.parallel([
+        Animated.timing(word, { toValue: 1, duration: 380, easing: out, useNativeDriver: true }),
+        Animated.timing(tag, { toValue: 1, duration: 380, delay: 120, easing: out, useNativeDriver: true }),
+      ]),
+    ]).start();
+  });
 
   useEffect(() => {
     if (!ready) return;
     const wait = Math.max(0, MIN_MS - (Date.now() - started));
     const t = setTimeout(() => {
-      Animated.timing(leave, { toValue: 0, duration: 450, easing: Easing.in(Easing.cubic), useNativeDriver: true }).start(() => onDone());
+      Animated.timing(leave, { toValue: 0, duration: still.current ? 200 : 380, easing: Easing.in(Easing.cubic), useNativeDriver: true }).start(() => onDone());
     }, wait);
     return () => clearTimeout(t);
   }, [ready, leave, onDone, started]);
 
+  const rise = (v: Animated.Value, by: number) => ({ opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [by, 0] }) }] });
+
   return (
     <Animated.View
-      style={[StyleSheet.absoluteFill, { pointerEvents: 'none', opacity: leave, transform: [{ scale: leave.interpolate({ inputRange: [0, 1], outputRange: [1.08, 1] }) }] }]}
+      style={[StyleSheet.absoluteFill, styles.fill, { pointerEvents: 'none', opacity: leave, transform: [{ scale: leave.interpolate({ inputRange: [0, 1], outputRange: [1.04, 1] }) }] }]}
     >
-      <LinearGradient colors={['#1D4ED8', '#2563EB', '#38BDF8']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.fill}>
-        <View style={[styles.circle, { width: 520, height: 520, borderRadius: 260, top: -180, right: -220, backgroundColor: 'rgba(255,255,255,0.08)' }]} />
-        <View style={[styles.circle, { width: 360, height: 360, borderRadius: 180, bottom: -120, left: -160, backgroundColor: 'rgba(255,255,255,0.07)' }]} />
-        <Animated.View style={{ opacity: enter, transform: [{ scale: enter.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] }) }] }}>
-          <Logo size={96} light />
-        </Animated.View>
-        <Animated.View
-          style={[
-            styles.tag,
-            { opacity: enter, transform: [{ translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [16, 0] }) }] },
-          ]}
-        >
-          <T size={16} weight="500" color="rgba(255,255,255,0.9)">
-            Travel the world, your way
+      <View style={styles.center}>
+        <AnimatedRouteMark size={120} color="#FFFFFF" fill={BLUE} steps={steps} />
+        <Animated.View style={[{ marginTop: 22 }, rise(word, 14)]}>
+          <T size={46} weight="700" color="#FFFFFF" style={{ letterSpacing: -1.6, lineHeight: 52 }}>
+            romoa
           </T>
         </Animated.View>
-      </LinearGradient>
+      </View>
+      <Animated.View style={[styles.tag, rise(tag, 10)]}>
+        <T size={16} weight="500" color="rgba(255,255,255,0.88)">
+          Travel the world, your way
+        </T>
+      </Animated.View>
     </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  fill: { backgroundColor: BLUE, alignItems: 'center', justifyContent: 'center' },
+  center: { alignItems: 'center' },
   tag: { position: 'absolute', bottom: 90 },
-  circle: { position: 'absolute' },
 });

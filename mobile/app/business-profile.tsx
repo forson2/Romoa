@@ -412,7 +412,7 @@ export default function BusinessProfile() {
               <Card style={styles.section}>
                 <View style={styles.between}>
                   <T size={16} weight="700">
-                    {stay.kind === 'hotel' || stay.kind === 'guesthouse' || stay.kind === 'lodge' || stay.kind === 'apartment' ? 'Reception hours' : 'Opening hours'}
+                    {stay.kind === 'hotel' || stay.kind === 'guesthouse' || stay.kind === 'lodge' || stay.kind === 'villa' || stay.kind === 'apartment' ? 'Reception hours' : 'Opening hours'}
                   </T>
                   <View style={styles.row}>
                     <T size={13} weight="600">

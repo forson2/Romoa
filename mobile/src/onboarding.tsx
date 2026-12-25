@@ -4,6 +4,7 @@ import { type ReactNode, forwardRef, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Easing, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, type TextInputProps, View, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { LogoMark } from './Logo';
 import { C, type IconName, PressableScale, T } from './ui';
 import { dialog } from './dialog';
 
@@ -28,9 +29,7 @@ export function Page({ children, footer, gap = 20 }: { children: ReactNode; foot
 export function Brand({ size = 34, word = 22 }: { size?: number; word?: number }) {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }} accessibilityRole="header" accessibilityLabel="Romoa">
-      <View style={{ width: size, height: size, borderRadius: size * 0.32, backgroundColor: C.blue, alignItems: 'center', justifyContent: 'center' }}>
-        <Ionicons name="location" size={size * 0.59} color={C.white} />
-      </View>
+      <LogoMark size={size} />
       <T size={word} weight="700" style={{ letterSpacing: -0.6 }}>
         romoa
       </T>

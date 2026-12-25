@@ -11,7 +11,7 @@ import { deviceLang, langName, translateText } from '../../src/translate';
 import type { ChatMessage, Conversation } from '../../src/types';
 import { C, Chip, FadeIn, PressableScale, RoundButton, Skeleton, T, haptic, smooth, useToast } from '../../src/ui';
 
-const STAYS = ['hotel', 'guesthouse', 'lodge', 'apartment'];
+const STAYS = ['hotel', 'guesthouse', 'lodge', 'villa', 'apartment'];
 const BIZ_QUICK = ['Yes, all ready for you ✓', 'Here is our location', 'Check-in is from 14:00', 'See you soon!'];
 const GUEST_QUICK = ['Is it available on my dates?', 'Is the food halal?', 'Do you have airport pickup?', 'Can I check in early?'];
 const PLACE_REASONS = ['Asked to pay outside Romoa', 'Rude or threatening', 'Not what was promised', 'Something else'];

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import time
+from datetime import date, time
 from uuid import UUID
 
 from fastapi import APIRouter, status
@@ -15,7 +15,7 @@ from .bookings import BOOKING_COLS, BOOKING_FROM
 
 router = APIRouter(prefix="/trips", tags=["trips"])
 
-_TRIP_COLS = """t.id, t.start_date, t.end_date, t.day_count, t.adults, t.kids, t.checks, t.created_at, t.other_cents,
+_TRIP_COLS = """t.id, t.start_date, t.end_date, t.day_count, t.adults, t.kids, t.checks, t.created_at, t.other_cents, t.memory_saved_at,
   json_build_object('slug', d.slug, 'name', d.name, 'country', d.country, 'lat', d.lat, 'lng', d.lng) AS destination,
   (SELECT count(*) FROM plan_items p WHERE p.trip_id = t.id)::int AS item_count"""
 _TRIP_FROM = "FROM trips t JOIN destinations d ON d.id = t.destination_id"
@@ -152,6 +152,20 @@ def update_trip(trip_id: UUID, body: TripUpdate, conn: Conn, user: VerifiedUser)
     if fields:
         sets = ", ".join(f"{k} = %({k})s" for k in fields)
         conn.execute(f"UPDATE trips SET {sets} WHERE id = %(id)s", {**fields, "id": trip_id})
+    return trip_detail(conn, trip_id, user)
+
+
+@router.post("/{trip_id}/save-memory", response_model=TripDetail)
+def save_trip_memory(trip_id: UUID, conn: Conn, user: VerifiedUser) -> dict:
+    """Save the whole trip to Memories. Only once the trip is over (or on its last day)."""
+    _own(conn, trip_id, user)
+    trip = conn.execute("SELECT end_date FROM trips WHERE id = %s", (trip_id,)).fetchone()
+    if trip["end_date"] is None or trip["end_date"] > date.today():
+        raise api_error(status.HTTP_409_CONFLICT, "trip_not_over", "You can save the trip once it is over.")
+    has_any = conn.execute("SELECT 1 FROM memories WHERE trip_id = %s LIMIT 1", (trip_id,)).fetchone()
+    if not has_any:
+        raise api_error(status.HTTP_409_CONFLICT, "nothing_to_save", "Add a photo or a few words for at least one day first.")
+    conn.execute("UPDATE trips SET memory_saved_at = COALESCE(memory_saved_at, now()) WHERE id = %s", (trip_id,))
     return trip_detail(conn, trip_id, user)
 
 

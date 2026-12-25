@@ -15,17 +15,14 @@ import type { BusinessKind, CancelPolicy, Listing, Need, StayDetail } from '../.
 import { Button, C, Card, Chip, ErrorState, FadeIn, H1, PressableScale, Screen, Skeleton, T, haptic, smooth, useToast } from '../../src/ui';
 import { dialog } from '../../src/dialog';
 
-const STAY_KINDS: BusinessKind[] = ['hotel', 'guesthouse', 'lodge', 'apartment'];
+const STAY_KINDS: BusinessKind[] = ['hotel', 'guesthouse', 'lodge', 'villa', 'apartment'];
 const isStay = (k: string) => STAY_KINDS.includes(k as BusinessKind);
 const KINDS: { key: BusinessKind; label: string }[] = [
   { key: 'hotel', label: 'Hotel' },
-  { key: 'guesthouse', label: 'Guesthouse' },
+  { key: 'guesthouse', label: 'Guesthouse or B&B' },
+  { key: 'lodge', label: 'Resort or lodge' },
+  { key: 'villa', label: 'Villa or holiday home' },
   { key: 'apartment', label: 'Apartment' },
-  { key: 'spa', label: 'Massage & spa' },
-  { key: 'photographer', label: 'Photographer' },
-  { key: 'driver', label: 'Driver' },
-  { key: 'guide', label: 'Guide & trips' },
-  { key: 'chef', label: 'Chef' },
 ];
 const NEEDS: Need[] = ['kids', 'halal', 'stepfree', 'solo', 'quiet', 'vegan', 'gluten', 'pets', 'photo'];
 const CANCEL: { key: CancelPolicy; label: string }[] = [

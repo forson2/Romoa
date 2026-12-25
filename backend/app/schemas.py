@@ -12,7 +12,9 @@ Need = Literal["kids", "halal", "stepfree", "solo", "quiet", "vegan", "gluten", 
 Interest = Literal["beach", "nature", "adventure", "culture", "night", "spa"]
 Budget = Literal["low", "mid", "high"]
 Role = Literal["traveller", "business", "admin"]
-Kind = Literal["hotel", "guesthouse", "lodge", "apartment", "spa", "beauty", "photographer", "guide", "driver", "chef"]
+Kind = Literal["hotel", "guesthouse", "lodge", "villa", "apartment", "spa", "beauty", "photographer", "guide", "driver", "chef"]
+# New businesses list a type of stay. Older service businesses keep working.
+StayKind = Literal["hotel", "guesthouse", "lodge", "villa", "apartment"]
 ListingStatus = Literal["draft", "pending_review", "verified", "suspended"]
 CancelPolicy = Literal["free_3_days", "free_7_days", "non_refundable"]
 BookingStatus = Literal["pending_payment", "held", "checked_in", "completed", "cancelled", "refunded", "expired"]
@@ -486,7 +488,7 @@ class RoomAvailability(BaseModel):
 
 # ---------- business listings ----------
 class ListingCreate(BaseModel):
-    kind: Kind
+    kind: StayKind
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)]
     destination_slug: str | None = None
 
@@ -726,6 +728,7 @@ class TripOut(Out):
     checks: list[CheckKey]
     item_count: int
     created_at: datetime
+    memory_saved_at: datetime | None = None
 
 
 CostCents = Annotated[int, Field(ge=0, le=100_000_000)]
@@ -950,13 +953,19 @@ class BusinessMe(BaseModel):
     listings: int
 
 
+class ExtraStartIn(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+    price_cents: int = Field(ge=0, le=100_000_000)
+
+
 class StartIn(BaseModel):
-    kind: Kind
+    kind: StayKind
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=120)]
     destination_slug: str
     address: Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)] = ""
     phone: Annotated[str, StringConstraints(strip_whitespace=True, max_length=30)] = ""
     about: Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)] = ""
+    extras: list[ExtraStartIn] = Field(default_factory=list, max_length=20)
 
 
 class DocumentIn(PhotoUploadIn):
@@ -1973,6 +1982,7 @@ class StayUpdate(BaseModel):
     full_from: date | None = None
     full_to: date | None = None
     next_free: date | None = None
+    show_until: date | None = None
     created_at: datetime
 
 

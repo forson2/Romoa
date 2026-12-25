@@ -406,6 +406,7 @@ export const api = {
   uploadPhoto: (data: string, content_type: 'image/jpeg' | 'image/png' | 'image/webp') =>
     request<MemoryPhoto>('POST', '/photos', { data, content_type }),
   memories: (tripId: string) => request<Memory[]>('GET', `/trips/${encodeURIComponent(tripId)}/memories`),
+  saveTripMemory: (tripId: string) => request<TripDetail>('POST', `/trips/${encodeURIComponent(tripId)}/save-memory`),
   saveMemory: (
     tripId: string,
     day: number,
@@ -428,7 +429,7 @@ export const api = {
   // ---------- business side ----------
   biz: {
     me: () => request<BusinessMe>('GET', '/business/me'),
-    start: (body: { kind: BusinessKind; name: string; destination_slug: string; address: string; phone: string; about: string }) =>
+    start: (body: { kind: BusinessKind; name: string; destination_slug: string; address: string; phone: string; about: string; extras?: { name: string; price_cents: number }[] }) =>
       request<Listing>('POST', '/business/start', body),
     uploadDocument: (kind: 'reg' | 'id' | 'tax', data: string, content_type: 'image/jpeg' | 'image/png' | 'image/webp') =>
       request<{ kind: string; received: boolean }>('POST', '/business/documents', { kind, data, content_type }),
