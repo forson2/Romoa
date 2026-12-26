@@ -1,5 +1,4 @@
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
@@ -8,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api, errorMessage } from '../../src/api';
 import { useAuth } from '../../src/auth';
 import { KIND, POLICY, money, needInfo } from '../../src/format';
-import { SERVICE, Stars, TRAVELLER, dateRange, gradientFor, km, serviceMeta, shadowSoft } from '../../src/kit';
+import { SERVICE, Stars, TRAVELLER, dateRange, km, serviceMeta, shadowSoft } from '../../src/kit';
 import { dayTitle, defaultTime } from '../../src/plan';
 import { tripLabel, useTrips } from '../../src/trips';
 import type { BusinessKind, Reviews, ServiceCard, StayCard } from '../../src/types';
@@ -23,33 +22,36 @@ function nightsOf(a: string | null, b: string | null): number {
 }
 
 function StayBookCard({ s, nights, bookedId }: { s: StayCard; nights: number; bookedId?: string }) {
-  const facts = s.needs_supported.slice(0, 3).map((n) => `✓ ${needInfo(n).label.replace('Travelling with kids', 'Family rooms')}`).join(' · ');
+  const facts = s.needs_supported.slice(0, 3).map((n) => needInfo(n).label.replace('Travelling with kids', 'Family rooms').replace(' food', ''));
   return (
     <View style={[styles.stay, bookedId ? styles.stayBooked : null, shadowSoft]}>
       <PressableScale onPress={() => router.push(`/stay/${s.id}`)} scaleTo={0.98} style={{ flexDirection: 'row', gap: 12 }}>
-        <LinearGradient colors={gradientFor(s.name)} start={{ x: 0.2, y: 0 }} end={{ x: 0.8, y: 1 }} style={styles.stayTile}>
-          <Ionicons name="bed" size={24} color={C.white} />
-        </LinearGradient>
+        <View style={[styles.stayTile, { backgroundColor: ['#DBEAFE', '#FEF3C7', '#CCFBF1', '#FCE7F3'][[...s.name].reduce((a, c) => a + c.charCodeAt(0), 0) % 4] }]} />
         <View style={{ flex: 1, gap: 3 }}>
           <View style={styles.between}>
             <T size={15} weight="700" lines={1} style={{ flex: 1 }}>
               {s.name}
             </T>
             {s.fit != null ? (
-              <View style={styles.amber}>
-                <T size={12} weight="700" color={C.amberInk}>
-                  {s.fit} fit
-                </T>
-              </View>
+              <T size={13} weight="800" color={C.primary}>
+                {s.fit} fit
+              </T>
             ) : null}
           </View>
           <T size={12} color={C.muted} lines={1}>
-            {[s.address, s.rating != null ? `★ ${s.rating} (${s.review_count})` : 'New'].join(' · ')}
+            {[s.address, s.rating != null ? `${s.rating} · ${s.review_count} reviews` : 'New'].join(' · ')}
           </T>
-          {facts ? (
-            <T size={12} weight="600" color="#1E3A8A" lines={1}>
-              {facts}
-            </T>
+          {facts.length ? (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 8 }}>
+              {facts.map((f) => (
+                <View key={f} style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                  <Ionicons name="checkmark" size={12} color={C.green} />
+                  <T size={12} weight="600" color={C.green}>
+                    {f}
+                  </T>
+                </View>
+              ))}
+            </View>
           ) : null}
           <T size={13} color={C.muted}>
             <T size={15} weight="700">
@@ -61,7 +63,7 @@ function StayBookCard({ s, nights, bookedId }: { s: StayCard; nights: number; bo
       </PressableScale>
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <PressableScale outerStyle={{ flex: 1 }} onPress={() => router.push(`/stay/${s.id}`)} style={styles.ghost}>
-          <T size={14} weight="700" color={C.primary}>
+          <T size={14} weight="700">
             Details & reviews
           </T>
         </PressableScale>
@@ -72,7 +74,7 @@ function StayBookCard({ s, nights, bookedId }: { s: StayCard; nights: number; bo
           style={[styles.solid, bookedId ? { backgroundColor: '#DCFCE7' } : null]}
         >
           <T size={14} weight="700" color={bookedId ? '#14532D' : C.white}>
-            {bookedId ? '✓ Booked' : 'Book this stay'}
+            {bookedId ? 'In your plan' : 'Book this stay'}
           </T>
         </PressableScale>
       </View>
@@ -124,7 +126,7 @@ function ServiceRow({
               {v.tagline || KIND[v.kind]}
             </T>
             <T size={12} weight="700" lines={1}>
-              {[money(v.from_price_cents, v.currency), v.rating != null ? `★ ${v.rating}` : null, v.distance_km != null ? km(v.distance_km) : null].filter(Boolean).join(' · ')}
+              {[money(v.from_price_cents, v.currency), v.rating != null ? `${v.rating} rating` : null, v.distance_km != null ? km(v.distance_km) : null].filter(Boolean).join(' · ')}
             </T>
           </View>
         </PressableScale>
@@ -136,7 +138,7 @@ function ServiceRow({
           style={[styles.add, added ? { backgroundColor: '#DCFCE7' } : null]}
         >
           <T size={13} weight="700" color={added ? '#14532D' : C.primary}>
-            {adding ? '…' : added ? `✓ Day ${(addedDay ?? 0) + 1}` : hasTrip ? `+ Day ${day + 1}` : '+ Plan'}
+            {adding ? '…' : added ? `Added · Day ${(addedDay ?? 0) + 1}` : hasTrip ? `+ Day ${day + 1}` : '+ Plan'}
           </T>
         </PressableScale>
       </View>
@@ -321,7 +323,7 @@ export default function Book() {
     >
       <FadeIn style={[styles.between, { paddingHorizontal: 24, alignItems: 'flex-start' }]}>
         <View style={{ flex: 1, gap: 2 }}>
-          <T size={28} weight="700" style={{ letterSpacing: -0.8, lineHeight: 34 }}>
+          <T size={28} weight="800" style={{ letterSpacing: -0.8, lineHeight: 34 }}>
             Book
           </T>
           <T size={14} color={C.muted} lines={2}>
@@ -388,7 +390,7 @@ export default function Book() {
       <View style={{ gap: 12 }}>
         <View style={[styles.between, { paddingHorizontal: 24, alignItems: 'flex-end' }]}>
           <View style={{ flex: 1, gap: 2 }}>
-            <T size={19} weight="700" style={{ letterSpacing: -0.3 }}>
+            <T size={20} weight="800" style={{ letterSpacing: -0.4 }}>
               Stays available
             </T>
             <T size={13} color={C.muted}>
@@ -431,7 +433,7 @@ export default function Book() {
         }}
       >
         <View style={{ paddingHorizontal: 24, gap: 2 }}>
-          <T size={19} weight="700" style={{ letterSpacing: -0.3 }}>
+          <T size={20} weight="800" style={{ letterSpacing: -0.4 }}>
             Services available
           </T>
           <T size={13} color={C.muted}>
@@ -492,11 +494,11 @@ const styles = StyleSheet.create({
   myPlans: { height: 40, paddingHorizontal: 12, borderRadius: 20, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, justifyContent: 'center' },
   planCta: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 18, backgroundColor: C.soft, borderWidth: 2, borderStyle: 'dashed', borderColor: '#93C5FD' },
   amber: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 9, backgroundColor: C.amberSoft },
-  stay: { padding: 10, borderRadius: 22, backgroundColor: C.white, borderWidth: 2, borderColor: C.line, gap: 10 },
-  stayBooked: { borderColor: '#86EFAC' },
+  stay: { padding: 10, borderRadius: 18, backgroundColor: C.white, borderWidth: 1.5, borderColor: C.line, gap: 10 },
+  stayBooked: { borderColor: '#A5B4FC' },
   stayTile: { width: 84, height: 84, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  ghost: { height: 42, borderRadius: 12, borderWidth: 1.5, borderColor: C.edge, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
-  solid: { height: 42, borderRadius: 12, backgroundColor: C.primary, alignItems: 'center', justifyContent: 'center' },
+  ghost: { height: 42, borderRadius: 12, borderWidth: 1.5, borderColor: C.ink, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
+  solid: { height: 42, borderRadius: 12, backgroundColor: C.ink, alignItems: 'center', justifyContent: 'center' },
   svc: { borderRadius: 18, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, overflow: 'hidden' },
   svcIcon: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   add: { height: 40, minWidth: 72, paddingHorizontal: 12, borderRadius: 12, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },

@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
+import { LinearGradient } from '../../src/Gradient';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Image, ScrollView, Share, StyleSheet, View, useWindowDimensions } from 'react-native';
@@ -9,7 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ApiError, api, errorMessage } from '../../src/api';
 import { useAuth } from '../../src/auth';
 import { KIND, POLICY, addDays, dayName, hhmm, isoDate, money, monthName, needInfo, parseDate } from '../../src/format';
-import { Stars, TRAVELLER, ago, dateRange, gradientFor, shadowCard } from '../../src/kit';
+import { Stars, TRAVELLER, ago, dateRange, gradientFor } from '../../src/kit';
 import { useApprox } from '../../src/currency';
 import { messagePlace } from '../../src/messages';
 import { PlaceInfo } from '../../src/placeinfo';
@@ -20,7 +20,6 @@ import {
   Chip,
   ErrorState,
   FadeIn,
-  Glass,
   type IconName,
   Loading,
   PressableScale,
@@ -247,8 +246,8 @@ export default function StayScreen() {
           <FadeIn style={{ gap: 6 }}>
             <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
               {s.fit != null ? (
-                <View style={styles.amber}>
-                  <T size={12} weight="700" color={C.amberInk}>
+                <View style={[styles.amber, { backgroundColor: '#EEF4FF' }]}>
+                  <T size={12} weight="800" color={C.primary}>
                     {s.fit}% fit for you
                   </T>
                 </View>
@@ -261,18 +260,18 @@ export default function StayScreen() {
                 </View>
               ) : null}
             </View>
-            <T size={26} weight="700" style={{ lineHeight: 32, letterSpacing: -0.7 }}>
+            <T size={26} weight="800" style={{ lineHeight: 32, letterSpacing: -0.7 }}>
               {s.name}
             </T>
             <T size={14} color={C.muted}>
-              {[KIND[s.kind] ?? s.kind, s.address, s.rating != null ? `★ ${s.rating} (${s.review_count} reviews)` : 'No reviews yet'].join(' · ')}
+              {[KIND[s.kind] ?? s.kind, s.address, s.rating != null ? `${s.rating} · ${s.review_count} reviews` : 'No reviews yet'].join(' · ')}
             </T>
             {s.deals?.length ? (
               <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
                 {s.deals.map((d) => (
                   <View key={d.kind} style={[styles.amber, { backgroundColor: C.greenSoft }]}>
                     <T size={12} weight="700" color="#14532D">
-                      🏷️ {d.label}
+                      {d.label}
                     </T>
                   </View>
                 ))}
@@ -284,7 +283,7 @@ export default function StayScreen() {
 
           <FadeIn index={1} style={styles.card}>
             <View style={styles.between}>
-              <T size={15} weight="700">
+              <T size={15} weight="800">
                 Why it fits you
               </T>
               <PressableScale onPress={() => router.push('/needs')} accessibilityRole="link">
@@ -341,7 +340,7 @@ export default function StayScreen() {
           >
             <View style={styles.between}>
               <View style={{ flex: 1 }}>
-                <T size={19} weight="700">
+                <T size={20} weight="800" style={{ letterSpacing: -0.4 }}>
                   Choose your room
                 </T>
                 <T size={13} color={C.muted}>
@@ -442,7 +441,7 @@ export default function StayScreen() {
                     </T>
                     {a?.deal_label && !disabled ? (
                       <T size={12} weight="700" color="#14532D">
-                        🏷️ {a.deal_label}: {money(a.stay_cents, s.currency)} for {a.nights} nights{' '}
+                        {a.deal_label}: {money(a.stay_cents, s.currency)} for {a.nights} nights{' '}
                         <T size={12} color={C.faint} style={{ textDecorationLine: 'line-through' }}>
                           {money(a.full_cents, s.currency)}
                         </T>
@@ -470,7 +469,7 @@ export default function StayScreen() {
           {s.extras.length ? (
             <FadeIn index={3} style={{ gap: 10 }}>
               <View>
-                <T size={19} weight="700">
+                <T size={20} weight="800" style={{ letterSpacing: -0.4 }}>
                   Services from this stay
                 </T>
                 <T size={13} color={C.muted}>
@@ -500,7 +499,7 @@ export default function StayScreen() {
                       style={[styles.addBtn, on ? { backgroundColor: '#DCFCE7' } : null]}
                     >
                       <T size={13} weight="700" color={on ? C.green : C.primary}>
-                        {on ? '✓ Added' : '+ Add'}
+                        {on ? 'Added' : '+ Add'}
                       </T>
                     </PressableScale>
                   </View>
@@ -511,7 +510,7 @@ export default function StayScreen() {
 
           {s.needs_supported.length ? (
             <FadeIn index={4} style={{ gap: 10 }}>
-              <T size={19} weight="700">
+              <T size={20} weight="800" style={{ letterSpacing: -0.4 }}>
                 What’s here
               </T>
               <View style={styles.amenities}>
@@ -533,8 +532,8 @@ export default function StayScreen() {
 
           <FadeIn index={5} style={{ gap: 10 }}>
             <View style={styles.between}>
-              <T size={19} weight="700">
-                Reviews{reviews.data?.rating != null ? ` · ★ ${reviews.data.rating}` : ''}
+              <T size={20} weight="800" style={{ letterSpacing: -0.4 }}>
+                Reviews{reviews.data?.rating != null ? ` · ${reviews.data.rating} / 5` : ''}
               </T>
               <T size={13} color={C.muted}>
                 {reviews.data?.count ?? 0} reviews
@@ -625,7 +624,7 @@ export default function StayScreen() {
           ) : null}
 
           <FadeIn index={7} style={styles.card}>
-            <T size={15} weight="700">
+            <T size={15} weight="800">
               Good to know
             </T>
             {[
@@ -660,10 +659,10 @@ export default function StayScreen() {
         </View>
       </View>
 
-      <Glass style={[styles.bottom, shadowCard, { bottom: Math.max(insets.bottom, 12) + 8 }]}>
+      <View style={[styles.bottom, { paddingBottom: Math.max(insets.bottom, 14) + 12 }]}>
         <View style={styles.bottomInner}>
           <View style={{ flex: 1, minWidth: 0 }}>
-            <T size={20} weight="700">
+            <T size={20} weight="800">
               {room ? money(shownTotal, s.currency) : '—'}{' '}
               <T size={13} color={C.muted}>
                 total{room && approx(shownTotal, s.currency) ? ` ${approx(shownTotal, s.currency)}` : ''}
@@ -691,7 +690,7 @@ export default function StayScreen() {
             </T>
           </PressableScale>
         </View>
-      </Glass>
+      </View>
     </View>
   );
 }
@@ -719,7 +718,7 @@ function FromTheHotel({ name, updates }: { name: string; updates: StayUpdate[] }
           <Ionicons name="megaphone-outline" size={18} color={C.primary} />
         </View>
         <View style={{ flex: 1 }}>
-          <T size={15} weight="700">
+          <T size={15} weight="800">
             From the hotel
           </T>
           <T size={12} color={C.faint} lines={1}>
@@ -778,7 +777,7 @@ const styles = StyleSheet.create({
   hotelItem: { padding: 12, borderRadius: 14, borderWidth: 1, gap: 6 },
   hotelTag: { alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8 },
   hotelMore: { height: 40, borderRadius: 12, borderWidth: 1.5, borderColor: C.edge, alignItems: 'center', justifyContent: 'center' },
-  msgBtn: { width: 50, height: 50, borderRadius: 16, borderWidth: 1.5, borderColor: C.softLine, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' },
+  msgBtn: { width: 52, height: 52, borderRadius: 16, borderWidth: 1.5, borderColor: C.edge, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' },
   sun: { position: 'absolute', right: 50, top: '26%', width: 60, height: 60, borderRadius: 30, backgroundColor: '#FFF7ED', opacity: 0.85 },
   wave: { position: 'absolute', left: -40, right: -40, height: 90, borderRadius: 60, backgroundColor: 'rgba(255,255,255,0.3)' },
   slideTag: { position: 'absolute', left: 20, bottom: 56, paddingHorizontal: 10, height: 28, borderRadius: 10, backgroundColor: 'rgba(15,23,42,0.55)', justifyContent: 'center' },
@@ -810,7 +809,7 @@ const styles = StyleSheet.create({
   location: { borderRadius: 20, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, overflow: 'hidden' },
   btn: { height: 42, borderRadius: 12, borderWidth: 1.5, borderColor: C.edge, alignItems: 'center', justifyContent: 'center' },
   topBar: { position: 'absolute', left: 20, right: 20, flexDirection: 'row', justifyContent: 'space-between' },
-  bottom: { position: 'absolute', left: 16, right: 16, height: 76, borderRadius: 24 },
-  bottomInner: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 18, paddingRight: 10 },
-  bookBtn: { height: 54, paddingHorizontal: 20, borderRadius: 18, backgroundColor: C.primary, alignItems: 'center', justifyContent: 'center' },
+  bottom: { position: 'absolute', left: 0, right: 0, bottom: 0, borderTopWidth: 1, borderTopColor: C.line, backgroundColor: 'rgba(255,255,255,0.97)' },
+  bottomInner: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 14, paddingHorizontal: 20 },
+  bookBtn: { height: 52, paddingHorizontal: 20, borderRadius: 16, backgroundColor: C.ink, alignItems: 'center', justifyContent: 'center' },
 });

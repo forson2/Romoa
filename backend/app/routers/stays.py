@@ -46,7 +46,7 @@ def load_stay(conn: Connection, stay_id: UUID, needs: list[str], include_inactiv
         "SELECT id, url, position FROM business_photos WHERE business_id = %s ORDER BY position, id", (stay_id,)
     ).fetchall()
     biz["rooms"] = conn.execute(
-        f"""SELECT id, name, description, sleeps, units, price_cents, is_active FROM rooms
+        f"""SELECT id, name, description, sleeps, units, price_cents, is_active, photos, amenities, needs FROM rooms
             WHERE business_id = %s{active} ORDER BY price_cents, name""",
         (stay_id,),
     ).fetchall()

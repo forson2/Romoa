@@ -164,7 +164,7 @@ export function useAddToPlan() {
 }
 
 /** A sheet that slides up from the bottom over a dimmed screen. */
-export function PlanSheet({ visible, onClose, children }: { visible: boolean; onClose: () => void; children: ReactNode }) {
+export function PlanSheet({ visible, onClose, children, background }: { visible: boolean; onClose: () => void; children: ReactNode; background?: string }) {
   const insets = useSafeAreaInsets();
   const v = useRef(new Animated.Value(0)).current;
   const [shown, setShown] = useState(visible);
@@ -186,6 +186,7 @@ export function PlanSheet({ visible, onClose, children }: { visible: boolean; on
       <Animated.View
         style={[
           styles.sheet,
+          background ? { backgroundColor: background } : null,
           { paddingBottom: insets.bottom + 20, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [500, 0] }) }] },
         ]}
       >

@@ -6,21 +6,23 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { api, errorMessage, mediaUrl } from '../../src/api';
 import { avatarColor, cash } from '../../src/business';
+import { HostChat } from '../../src/HostChat';
 import { ago } from '../../src/kit';
 import { deviceLang, langName, translateText } from '../../src/translate';
 import type { ChatMessage, Conversation } from '../../src/types';
 import { C, Chip, FadeIn, PressableScale, RoundButton, Skeleton, T, haptic, smooth, useToast } from '../../src/ui';
 
 const STAYS = ['hotel', 'guesthouse', 'lodge', 'villa', 'apartment'];
-const BIZ_QUICK = ['Yes, all ready for you ✓', 'Here is our location', 'Check-in is from 14:00', 'See you soon!'];
 const GUEST_QUICK = ['Is it available on my dates?', 'Is the food halal?', 'Do you have airport pickup?', 'Can I check in early?'];
 const PLACE_REASONS = ['Asked to pay outside Romoa', 'Rude or threatening', 'Not what was promised', 'Something else'];
-const GUEST_REASONS = ['Rude or threatening', 'Asked to pay outside Romoa', 'Damage to property', 'Something else'];
 
 /** A chat between a traveller and a place. `id` is the conversation; `as=business` when the business opens it. */
-export default function Chat() {
-  const { id, as, title, sub } = useLocalSearchParams<{ id: string; as?: string; title?: string; sub?: string }>();
-  const business = as === 'business';
+export default function ChatPage() {
+  const { id, as, title, booking } = useLocalSearchParams<{ id: string; as?: string; title?: string; booking?: string }>();
+  return as === 'business' ? <HostChat id={id} title={title} booking={booking} /> : <TravellerChat id={id} title={title} />;
+}
+
+function TravellerChat({ id, title }: { id: string; title?: string }) {
   const insets = useSafeAreaInsets();
   const toast = useToast();
   const me = deviceLang();
@@ -36,12 +38,12 @@ export default function Chat() {
   const scroll = useRef<ScrollView>(null);
 
   useEffect(() => {
-    if (!business) api.conversation(id).then(setPlace).catch(() => undefined);
-  }, [business, id]);
+    api.conversation(id).then(setPlace).catch(() => undefined);
+  }, [id]);
 
   const load = useCallback(async () => {
     try {
-      const list = business ? await api.biz.messages(id) : await api.messages(id);
+      const list = await api.messages(id);
       setMsgs((old: ChatMessage[] | null) => {
         if (!old || old.length !== list.length) smooth();
         return list;
@@ -49,7 +51,7 @@ export default function Chat() {
     } catch (e) {
       toast(errorMessage(e), 'error');
     }
-  }, [business, id, toast]);
+  }, [id, toast]);
 
   // Look for new messages every 8 seconds while the chat is open.
   useFocusEffect(
@@ -74,10 +76,8 @@ export default function Chat() {
 
   const list: ChatMessage[] = msgs ?? [];
   const foreign = list.find((m) => !m.mine && m.lang !== me)?.lang;
-  const name = business ? title ?? 'Guest' : place?.business_name ?? title ?? 'Messages';
-  const subline = business
-    ? sub ?? ''
-    : place
+  const name = place?.business_name ?? title ?? 'Messages';
+  const subline = place
       ? place.answer_hours != null
         ? `Usually answers within ${Math.max(1, Math.round(place.answer_hours))} h`
         : place.destination_name
@@ -88,7 +88,7 @@ export default function Chat() {
     if (!body || sending) return;
     setSending(true);
     try {
-      const next = business ? await api.biz.sendMessage(id, body, me) : await api.sendMessage(id, body, me);
+      const next = await api.sendMessage(id, body, me);
       haptic.firm();
       smooth();
       setMsgs(next);
@@ -102,8 +102,7 @@ export default function Chat() {
 
   const report = async (reason: string) => {
     try {
-      if (business) await api.biz.reportGuest(id, reason);
-      else await api.reportPlace(id, reason);
+      await api.reportPlace(id, reason);
       haptic.success();
       smooth();
       setReported(reason);
@@ -141,7 +140,7 @@ export default function Chat() {
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: C.page }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={[styles.head, { paddingTop: insets.top + 8 }]}>
-        <RoundButton icon="chevron-back" label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace(business ? '/business/inbox' : '/messages'))} />
+        <RoundButton icon="chevron-back" label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/messages'))} />
         {place?.logo_url ? (
           <Image source={{ uri: mediaUrl(place.logo_url) }} style={styles.logo} />
         ) : (
@@ -156,19 +155,13 @@ export default function Chat() {
             {name}
           </T>
           {subline ? (
-            <T size={12} color={business ? C.muted : C.green} weight="600" lines={1}>
+            <T size={12} color={C.green} weight="600" lines={1}>
               {subline}
             </T>
           ) : null}
         </View>
-        <PressableScale onPress={() => (business ? setReporting((v: boolean) => !v) : setMenu((v: boolean) => !v))} style={styles.more} accessibilityLabel="More">
-          {business ? (
-            <T size={12} weight="700" color={C.red}>
-              Report
-            </T>
-          ) : (
-            <Ionicons name="ellipsis-horizontal" size={18} color={C.ink} />
-          )}
+        <PressableScale onPress={() => setMenu((v: boolean) => !v)} style={styles.more} accessibilityLabel="More">
+          <Ionicons name="ellipsis-horizontal" size={18} color={C.ink} />
         </PressableScale>
       </View>
 
@@ -194,7 +187,7 @@ export default function Chat() {
         </FadeIn>
       ) : null}
 
-      {!business && place ? (
+      {place ? (
         <View style={styles.pinned}>
           {place.cover ? (
             <Image source={{ uri: mediaUrl(place.cover) }} style={styles.pinImg} />
@@ -206,7 +199,7 @@ export default function Chat() {
               {place.tag === 'question' ? place.business_name : place.context}
             </T>
             <T size={12} color={C.muted} lines={1}>
-              {place.rating ? `★ ${place.rating.toFixed(1)} · ` : ''}
+              {place.rating ? `${place.rating.toFixed(1)} rating · ` : ''}
               {place.from_cents != null ? `from ${cash(place.from_cents, place.currency)} · ` : ''}
               {place.destination_name}
             </T>
@@ -225,10 +218,10 @@ export default function Chat() {
             What happened?
           </T>
           <T size={12} color="#991B1B">
-            Romoa's team reads every report within a day. {business ? "The guest isn't" : "The place isn't"} told who reported.
+            Romoa's team reads every report within a day. The place isn't told who reported.
           </T>
           <View style={styles.wrap}>
-            {(business ? GUEST_REASONS : PLACE_REASONS).map((r) => (
+            {PLACE_REASONS.map((r) => (
               <Chip key={r} small label={r} onPress={() => report(r)} />
             ))}
           </View>
@@ -237,14 +230,14 @@ export default function Chat() {
       {reported ? (
         <View style={[styles.note, { backgroundColor: C.bg }]}>
           <T size={13} weight="600" color={C.body}>
-            ✓ Reported: {reported}. We'll get back to you within a day.
+            Reported: {reported}. We'll get back to you within a day.
           </T>
         </View>
       ) : null}
       {foreign ? (
         <View style={[styles.note, styles.between]}>
           <T size={12} weight="600" color="#1E3A8A" style={{ flex: 1 }}>
-            🌐 {original ? 'Showing what they wrote' : `Translated from ${langName(foreign)}`}
+            {original ? 'Showing what they wrote' : `Translated from ${langName(foreign)}`}
           </T>
           <PressableScale onPress={() => setOriginal((v: boolean) => !v)}>
             <T size={12} weight="700" color={C.primary}>
@@ -260,14 +253,12 @@ export default function Chat() {
         contentContainerStyle={{ padding: 16, gap: 8 }}
         onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })}
       >
-        {!business ? (
-          <View style={styles.safe}>
+                  <View style={styles.safe}>
             <Ionicons name="shield-checkmark-outline" size={16} color={C.amberInk} />
             <T size={12} color="#78350F" style={{ flex: 1, lineHeight: 17 }}>
               Pay only through Romoa. Your money is held safely until your stay, and you're covered if anything goes wrong.
             </T>
           </View>
-        ) : null}
         {!msgs ? (
           <>
             <Skeleton style={{ height: 50, width: '70%' }} />
@@ -275,7 +266,7 @@ export default function Chat() {
           </>
         ) : list.length === 0 ? (
           <T color={C.muted} style={{ textAlign: 'center', marginTop: 30 }}>
-            {business ? 'No messages yet. Say hello to your guest.' : 'Ask anything before you book. Tap a question below or write your own.'}
+            Ask anything before you book. Tap a question below or write your own.
           </T>
         ) : (
           list.map((m) => {
@@ -298,8 +289,7 @@ export default function Chat() {
 
       <View style={[styles.compose, { paddingBottom: Math.max(insets.bottom, 12) }]}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingHorizontal: 12 }} style={{ flexGrow: 0 }}>
-          {(business ? BIZ_QUICK : GUEST_QUICK)
-            .filter((q) => !list.some((m) => m.mine && m.body === q))
+          {GUEST_QUICK.filter((q) => !list.some((m) => m.mine && m.body === q))
             .map((q) => (
               <Chip key={q} small tone="blue" label={q} onPress={() => send(q)} />
             ))}
@@ -308,7 +298,7 @@ export default function Chat() {
           <TextInput
             value={draft}
             onChangeText={setDraft}
-            placeholder={business ? 'Write a message' : 'Ask anything before you book…'}
+            placeholder="Ask anything before you book…"
             placeholderTextColor={C.slate}
             style={styles.input}
             multiline

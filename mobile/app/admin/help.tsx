@@ -52,7 +52,7 @@ export default function Help() {
         setRefreshing(false);
       }}
     >
-      <AdminTop title="Help" sub="Complaints and questions from travellers and businesses" />
+      <AdminTop kicker="HELP DESK" title="Help" sub="Complaints and questions from travellers and businesses" />
       <View style={{ padding: 20, gap: 16 }}>
         <OSeg
           options={[

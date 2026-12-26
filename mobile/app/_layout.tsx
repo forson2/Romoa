@@ -10,6 +10,7 @@ import { guardDoubleTaps } from '../src/nav';
 import { Splash } from '../src/Splash';
 import { TripsProvider } from '../src/trips';
 import { C, ToastProvider } from '../src/ui';
+import { useAppFonts } from '../src/fonts';
 
 guardDoubleTaps();
 
@@ -45,7 +46,9 @@ function rightPlace(user: { role: string; email_verified: boolean } | null, firs
 }
 
 function Root() {
-  const { ready, user } = useAuth();
+  const { ready: authReady, user } = useAuth();
+  const fontsReady = useAppFonts();
+  const ready = authReady && fontsReady;
   const segments = useSegments();
   const [splash, setSplash] = useState(true);
   const first = segments[0] as string | undefined;

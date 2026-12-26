@@ -1,8 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import * as Haptics from 'expo-haptics';
-import { LinearGradient } from 'expo-linear-gradient';
-import { type ComponentProps, type ReactNode, createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { LinearGradient } from './Gradient';
+import { type ComponentProps, type ReactNode, type Ref, createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -26,6 +26,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { palette } from './format';
+import { fontFile, useFamily } from './fonts';
 
 export const C = {
   blue: '#2563EB',
@@ -122,21 +123,21 @@ AccessibilityInfo.addEventListener('reduceMotionChanged', (v) => {
 });
 export const reduceMotion = () => calm;
 
-export function FadeIn({ children, index = 0, style }: { children: ReactNode; index?: number; style?: StyleProp<ViewStyle> }) {
+export function FadeIn({ children, index = 0, delay, rise = 18, style }: { children: ReactNode; index?: number; delay?: number; rise?: number; style?: StyleProp<ViewStyle> }) {
   const v = useRef(new Animated.Value(calm ? 1 : 0)).current;
   useEffect(() => {
     if (calm) return;
     Animated.timing(v, {
       toValue: 1,
       duration: 520,
-      delay: Math.min(index, 10) * 60,
-      easing: Easing.out(Easing.cubic),
+      delay: delay ?? Math.min(index, 10) * 60,
+      easing: Easing.bezier(0.23, 1, 0.32, 1),
       useNativeDriver: true,
     }).start();
-  }, [v, index]);
+  }, [v, index, delay]);
   return (
     <Animated.View
-      style={[style, { opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [18, 0] }) }] }]}
+      style={[style, { opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [rise, 0] }) }] }]}
     >
       {children}
     </Animated.View>
@@ -256,9 +257,18 @@ export function Segmented<K extends string>({
 }
 
 /** A small rounded choice, used for filters. Dark when on unless a tone is given. */
+/** Labels without emoji or leading tick marks: "🧒 Kid friendly" → "Kid friendly". */
+export function cleanLabel(label: string): string {
+  return label
+    .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}\u{20E3}\u{E0020}-\u{E007F}]/gu, '')
+    .replace(/^[\s✓＋+]+(?=\S)/, (m) => (m.includes('＋') || m.includes('+') ? '+ ' : ''))
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 export function Chip({
   label,
-  on,
+  on = false,
   onPress,
   icon,
   dot,
@@ -266,32 +276,29 @@ export function Chip({
   small,
 }: {
   label: string;
-  on: boolean;
+  on?: boolean;
   onPress: () => void;
   icon?: IconName;
   dot?: string;
   tone?: 'dark' | 'blue' | 'amber';
   small?: boolean;
 }) {
-  const onBg = tone === 'blue' ? C.primary : tone === 'amber' ? C.amberSoft : C.ink;
-  const onBorder = tone === 'amber' ? '#F59E0B' : onBg;
-  const onInk = tone === 'amber' ? C.amberInk : C.white;
+  // Chosen chips are navy with a tick, whatever the tone. Emoji are dropped from labels: Romoa uses line icons only.
+  void tone;
+  const text = cleanLabel(label);
   return (
     <PressableScale
       onPress={onPress}
       haptic="select"
       accessibilityRole="button"
       accessibilityState={{ selected: on }}
-      style={[
-        styles.chip,
-        small ? styles.chipSmall : null,
-        on ? { backgroundColor: onBg, borderColor: onBorder } : null,
-      ]}
+      accessibilityLabel={text}
+      style={[styles.chip, small ? styles.chipSmall : null, on ? { backgroundColor: C.ink, borderColor: C.ink } : null]}
     >
-      {dot ? <View style={[styles.chipDot, { backgroundColor: on && tone === 'dark' ? C.white : dot }]} /> : null}
-      {icon ? <Ionicons name={icon} size={15} color={on ? onInk : C.ink} /> : null}
-      <T size={small ? 12 : 13} weight="700" color={on ? onInk : C.ink}>
-        {label}
+      {dot ? <View style={[styles.chipDot, { backgroundColor: on ? C.white : dot }]} /> : null}
+      {icon ? <Ionicons name={icon} size={15} color={on ? C.white : C.ink} /> : on ? <Ionicons name="checkmark" size={13} color={C.white} /> : null}
+      <T size={small ? 12 : 13} weight="600" color={on ? C.white : C.ink}>
+        {text}
       </T>
     </PressableScale>
   );
@@ -380,6 +387,7 @@ export function Screen({
   padTop = true,
   bottomSpace = 120,
   background = C.bg,
+  scrollRef,
 }: {
   children: ReactNode;
   refreshing?: boolean;
@@ -387,10 +395,13 @@ export function Screen({
   padTop?: boolean;
   bottomSpace?: number;
   background?: string;
+  /** Lets a page scroll itself, for example back to the top. */
+  scrollRef?: Ref<ScrollView>;
 }) {
   const insets = useSafeAreaInsets();
   return (
     <ScrollView
+      ref={scrollRef}
       style={{ flex: 1, backgroundColor: background }}
       contentContainerStyle={{ paddingTop: padTop ? insets.top + 12 : 0, paddingBottom: insets.bottom + bottomSpace }}
       showsVerticalScrollIndicator={false}
@@ -439,19 +450,27 @@ export function T({
   children: ReactNode;
   style?: StyleProp<TextStyle>;
   size?: number;
-  weight?: '400' | '500' | '600' | '700';
+  weight?: '400' | '500' | '600' | '700' | '800';
   color?: string;
   lines?: number;
 }) {
+  const family = useFamily();
+  // A weight set in style (like fontWeight: '800') picks the matching font file too.
+  const flat = StyleSheet.flatten(style) as TextStyle | undefined;
+  const w = (flat?.fontWeight as string | undefined) ?? weight;
+  const file = fontFile(family, w);
   return (
-    <Text numberOfLines={lines} style={[{ fontSize: size, fontWeight: weight, color, lineHeight: Math.round(size * 1.38) }, style]}>
+    <Text
+      numberOfLines={lines}
+      style={[{ fontSize: size, fontWeight: weight, color, lineHeight: Math.round(size * 1.38) }, style, file ? { fontFamily: file, fontWeight: undefined } : null]}
+    >
       {children}
     </Text>
   );
 }
 
 export const H1 = ({ children, color }: { children: ReactNode; color?: string }) => (
-  <T size={30} weight="700" color={color} style={{ letterSpacing: -0.5, lineHeight: 36 }}>
+  <T size={30} weight="800" color={color} style={{ letterSpacing: -0.9, lineHeight: 36 }}>
     {children}
   </T>
 );
@@ -485,7 +504,8 @@ export function Button({
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
-  const bg = { primary: C.blue, ghost: C.white, danger: C.red, dark: C.ink }[kind];
+  // The boards use dark main buttons.
+  const bg = { primary: C.ink, ghost: C.white, danger: C.red, dark: C.ink }[kind];
   const fg = kind === 'ghost' ? C.ink : C.white;
   return (
     <PressableScale
@@ -496,7 +516,7 @@ export function Button({
       style={[
         styles.button,
         { backgroundColor: bg },
-        kind === 'ghost' ? { borderWidth: 1, borderColor: C.line } : kind === 'primary' ? styles.buttonGlow : null,
+        kind === 'ghost' ? { borderWidth: 1, borderColor: C.line } : null,
         style,
       ]}
     >
@@ -562,7 +582,7 @@ export function RoundButton({
       accessibilityLabel={label}
       style={[styles.round, light ? styles.roundLight : [styles.roundWhite, shadow]]}
     >
-      <Ionicons name={icon} size={22} color={light ? C.white : C.ink} />
+      <Ionicons name={icon} size={20} color={C.ink} />
     </PressableScale>
   );
 }
@@ -690,7 +710,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   round: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  roundLight: { backgroundColor: 'rgba(255,255,255,0.28)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.5)' },
+  roundLight: { backgroundColor: 'rgba(255,255,255,0.94)' },
   roundWhite: { backgroundColor: C.white },
   stepper: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#F1F5F9', borderRadius: 999, padding: 4 },
   stepBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' },
@@ -771,5 +791,25 @@ export function Nudge({ count, children }: { count: number; children: ReactNode 
     >
       {children}
     </Animated.View>
+  );
+}
+
+/** A back button with the title beside it, as on the boards' secondary screens. */
+export function BackTitle({ title, sub, onBack, right }: { title: string; sub?: string; onBack: () => void; right?: ReactNode }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+      <RoundButton icon="chevron-back" label="Back" onPress={onBack} />
+      <View style={{ flex: 1 }}>
+        <T size={26} weight="800" style={{ letterSpacing: -0.6, lineHeight: 30 }}>
+          {title}
+        </T>
+        {sub ? (
+          <T size={13} color={C.faint} lines={2}>
+            {sub}
+          </T>
+        ) : null}
+      </View>
+      {right}
+    </View>
   );
 }

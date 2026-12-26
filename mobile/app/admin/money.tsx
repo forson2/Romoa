@@ -1,8 +1,8 @@
-import { router, useFocusEffect } from 'expo-router';
+import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Share, StyleSheet, View } from 'react-native';
 
-import { AdminBack, AdminScreen, Bar, IconTile, O, OButton, OCard, OSeg, Tag, blueShadow, dayLabel, usd } from '../../src/admin';
+import { AdminTop, AdminScreen, Bar, IconTile, O, OButton, OCard, OSeg, Tag, dayLabel, usd } from '../../src/admin';
 import { api, errorMessage } from '../../src/api';
 import { dialog } from '../../src/dialog';
 import type { AdminMoney } from '../../src/types';
@@ -87,7 +87,6 @@ export default function Money() {
 
   const ready = data ? data.payouts.items.filter((p) => !p.sent && !p.to.startsWith('No')) : [];
   const readyCents = ready.reduce((n, p) => n + p.cents, 0);
-  const total = data ? Math.max(1, data.holding_cents) : 1;
   const maxDay = data ? Math.max(1, ...data.upcoming.map((u) => u.cents)) : 1;
   const maxMonth = data ? Math.max(1, ...data.months.map((m) => m.cents)) : 1;
 
@@ -100,12 +99,7 @@ export default function Money() {
         setRefreshing(false);
       }}
     >
-      <AdminBack
-        title="Money"
-        sub="Every dollar Romoa holds, and where it goes"
-        onBack={() => router.navigate('/admin' as never)}
-        right={data?.test_mode ? <Tag label="Test mode · no real money" tone="amber" /> : undefined}
-      />
+      <AdminTop kicker="FINANCE" title="Money" sub="Travellers pay Romoa. Romoa pays places the Friday after check-in. All amounts in USD." />
       {error && !data ? (
         <ErrorState message={error} onRetry={load} />
       ) : !data ? (
@@ -115,44 +109,72 @@ export default function Money() {
         </View>
       ) : (
         <View style={{ padding: 20, gap: 16 }}>
-          <FadeIn>
-            <View style={[styles.hold, blueShadow]}>
-              <T size={12} weight="700" color="rgba(255,255,255,0.85)" style={{ letterSpacing: 0.4 }}>
-                ROMOA IS HOLDING
-              </T>
-              <T size={38} weight="700" color={O.white} style={{ fontWeight: '800', letterSpacing: -1, lineHeight: 44 }}>
-                {usd(data.holding_cents)}
-              </T>
-              <T size={13} color="rgba(255,255,255,0.85)">
-                For {data.holding_count} paid {data.holding_count === 1 ? 'booking' : 'bookings'}. Places are paid the Friday after check-in.
-              </T>
-            </View>
+          {data.test_mode ? <Tag label="Test mode · no real money" tone="amber" /> : null}
+          <FadeIn style={{ gap: 8 }}>
+            <T size={12} weight="600" color="#727985" style={{ letterSpacing: 0.9 }}>
+              WHERE THE MONEY IS
+            </T>
+            <OCard style={{ padding: 16, gap: 12 }}>
+              <View style={styles.tri}>
+                {[
+                  [data.holding_cents - data.payouts.due_cents, '#9AA1AD'],
+                  [data.payouts.due_cents, '#A86200'],
+                  [data.to_places_cents, O.green],
+                ].map(([v, c], k) => (
+                  <View key={k} style={{ flex: Math.max(0.02, Number(v)), backgroundColor: String(c) }} />
+                ))}
+              </View>
+              {[
+                { l: 'Held', n: 'Paid by travellers, stay not finished yet', v: Math.max(0, data.holding_cents - data.payouts.due_cents), c: '#9AA1AD' },
+                { l: 'Ready to pay', n: `Payout run ${new Date(`${data.payouts.payday}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'long' })}`, v: data.payouts.due_cents, c: '#A86200' },
+                { l: 'On hold', n: data.on_hold_count ? `${data.on_hold_count} in dispute` : 'Nothing in dispute', v: data.on_hold_cents, c: O.red },
+              ].map((r) => (
+                <View key={r.l} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                  <View style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: r.c }} />
+                  <View style={{ flex: 1 }}>
+                    <T size={14} weight="600">
+                      {r.l}
+                    </T>
+                    <T size={12} color="#727985">
+                      {r.n}
+                    </T>
+                  </View>
+                  <T size={15} weight="600" style={{ fontVariant: ['tabular-nums'] }}>
+                    {usd(r.v)}
+                  </T>
+                </View>
+              ))}
+            </OCard>
           </FadeIn>
 
           <FadeIn index={1}>
-            <OCard style={{ padding: 18, gap: 14 }}>
-              {[
-                { l: 'To places, after check-in', n: `${data.holding_count - data.on_hold_count} bookings`, v: data.to_places_cents, c: O.blue },
-                { l: "Romoa's fee", n: `${data.fee_percent}% of each booking`, v: data.fee_cents, c: O.green },
-                { l: 'On hold', n: data.on_hold_count ? `${data.on_hold_count} in dispute` : 'Nothing in dispute', v: data.on_hold_cents, c: O.red },
-              ].map((r) => (
-                <View key={r.l} style={{ gap: 6 }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'baseline' }}>
-                    <View style={{ flex: 1 }}>
-                      <T size={14} weight="700">
-                        {r.l}
-                      </T>
-                      <T size={12} color={O.muted}>
-                        {r.n}
-                      </T>
-                    </View>
-                    <T size={17} weight="700" style={{ fontWeight: '800' }}>
-                      {usd(r.v)}
+            <OCard style={{ padding: 16, gap: 10 }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <T size={13} color="#474D59">
+                  Romoa share this month
+                </T>
+                <View style={styles.feeTag}>
+                  <T size={10.5} weight="600" color={O.blue}>
+                    FEE {data.fee_percent}%
+                  </T>
+                </View>
+              </View>
+              <T size={26} weight="600" style={{ letterSpacing: -0.6 }}>
+                {usd(data.fee_cents)}
+              </T>
+              <View style={styles.months}>
+                {data.months.slice(-7).map((m, k, arr) => (
+                  <View key={m.label} style={{ flex: 1, alignItems: 'center', gap: 6, justifyContent: 'flex-end' }}>
+                    <View style={{ width: '100%', height: Math.max(6, (m.cents / maxMonth) * 80), borderRadius: 4, backgroundColor: k === arr.length - 1 ? O.blue : '#C9CEEF' }} />
+                    <T size={10.5} color="#727985">
+                      {m.label.slice(0, 1)}
                     </T>
                   </View>
-                  <Bar pct={(r.v / total) * 100} color={r.c} />
-                </View>
-              ))}
+                ))}
+              </View>
+              <T size={11.5} color="#727985">
+                Bars show money paid in by travellers each month.
+              </T>
             </OCard>
           </FadeIn>
 
@@ -241,7 +263,7 @@ export default function Money() {
                         style={[styles.send, { backgroundColor: missing ? O.redBg : p.sent ? O.greenBg : O.blue }]}
                       >
                         <T size={12} weight="700" color={missing ? O.red : p.sent ? O.green : O.white}>
-                          {missing ? 'No details' : p.sent ? '✓ Sent' : 'Send'}
+                          {missing ? 'No details' : p.sent ? 'Sent' : 'Send'}
                         </T>
                       </PressableScale>
                     </View>
@@ -342,6 +364,9 @@ export default function Money() {
 }
 
 const styles = StyleSheet.create({
+  tri: { flexDirection: 'row', height: 8, borderRadius: 4, overflow: 'hidden', gap: 2 },
+  feeTag: { height: 20, paddingHorizontal: 7, borderRadius: 4, backgroundColor: O.blueBg, justifyContent: 'center' },
+  months: { flexDirection: 'row', gap: 8, height: 110, alignItems: 'flex-end' },
   hold: { borderRadius: 28, backgroundColor: O.blue, padding: 20, gap: 6 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12 },
   line: { borderTopWidth: 1, borderTopColor: O.line },

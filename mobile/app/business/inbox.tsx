@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
@@ -6,16 +7,17 @@ import { useBiz } from '../../src/business';
 import { api, errorMessage } from '../../src/api';
 import { Avatar } from '../../src/bizkit';
 import { ago } from '../../src/kit';
-import { FromRomoa } from '../../src/FromRomoa';
 import type { BizReview, RomoaMessage, Thread } from '../../src/types';
-import { Button, C, Card, Empty, ErrorState, FadeIn, H1, PressableScale, Screen, Segmented, Skeleton, T, haptic, smooth, useToast } from '../../src/ui';
+import { Button, Card, Empty, ErrorState, FadeIn, PressableScale, Screen, Segmented, Skeleton, T, haptic, smooth, useToast } from '../../src/ui';
+import { H as C } from '../../src/host';
 
-type Tab = 'msg' | 'rev';
+type Tab = 'all' | 'guests' | 'questions' | 'rev';
 
 export default function BizInbox() {
   const params = useLocalSearchParams<{ tab?: string }>();
   const toast = useToast();
-  const [tab, setTab] = useState<Tab>(params.tab === 'rev' ? 'rev' : 'msg');
+  const [tab, setTab] = useState<Tab>(params.tab === 'rev' ? 'rev' : 'all');
+  const { me, counts } = useBiz();
   const [threads, setThreads] = useState<Thread[] | null>(null);
   const [romoa, setRomoa] = useState<RomoaMessage[]>([]);
   const [reviews, setReviews] = useState<BizReview[] | null>(null);
@@ -42,7 +44,6 @@ export default function BizInbox() {
     }
   }, []);
   // New messages arrived while this tab is open: show them without a pull.
-  const { counts } = useBiz();
   const seenCount = useRef(counts.messages);
   useEffect(() => {
     if (counts.messages > seenCount.current) load();
@@ -55,7 +56,7 @@ export default function BizInbox() {
   );
 
   const unread = (threads ?? []).reduce((n, t) => n + t.unread, 0) + romoa.filter((m) => !m.read).length;
-  const waiting = (reviews ?? []).filter((r) => !r.reply).length;
+
   const avg = reviews?.length ? reviews.reduce((n, r) => n + r.rating, 0) / reviews.length : null;
 
   const post = async (r: BizReview) => {
@@ -87,21 +88,57 @@ export default function BizInbox() {
       }}
     >
       <View style={styles.pad}>
-        <FadeIn style={{ gap: 2 }}>
-          <H1>Inbox</H1>
-          <T color={C.muted}>Messages from guests and your reviews</T>
+        <FadeIn style={{ gap: 12 }}>
+          <View style={styles.between}>
+            <View style={styles.pill}>
+              <View style={styles.pillLogo}>
+                <T size={10} weight="700" color={C.white}>
+                  {(me?.business_name ?? 'R').split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase()}
+                </T>
+              </View>
+              <T size={13} weight="600" lines={1}>
+                {me?.business_name ?? 'Your stay'}
+              </T>
+            </View>
+            <PressableScale onPress={() => router.push('/notifications')} accessibilityRole="button" accessibilityLabel="Alerts" style={styles.bell}>
+              <Ionicons name="notifications-outline" size={19} color={C.ink} />
+              {counts.all ? <View style={styles.bellDot} /> : null}
+            </PressableScale>
+          </View>
+          <T size={28} weight="700" style={{ letterSpacing: -0.8, lineHeight: 32 }}>
+            Inbox
+          </T>
         </FadeIn>
-        <Segmented<Tab>
-          value={tab}
-          onChange={(t) => {
-            smooth();
-            setTab(t);
-          }}
-          options={[
-            { key: 'msg', label: `Messages${unread ? ` · ${unread}` : ''}` },
-            { key: 'rev', label: `Reviews${waiting ? ` · ${waiting}` : ''}` },
-          ]}
-        />
+        {romoa[0] ? (
+          <PressableScale onPress={() => router.push({ pathname: '/romoa/[id]', params: { id: String(romoa[0].id) } })} accessibilityRole="button" style={styles.romoa}>
+            <View style={styles.romoaIcon}>
+              <Ionicons name="megaphone-outline" size={16} color="#FFFFFF" />
+            </View>
+            <View style={{ flex: 1, gap: 2 }}>
+              <T size={11} weight="600" color="#9BA3B0" style={{ letterSpacing: 0.9 }}>
+                FROM ROMOA · {ago(romoa[0].sent_at).toUpperCase()}
+              </T>
+              <T size={14} weight="600" color="#FFFFFF" lines={2}>
+                {romoa[0].title}
+              </T>
+            </View>
+            <Ionicons name="chevron-forward" size={16} color="#9BA3B0" />
+          </PressableScale>
+        ) : null}
+        {tab !== 'rev' ? (
+          <Segmented<Tab>
+            value={tab}
+            onChange={(t) => {
+              smooth();
+              setTab(t);
+            }}
+            options={[
+              { key: 'all', label: `All${unread ? ` · ${unread}` : ''}` },
+              { key: 'guests', label: 'Guests' },
+              { key: 'questions', label: 'Questions' },
+            ]}
+          />
+        ) : null}
 
         {error && !threads ? (
           <ErrorState message={error} onRetry={load} />
@@ -110,24 +147,22 @@ export default function BizInbox() {
             <Skeleton style={{ height: 76 }} />
             <Skeleton style={{ height: 76 }} />
           </View>
-        ) : tab === 'msg' ? (
+        ) : tab !== 'rev' ? (
           threads.length === 0 ? (
             <View style={{ gap: 16 }}>
-              <FromRomoa items={romoa} />
               <Empty icon="chatbubbles-outline" title="No messages from guests yet" body="When a guest writes about their booking, it shows up here." />
             </View>
           ) : (
             <View style={{ gap: 16 }}>
-            <FromRomoa items={romoa} />
             <Card style={{ paddingVertical: 4 }}>
-              {threads.map((t, i) => (
+              {threads.filter((t) => tab === 'all' || (tab === 'questions' ? t.tag === 'question' : t.tag !== 'question')).map((t, i) => (
                 <Pressable
                   key={t.conversation_id}
                   accessibilityRole="button"
                   onPress={() =>
                     router.push({
                       pathname: '/chat/[id]',
-                      params: { id: t.conversation_id, as: 'business', title: t.guest_name, sub: `${t.listing_name} · ${t.context}` },
+                      params: { id: t.conversation_id, as: 'business', title: t.guest_name, ...(t.booking_id ? { booking: t.booking_id } : {}) },
                     })
                   }
                   style={[styles.thread, i > 0 && styles.divider]}
@@ -168,8 +203,8 @@ export default function BizInbox() {
                 <T size={32} weight="700">
                   {avg ? avg.toFixed(1) : '–'}
                 </T>
-                <T weight="700" color="#D97706">
-                  ★★★★★
+                <T size={12} weight="700" color={C.muted}>
+                  out of 5
                 </T>
                 <T size={12} color={C.muted}>
                   {reviews.length} reviews
@@ -192,9 +227,8 @@ export default function BizInbox() {
                           {r.listing_name} · {ago(r.created_at)}
                         </T>
                       </View>
-                      <T weight="700" color="#D97706">
-                        {'★'.repeat(r.rating)}
-                        {'☆'.repeat(5 - r.rating)}
+                      <T weight="700">
+                        {r.rating} / 5
                       </T>
                     </View>
                     <T size={14} color={C.body} style={{ lineHeight: 20 }}>
@@ -242,6 +276,12 @@ export default function BizInbox() {
 }
 
 const styles = StyleSheet.create({
+  pill: { height: 30, paddingLeft: 6, paddingRight: 10, borderRadius: 15, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  pillLogo: { width: 20, height: 20, borderRadius: 6, backgroundColor: C.primary, alignItems: 'center', justifyContent: 'center' },
+  bell: { width: 42, height: 42, borderRadius: 21, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' },
+  bellDot: { position: 'absolute', top: 9, right: 10, width: 8, height: 8, borderRadius: 4, backgroundColor: '#C86A12', borderWidth: 2, borderColor: C.white },
+  romoa: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 14, backgroundColor: C.ink },
+  romoaIcon: { width: 32, height: 32, borderRadius: 9, backgroundColor: 'rgba(255,255,255,0.12)', alignItems: 'center', justifyContent: 'center' },
   pad: { paddingHorizontal: 20, gap: 18 },
   between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
   thread: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 },

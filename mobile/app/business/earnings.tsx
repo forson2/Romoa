@@ -1,13 +1,15 @@
+import { Ionicons } from '@expo/vector-icons';
 /** Money: what you earned, what Romoa is holding until guests check in, what's ready for payday and what was paid. */
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
-import { Pressable, Share, StyleSheet, TextInput, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Animated, Easing, Pressable, Share, StyleSheet, TextInput, View } from 'react-native';
 
 import { api, errorMessage } from '../../src/api';
-import { cash } from '../../src/business';
+import { cash, useBiz } from '../../src/business';
 import { PAYOUT_WAYS, type PayoutMethod, payoutProblem, payoutWay } from '../../src/payouts';
-import type { MoneyData, MoneyRow } from '../../src/types';
-import { C, CountUp, ErrorState, FadeIn, H1, PressableScale, Screen, Skeleton, T, haptic, smooth, useToast } from '../../src/ui';
+import type { Earnings, MoneyData, MoneyRow } from '../../src/types';
+import { CountUp, ErrorState, FadeIn, PressableScale, Screen, Skeleton, T, haptic, smooth, useToast } from '../../src/ui';
+import { H as C } from '../../src/host';
 
 type Pot = 'held' | 'ready' | 'paid';
 const POT: Record<Pot, { label: string; dot: string; title: string; sub: string }> = {
@@ -24,9 +26,43 @@ const STEPS = [
 ];
 const day = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 
+/** Earnings per month as bars; this month in teal, earlier months pale. */
+function MonthBars({ months, currency }: { months: { label: string; cents: number }[]; currency: string }) {
+  const max = Math.max(1, ...months.map((m) => m.cents));
+  return (
+    <View style={styles.bars}>
+      {months.map((m, i) => {
+        const last = i === months.length - 1;
+        return (
+          <View key={m.label} style={{ flex: 1, alignItems: 'center', gap: 6, justifyContent: 'flex-end' }}>
+            <T size={10.5} weight={last ? '700' : '500'} color={last ? C.ink : '#7A808C'}>
+              {cash(m.cents, currency).replace(/\.00$/, '')}
+            </T>
+            <Grow h={Math.max(6, (m.cents / max) * 110)} color={last ? C.primary : '#D6E8EE'} i={i} />
+            <T size={11} weight={last ? '700' : '500'} color={last ? C.ink : '#7A808C'}>
+              {m.label.slice(0, 3)}
+            </T>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+function Grow({ h, color, i }: { h: number; color: string; i: number }) {
+  const v = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(v, { toValue: h, duration: 600, delay: 300 + i * 40, easing: Easing.bezier(0.23, 1, 0.32, 1), useNativeDriver: false }).start();
+  }, [v, h, i]);
+  return <Animated.View style={{ width: '100%', height: v, borderRadius: 6, backgroundColor: color }} />;
+}
+
 export default function BizMoney() {
   const toast = useToast();
   const [data, setData] = useState<MoneyData | null>(null);
+  const [earn, setEarn] = useState<Earnings | null>(null);
+  const [tab, setTab] = useState<'earn' | 'pay'>('earn');
+  const { me, counts } = useBiz();
   const [error, setError] = useState<string | null>(null);
   const [pot, setPot] = useState<Pot>('held');
   const [open, setOpen] = useState<string | null>(null);
@@ -39,9 +75,10 @@ export default function BizMoney() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const m = await api.biz.money();
+      const [m, e] = await Promise.all([api.biz.money(), api.biz.earnings().catch(() => null)]);
       smooth();
       setData(m);
+      setEarn(e);
       if (m.payout.method) setMethod(m.payout.method);
     } catch (e) {
       setError(errorMessage(e));
@@ -94,9 +131,26 @@ export default function BizMoney() {
       }}
     >
       <View style={styles.pad}>
-        <FadeIn style={{ gap: 2 }}>
-          <H1>Money</H1>
-          <T color={C.muted}>From the guest's payment to you, step by step</T>
+        <FadeIn style={{ gap: 12 }}>
+          <View style={styles.headRow}>
+            <View style={styles.pill}>
+              <View style={styles.pillLogo}>
+                <T size={10} weight="700" color={C.white}>
+                  {(me?.business_name ?? 'R').split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase()}
+                </T>
+              </View>
+              <T size={13} weight="600" lines={1}>
+                {me?.business_name ?? 'Your stay'}
+              </T>
+            </View>
+            <PressableScale onPress={() => router.push('/notifications')} accessibilityRole="button" accessibilityLabel="Alerts" style={styles.bell}>
+              <Ionicons name="notifications-outline" size={19} color={C.ink} />
+              {counts.all ? <View style={styles.bellDot} /> : null}
+            </PressableScale>
+          </View>
+          <T size={28} weight="700" style={{ letterSpacing: -0.8, lineHeight: 32 }}>
+            Money
+          </T>
         </FadeIn>
 
         {error && !data ? (
@@ -105,16 +159,95 @@ export default function BizMoney() {
           <Skeleton style={{ height: 260, borderRadius: 24 }} />
         ) : (
           <>
-            <FadeIn index={1} style={styles.hero}>
-              <View>
-                <T size={13} weight="700" color="#BFDBFE">
-                  You earned in {data.month_label}
+            <FadeIn index={1} style={styles.payCard}>
+              <View style={{ gap: 4 }}>
+                <T size={12} weight="600" color="#9BA3B0" style={{ letterSpacing: 0.9 }}>
+                  {data.next_payout ? `NEXT PAYOUT · ${new Date(`${data.next_payout}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' }).toUpperCase()}` : 'NEXT PAYOUT'}
                 </T>
-                <CountUp value={data.month_earn_cents} format={(n) => cash(n, data.currency)} size={38} color={C.white} />
-                <T size={12} color="#DBEAFE">
-                  after Romoa's {data.fee_percent}% fee · from {data.month_bookings} booking{data.month_bookings === 1 ? '' : 's'}
+                <CountUp value={data.pots.find((p) => p.key === 'ready')?.cents ?? 0} format={(n) => cash(n, data.currency)} size={38} color={C.white} />
+                <T size={13.5} color="#C7CCD4">
+                  {data.payout.method ? `To ${data.payout.masked}` : 'Add where to send your money'}
+                  {(data.pots.find((p) => p.key === 'held')?.count ?? 0) > 0
+                    ? ` · ${cash(data.pots.find((p) => p.key === 'held')?.cents ?? 0, data.currency)} more waits on ${data.pots.find((p) => p.key === 'held')?.count} check-ins`
+                    : ''}
                 </T>
               </View>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <PressableScale onPress={() => setEditing(true)} accessibilityRole="button" outerStyle={{ flex: 1 }} style={styles.payBtn}>
+                  <T size={14} weight="600">
+                    Payout settings
+                  </T>
+                </PressableScale>
+                <PressableScale onPress={shareStatement} disabled={sharing} accessibilityRole="button" outerStyle={{ flex: 1 }} style={styles.payGhost}>
+                  <Ionicons name="download-outline" size={15} color={C.white} />
+                  <T size={14} weight="600" color={C.white}>
+                    {sharing ? '…' : 'Statement'}
+                  </T>
+                </PressableScale>
+              </View>
+            </FadeIn>
+
+            <FadeIn index={2} style={styles.seg}>
+              {(
+                [
+                  ['earn', 'Earnings'],
+                  ['pay', 'Payouts'],
+                ] as const
+              ).map(([k, l]) => (
+                <PressableScale key={k} onPress={() => setTab(k)} accessibilityRole="tab" accessibilityState={{ selected: tab === k }} outerStyle={{ flex: 1 }} style={[styles.segItem, tab === k && styles.segOn]}>
+                  <T size={13} weight="600" color={tab === k ? C.ink : '#7A808C'}>
+                    {l}
+                  </T>
+                </PressableScale>
+              ))}
+            </FadeIn>
+
+            {tab === 'earn' ? (
+              <FadeIn index={3} style={{ gap: 12 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' }}>
+                  <View style={{ gap: 2 }}>
+                    <T size={13} color="#7A808C">
+                      {data.month_label} so far, after fees
+                    </T>
+                    <T size={26} weight="700" style={{ letterSpacing: -0.6 }}>
+                      {cash(data.month_earn_cents, data.currency)}
+                    </T>
+                  </View>
+                  <T size={12} color="#7A808C">
+                    {data.month_bookings} {data.month_bookings === 1 ? 'booking' : 'bookings'}
+                  </T>
+                </View>
+                {earn?.months?.length ? <MonthBars months={earn.months.slice(-6)} currency={data.currency} /> : null}
+              </FadeIn>
+            ) : (
+              <FadeIn index={3} style={styles.card}>
+                {earn?.payouts?.length ? (
+                  earn.payouts.slice(0, 8).map((p, i) => (
+                    <View key={`${p.date}-${i}`} style={[styles.payRow, i > 0 && { borderTopWidth: 1, borderTopColor: '#F0EEEA' }]}>
+                      <T size={14} style={{ flex: 1 }}>
+                        {new Date(`${p.date}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}
+                      </T>
+                      <T size={13} weight="600" color={p.sent ? C.green : '#7A808C'}>
+                        {p.sent ? 'Paid' : 'Coming'}
+                      </T>
+                      <T size={14} weight="700" style={{ width: 90, textAlign: 'right' }}>
+                        {cash(p.cents, data.currency)}
+                      </T>
+                    </View>
+                  ))
+                ) : (
+                  <T size={14} color={C.body}>
+                    No payouts yet. Money is sent every Friday after guests check in.
+                  </T>
+                )}
+              </FadeIn>
+            )}
+
+            <FadeIn index={4} style={styles.hero}>
+              <T size={12} weight="600" color="#9BA3B0" style={{ letterSpacing: 0.9 }}>
+                WHERE YOUR MONEY IS NOW
+              </T>
+
               <View style={styles.stack}>
                 {data.pots.map((p) => (
                   <View key={p.key} style={{ flex: total ? p.cents / total : 1 / 3, backgroundColor: POT[p.key].dot }} />
@@ -138,14 +271,14 @@ export default function BizMoney() {
                     >
                       <View style={styles.potHead}>
                         <View style={[styles.dot, { backgroundColor: POT[p.key].dot }]} />
-                        <T size={11} weight="700" color="#DBEAFE" lines={1}>
+                        <T size={11} weight="700" color="#C7CCD4" lines={1}>
                           {POT[p.key].label}
                         </T>
                       </View>
                       <T size={18} weight="700" color={C.white} lines={1}>
                         {cash(p.cents, data.currency)}
                       </T>
-                      <T size={11} color="#BFDBFE" lines={2}>
+                      <T size={11} color="#9BA3B0" lines={2}>
                         {p.key === 'held'
                           ? `${p.count} guest${p.count === 1 ? '' : 's'} not checked in`
                           : p.key === 'ready'
@@ -297,7 +430,7 @@ function MoneyLine({ r, currency, fee, open, onPress }: { r: MoneyRow; currency:
     held: { text: r.release_on ? `Held · releases ${day(r.release_on)}` : 'Held', ink: C.amberInk },
     hold: { text: 'On hold · complaint or dispute', ink: C.redDark },
     ready: { text: r.release_on ? `Payday ${day(r.release_on)}` : 'Ready', ink: C.primary },
-    paid: { text: r.release_on ? `✓ Paid ${day(r.release_on)}` : '✓ Paid', ink: C.green },
+    paid: { text: r.release_on ? `Paid ${day(r.release_on)}` : 'Paid', ink: C.green },
   }[r.state];
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityState={{ expanded: open }} style={styles.line}>
@@ -355,15 +488,28 @@ function MoneyLine({ r, currency, fee, open, onPress }: { r: MoneyRow; currency:
 }
 
 const styles = StyleSheet.create({
+  headRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  pill: { height: 30, paddingLeft: 6, paddingRight: 10, borderRadius: 15, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  pillLogo: { width: 20, height: 20, borderRadius: 6, backgroundColor: C.primary, alignItems: 'center', justifyContent: 'center' },
+  bell: { width: 42, height: 42, borderRadius: 21, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' },
+  bellDot: { position: 'absolute', top: 9, right: 10, width: 8, height: 8, borderRadius: 4, backgroundColor: '#C86A12', borderWidth: 2, borderColor: C.white },
+  payCard: { borderRadius: 16, backgroundColor: C.ink, padding: 18, gap: 14 },
+  payBtn: { height: 42, borderRadius: 11, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center', width: '100%' },
+  payGhost: { height: 42, borderRadius: 11, borderWidth: 1, borderColor: 'rgba(255,255,255,0.25)', flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', width: '100%' },
+  seg: { flexDirection: 'row', gap: 3, padding: 3, borderRadius: 11, backgroundColor: '#ECEAE5' },
+  segItem: { height: 34, borderRadius: 9, alignItems: 'center', justifyContent: 'center', width: '100%' },
+  segOn: { backgroundColor: C.white },
+  bars: { flexDirection: 'row', gap: 10, height: 160, alignItems: 'flex-end', padding: 14, borderRadius: 14, backgroundColor: C.white, borderWidth: 1, borderColor: C.line },
+  payRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12 },
   pad: { paddingHorizontal: 20, gap: 18 },
-  hero: { padding: 18, borderRadius: 24, backgroundColor: C.primary, gap: 14 },
+  hero: { padding: 18, borderRadius: 16, backgroundColor: C.ink, gap: 14 },
   stack: { height: 12, borderRadius: 6, overflow: 'hidden', flexDirection: 'row', backgroundColor: 'rgba(255,255,255,0.15)' },
   pots: { flexDirection: 'row', gap: 8 },
   pot: { padding: 10, borderRadius: 16, borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.2)', backgroundColor: 'rgba(255,255,255,0.06)', gap: 3 },
   potOn: { borderColor: C.white, backgroundColor: 'rgba(255,255,255,0.18)' },
   potHead: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   dot: { width: 8, height: 8, borderRadius: 4 },
-  card: { padding: 16, borderRadius: 22, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, gap: 10 },
+  card: { padding: 16, borderRadius: 14, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, gap: 10 },
   stepDot: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   stepLine: { flex: 1, width: 2, minHeight: 12 },
   between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 },

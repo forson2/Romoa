@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
+import { LinearGradient } from '../../src/Gradient';
 import { router, useFocusEffect } from 'expo-router';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, Keyboard, RefreshControl, ScrollView, StyleSheet, TextInput, View } from 'react-native';
@@ -14,7 +14,7 @@ import { CURRENCY_NAMES, useRates } from '../../src/currency';
 import { arrivedText, hereLink, textContacts } from '../../src/safety';
 import { checklist, tripLabel, useTrips } from '../../src/trips';
 import type { CheckKey, PlaceKind, PlanItem, TripDetail } from '../../src/types';
-import { C, Chip, ErrorState, FadeIn, PressableScale, Segmented, Skeleton, T, haptic, smooth, useToast } from '../../src/ui';
+import { C, Chip, ErrorState, FadeIn, PressableScale, Skeleton, T, haptic, smooth, useToast } from '../../src/ui';
 import { useAsync } from '../../src/useAsync';
 import { dialog } from '../../src/dialog';
 
@@ -430,49 +430,23 @@ function TripCost({ trip }: { trip: TripDetail }) {
   );
 }
 
-/** Top of your plans: opens the page where you pick a day and Romoa plans it. */
-function PlanDayButton({ trip }: { trip: TripDetail }) {
-  return (
-    <PressableScale
-      haptic="firm"
-      onPress={() => router.push({ pathname: '/plan-day', params: { day: String(Math.min(1, trip.day_count - 1)) } })}
-      scaleTo={0.98}
-      accessibilityRole="button"
-      accessibilityLabel="Plan a day for me"
-    >
-      <LinearGradient colors={['#0F172A', '#1E3A8A']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.planDayBtn}>
-        <View style={styles.planDayIcon}>
-          <Ionicons name="sparkles" size={20} color="#FDE68A" />
-        </View>
-        <View style={{ flex: 1 }}>
-          <T size={16} weight="700" color={C.white}>
-            Plan a day for me
-          </T>
-          <T size={12} color="#CBD5E1">
-            Pick a day, say what you want. Romoa fills it.
-          </T>
-        </View>
-        <Ionicons name="chevron-forward" size={20} color={C.white} />
-      </LinearGradient>
-    </PressableScale>
-  );
-}
-
 function PlanForMeCard() {
   return (
     <PressableScale haptic="firm" onPress={() => router.push('/plan-for-me')} scaleTo={0.98} accessibilityRole="button" style={styles.magic}>
+      <View style={{ flex: 1, gap: 2 }}>
+        <T size={12} weight="700" color="#7A4B00" style={{ letterSpacing: 1.4 }}>
+          PLAN FOR ME
+        </T>
+        <T size={16} weight="800">
+          Let Romoa plan the whole trip
+        </T>
+        <T size={13} color="#33415C">
+          Pick your days and what you like, then edit anything.
+        </T>
+      </View>
       <View style={styles.magicIcon}>
-        <T size={22}>✨</T>
+        <Ionicons name="arrow-forward" size={20} color={C.white} />
       </View>
-      <View style={{ flex: 1 }}>
-        <T size={16} weight="700" color={C.white}>
-          Plan for me
-        </T>
-        <T size={13} color="#DBEAFE">
-          Pick your days. Romoa plans the whole trip, you edit.
-        </T>
-      </View>
-      <Ionicons name="chevron-forward" size={20} color={C.white} />
     </PressableScale>
   );
 }
@@ -582,15 +556,13 @@ function Planner() {
 
   return (
     <View style={{ gap: 18 }}>
+      <View style={{ paddingHorizontal: 24 }}>
+        <PlanForMeCard />
+      </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 24 }}>
         <PressableScale haptic="firm" onPress={() => router.push('/trip/new')} style={styles.newTrip}>
           <T size={14} weight="700" color={C.primary}>
             + New trip
-          </T>
-        </PressableScale>
-        <PressableScale haptic="firm" onPress={() => router.push('/plan-for-me')} style={styles.newTrip} accessibilityLabel="Plan a new trip for me">
-          <T size={14} weight="700" color={C.primary}>
-            ✨ New trip for me
           </T>
         </PressableScale>
         {trips.map((t) => (
@@ -642,7 +614,6 @@ function Planner() {
           </View>
 
           {/* Pick a day, say what you want, Romoa fills it. */}
-          <PlanDayButton trip={trip} />
 
           <View>
             <Step n="1" color="#F59E0B">
@@ -751,7 +722,7 @@ function Planner() {
             ))}
 
             {ended ? (
-              <Step n="★" color="#F59E0B" last>
+              <Step n="✓" color={C.green} last>
                 <View>
                   <T size={16} weight="700">
                     After your trip
@@ -886,20 +857,26 @@ function Safety() {
     <View style={{ paddingHorizontal: 24, gap: 10 }}>
       <PressableScale onPress={() => router.push({ pathname: '/safety', params: current ? { place: current.destination.slug } : {} })} style={styles.sosCard}>
         <View style={styles.sosBadge}>
-          <T size={14} weight="700" color={C.white}>
+          <T size={14} weight="800" color={C.white}>
             SOS
           </T>
         </View>
-        <View style={{ flex: 1 }}>
-          <T size={15} weight="700" color={C.redDark}>
-            Open SOS
+        <View style={{ flex: 1, gap: 2 }}>
+          <T size={15} weight="800" color="#7F1D1D">
+            Safety setup · {contacts.length ? 3 : 2} of 3
           </T>
-          <T size={13} color="#7F1D1D">
-            Hold for 3 seconds to call local help · share your location
+          <T size={12} color="#991B1B">
+            Hold SOS 3s · Local numbers · {contacts.length ? `${contacts.length} emergency ${contacts.length === 1 ? 'contact' : 'contacts'}` : 'Emergency contact missing'}
           </T>
         </View>
-        <Ionicons name="chevron-forward" size={18} color={C.redDark} />
       </PressableScale>
+      {!contacts.length ? (
+        <PressableScale onPress={() => router.push({ pathname: '/safety', params: current ? { place: current.destination.slug } : {} })} accessibilityRole="button" style={styles.sosAdd}>
+          <T size={14} weight="800" color={C.white}>
+            Add emergency contact
+          </T>
+        </PressableScale>
+      ) : null}
       {dest.data ? (
         <View style={styles.paneCard}>
           <T size={15} weight="700">
@@ -1110,20 +1087,36 @@ export default function Profile() {
         </View>
       </FadeIn>
 
-      <FadeIn index={1} style={{ paddingHorizontal: 24 }}>
-        <Segmented
-          value={pane}
-          onChange={(p) => {
-            smooth(200);
-            setPane(p);
-          }}
-          options={[
-            { key: 'plans', label: 'Plans', icon: 'map-outline' },
-            { key: 'bookings', label: 'Bookings', icon: 'receipt-outline' },
-            { key: 'safety', label: 'Safety', icon: 'shield-outline' },
-            { key: 'settings', label: 'More', icon: 'settings-outline' },
-          ]}
-        />
+      <FadeIn index={1} style={styles.tabs}>
+        {(
+          [
+            ['plans', 'Plans', 'calendar-outline'],
+            ['bookings', 'Bookings', 'receipt-outline'],
+            ['safety', 'Safety', 'shield-outline'],
+            ['settings', 'Settings', 'settings-outline'],
+          ] as const
+        ).map(([k, label, icon]) => {
+          const on = pane === k;
+          return (
+            <PressableScale
+              key={k}
+              haptic="select"
+              onPress={() => {
+                smooth(200);
+                setPane(k);
+              }}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: on }}
+              outerStyle={{ flex: 1 }}
+              style={[styles.tab, on && styles.tabOn]}
+            >
+              <Ionicons name={icon} size={20} color={on ? C.ink : C.slate} />
+              <T size={12} weight={on ? '700' : '600'} color={on ? C.ink : C.slate}>
+                {label}
+              </T>
+            </PressableScale>
+          );
+        })}
       </FadeIn>
 
       <FadeIn key={pane}>
@@ -1133,10 +1126,10 @@ export default function Profile() {
       <FadeIn index={2} style={{ paddingHorizontal: 24, gap: 10 }}>
         <PressableScale onPress={() => router.push('/needs')} scaleTo={0.98} style={styles.fitCard}>
           <View style={styles.between}>
-            <T size={15} weight="700" color="#1E3A8A">
+            <T size={15} weight="800" color="#7A4B00">
               Fit For Me
             </T>
-            <T size={13} weight="700" color={C.primary}>
+            <T size={13} weight="800" color={C.ink}>
               Edit ›
             </T>
           </View>
@@ -1144,19 +1137,35 @@ export default function Profile() {
             {style.length ? (
               style.map((s) => (
                 <View key={s} style={styles.tag}>
-                  <T size={12} weight="700" color="#1E3A8A">
+                  <T size={12} weight="700" color="#7A4B00">
                     {s}
                   </T>
                 </View>
               ))
             ) : (
-              <T size={13} color={C.muted}>
+              <T size={13} color="#7A4B00">
                 Tell Romoa what matters to you to see how well each place fits.
               </T>
             )}
           </View>
-          <T size={12} color={C.muted}>
+          <T size={12} color="#7A4B00">
             Used only to score places for you. Never sold.
+          </T>
+        </PressableScale>
+        <PressableScale onPress={() => router.push({ pathname: '/sign-up', params: { type: 'business' } })} scaleTo={0.98} accessibilityRole="button" style={styles.ownCard}>
+          <View style={styles.ownIcon}>
+            <Ionicons name="storefront-outline" size={20} color={C.white} />
+          </View>
+          <View style={{ flex: 1, gap: 1 }}>
+            <T size={15} weight="800" color={C.white}>
+              Own a stay or service?
+            </T>
+            <T size={12} color="#CBD5E1">
+              List it free on Romoa and get booked
+            </T>
+          </View>
+          <T size={14} weight="800" color="#7DD3FC">
+            Start ›
           </T>
         </PressableScale>
       </FadeIn>
@@ -1165,6 +1174,9 @@ export default function Profile() {
 }
 
 const styles = StyleSheet.create({
+  sosAdd: { height: 48, borderRadius: 14, backgroundColor: '#DC2626', alignItems: 'center', justifyContent: 'center' },
+  ownCard: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 20, backgroundColor: '#0F172A' },
+  ownIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.12)', alignItems: 'center', justifyContent: 'center' },
   switch: { width: 46, height: 28, borderRadius: 14, backgroundColor: '#CBD5E1', padding: 3, justifyContent: 'center' },
   switchOn: { backgroundColor: C.primary },
   knob: { width: 22, height: 22, borderRadius: 11, backgroundColor: C.white },
@@ -1173,8 +1185,11 @@ const styles = StyleSheet.create({
   planDayBtn: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 20 },
   planDayIcon: { width: 42, height: 42, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.14)', alignItems: 'center', justifyContent: 'center' },
   costPill: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 14, backgroundColor: '#EFF6FF' },
-  magic: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, borderRadius: 22, backgroundColor: C.primary },
-  magicIcon: { width: 44, height: 44, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.18)', alignItems: 'center', justifyContent: 'center' },
+  magic: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, borderRadius: 16, backgroundColor: '#FFF4CC', borderWidth: 1, borderColor: '#FFD966' },
+  magicIcon: { width: 44, height: 44, borderRadius: 22, backgroundColor: '#0F172A', alignItems: 'center', justifyContent: 'center' },
+  tabs: { flexDirection: 'row', marginHorizontal: 24, borderBottomWidth: 1, borderBottomColor: C.line },
+  tab: { alignItems: 'center', gap: 4, paddingVertical: 10, borderBottomWidth: 2.5, borderBottomColor: 'transparent', width: '100%' },
+  tabOn: { borderBottomColor: C.ink },
   between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   avatar: { width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center' },
@@ -1216,11 +1231,11 @@ const styles = StyleSheet.create({
   booking: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 20, backgroundColor: C.white, borderWidth: 1, borderColor: C.line },
   status: { alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, marginTop: 2 },
   payTag: { height: 32, paddingHorizontal: 12, borderRadius: 10, backgroundColor: C.primary, justifyContent: 'center' },
-  sosCard: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 20, backgroundColor: C.redSoft, borderWidth: 1, borderColor: '#FECACA' },
-  sosBadge: { width: 48, height: 48, borderRadius: 24, backgroundColor: C.red, alignItems: 'center', justifyContent: 'center' },
+  sosCard: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 20, backgroundColor: C.redSoft, borderWidth: 1.5, borderColor: '#FECACA' },
+  sosBadge: { width: 52, height: 52, borderRadius: 26, backgroundColor: C.red, alignItems: 'center', justifyContent: 'center' },
   setting: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 10 },
   settingLine: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.line },
-  fitCard: { padding: 14, borderRadius: 20, backgroundColor: C.soft, borderWidth: 1, borderColor: C.softLine, gap: 10 },
+  fitCard: { padding: 14, borderRadius: 16, backgroundColor: '#FFF4CC', borderWidth: 1, borderColor: '#FFD966', gap: 10 },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   tag: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10, backgroundColor: C.white },
 });

@@ -1,7 +1,7 @@
 // The traveller page for a destination that is coming soon: photos, what it is like, key facts,
 // things to do and local prices, with "Tell me when it opens" instead of stays and booking.
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
+import { LinearGradient } from './Gradient';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
@@ -198,7 +198,7 @@ export function ComingSoon({ d }: { d: DestinationDetail }) {
                 {d.good_for.map((g) => (
                   <View key={g} style={styles.chip}>
                     <T size={12} weight="700">
-                      ✓ {GOOD[g] ?? g}
+                      {GOOD[g] ?? g}
                     </T>
                   </View>
                 ))}

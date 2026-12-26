@@ -117,12 +117,10 @@ export function haversine(a: { lat: number; lng: number }, b: { lat: number; lng
 export const countLabel = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n));
 
 export function Stars({ rating, size = 12 }: { rating: number; size?: number }) {
-  const full = Math.round(rating);
   return (
     <View accessible accessibilityLabel={`${rating} out of 5`}>
-      <T size={size} weight="700" color="#B45309">
-        {'★'.repeat(full)}
-        {'☆'.repeat(Math.max(0, 5 - full))}
+      <T size={size} weight="700" color={C.ink}>
+        {rating.toFixed(1)} / 5
       </T>
     </View>
   );
@@ -133,7 +131,6 @@ export function SectionHead({
   sub,
   action,
   onAction,
-  icon,
   pad = 24,
 }: {
   title: string;
@@ -146,13 +143,9 @@ export function SectionHead({
   return (
     <View style={[styles.between, { paddingHorizontal: pad, alignItems: sub ? 'flex-end' : 'center' }]}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
-        {icon ? (
-          <View style={styles.headIcon}>
-            <Ionicons name={icon} size={16} color="#EA580C" />
-          </View>
-        ) : null}
+        {/* The boards use plain headings, no icon tile. */}
         <View style={{ gap: 2, flex: 1 }}>
-          <T size={19} weight="700" style={{ letterSpacing: -0.3 }}>
+          <T size={22} weight="800" style={{ letterSpacing: -0.4 }}>
             {title}
           </T>
           {sub ? (

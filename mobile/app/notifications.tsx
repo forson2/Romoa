@@ -9,26 +9,16 @@ import { readCache, writeCache } from '../src/cache';
 import { ago } from '../src/kit';
 import { useTrips } from '../src/trips';
 import type { AppNotification, NotifyPrefs, Trip } from '../src/types';
-import { C, Card, Empty, ErrorState, FadeIn, H1, PressableScale, RoundButton, Screen, Segmented, Skeleton, T, haptic, smooth, useToast } from '../src/ui';
+import { C, Card, Empty, ErrorState, FadeIn, PressableScale, RoundButton, Screen, Segmented, Skeleton, T, haptic, smooth, useToast } from '../src/ui';
 import { forecast } from '../src/weather';
 
 type Tab = 'all' | 'trips' | 'community';
 const WEATHER_READ = 'weather-read';
 
-const TINT: Record<AppNotification['kind'], string> = {
-  pay: '#FEF3C7',
-  trip: '#DBEAFE',
-  memory: '#FCE7F3',
-  rate: '#FEF9C3',
-  social: '#DCFCE7',
-  weather: '#E0F2FE',
-  alert: '#FEE2E2',
-  news: '#EDE9FE',
-  help: '#DBEAFE',
-  message: '#DBEAFE',
-  booking: '#DCFCE7',
-  business: '#FEF3C7',
-  romoa: '#DBEAFE',
+// A line icon for each kind, as on the board (the server's emoji is not shown).
+const KIND_ICON: Record<AppNotification['kind'], keyof typeof Ionicons.glyphMap> = {
+  pay: 'alarm-outline', trip: 'checkmark', memory: 'images-outline', rate: 'star-outline', social: 'thumbs-up-outline', weather: 'rainy-outline',
+  alert: 'warning-outline', news: 'newspaper-outline', help: 'help-buoy-outline', message: 'chatbubble-outline', booking: 'bed-outline', business: 'storefront-outline', romoa: 'megaphone-outline',
 };
 
 /** Rain warnings for upcoming trip days, worked out on the phone from the forecast. */
@@ -143,25 +133,26 @@ export default function Notifications() {
         <FadeIn style={{ gap: 14 }}>
           <View style={styles.top}>
             <RoundButton icon="chevron-back" label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace(forBusiness ? '/business' : '/'))} />
+            <T size={17} weight="800" style={{ position: 'absolute', left: 0, right: 0, textAlign: 'center', zIndex: -1 }}>
+              Notifications
+            </T>
             {unread.length ? (
               <PressableScale
                 onPress={() => {
                   haptic.firm();
                   markRead(unread.map((n) => n.key));
                 }}
-                style={styles.markAll}
+                accessibilityRole="button"
+                hitSlop={10}
               >
-                <Ionicons name="checkmark-done" size={16} color={C.primary} />
                 <T size={13} weight="700" color={C.primary}>
                   Mark all read
                 </T>
               </PressableScale>
-            ) : null}
+            ) : (
+              <View style={{ width: 44 }} />
+            )}
           </View>
-          <H1>Notifications</H1>
-          <T color={C.muted} style={{ marginTop: -10 }}>
-            {unread.length ? `${unread.length} new` : 'You’re all caught up'}
-          </T>
         </FadeIn>
 
         {forBusiness ? null : (
@@ -201,37 +192,37 @@ export default function Notifications() {
             ].map(([label, list]) =>
               (list as AppNotification[]).length ? (
                 <View key={label as string} style={{ gap: 8 }}>
-                  <T size={13} weight="700" color={C.faint}>
+                  <T size={12} weight="700" color={C.faint} style={{ letterSpacing: 1 }}>
                     {(label as string).toUpperCase()}
                   </T>
-                  <Card style={{ paddingVertical: 4 }}>
-                    {(list as AppNotification[]).map((n, i) => (
-                      <FadeIn key={n.key} index={i}>
-                        <Pressable onPress={() => open(n)} style={[styles.row, i > 0 && styles.divider]} accessibilityRole="button" accessibilityLabel={n.title}>
-                          <View style={[styles.icon, { backgroundColor: TINT[n.kind] }]}>
-                            <T size={20}>{n.icon}</T>
-                          </View>
-                          <View style={{ flex: 1, gap: 3 }}>
-                            <T weight={n.unread ? '700' : '600'}>{n.title}</T>
-                            <T size={14} color={C.body}>
-                              {n.body}
+                  {(list as AppNotification[]).map((n, i) => (
+                    <FadeIn key={n.key} index={i}>
+                      <Pressable onPress={() => open(n)} style={[styles.row, n.unread && styles.rowNew]} accessibilityRole="button" accessibilityLabel={n.title}>
+                        <View style={[styles.icon, { backgroundColor: '#EEF4FF' }]}>
+                          <Ionicons name={KIND_ICON[n.kind] ?? 'notifications-outline'} size={19} color={C.primary} />
+                        </View>
+                        <View style={{ flex: 1, gap: 3 }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
+                            <T size={15} weight="700" style={{ flex: 1 }}>
+                              {n.title}
                             </T>
-                            <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center', marginTop: 2 }}>
-                              <T size={12} color={C.faint}>
-                                {ago(n.at)}
-                              </T>
-                              {n.action ? (
-                                <T size={13} weight="700" color={C.primary}>
-                                  {n.action} ›
-                                </T>
-                              ) : null}
-                            </View>
+                            <T size={11} color={C.faint}>
+                              {ago(n.at)}
+                            </T>
+                            {n.unread ? <View style={styles.dot} /> : null}
                           </View>
-                          {n.unread ? <View style={styles.dot} /> : null}
-                        </Pressable>
-                      </FadeIn>
-                    ))}
-                  </Card>
+                          <T size={13} color={C.body} style={{ lineHeight: 19 }}>
+                            {n.body}
+                          </T>
+                          {n.action ? (
+                            <T size={13} weight="700" color={C.primary}>
+                              {n.action} ›
+                            </T>
+                          ) : null}
+                        </View>
+                      </Pressable>
+                    </FadeIn>
+                  ))}
                 </View>
               ) : null,
             )}
@@ -252,7 +243,7 @@ export default function Notifications() {
                   ['social', 'Community', 'When someone finds your tip helpful'],
                 ] as [keyof NotifyPrefs, string, string][]
               ).map(([k, label, sub], i) => (
-                <View key={k} style={[styles.row, { alignItems: 'center' }, i > 0 && styles.divider]}>
+                <View key={k} style={[styles.setRow, i > 0 && styles.divider]}>
                   <View style={{ flex: 1 }}>
                     <T weight="600">{label}</T>
                     <T size={13} color={C.faint}>
@@ -277,8 +268,10 @@ const styles = StyleSheet.create({
   pad: { paddingHorizontal: 20, gap: 16 },
   top: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   markAll: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.soft, paddingHorizontal: 14, height: 38, borderRadius: 999 },
-  row: { flexDirection: 'row', gap: 12, paddingHorizontal: 14, paddingVertical: 13, alignItems: 'flex-start' },
+  row: { flexDirection: 'row', gap: 12, padding: 14, alignItems: 'flex-start', borderRadius: 18, backgroundColor: C.white, borderWidth: 1, borderColor: C.line },
+  rowNew: { borderColor: C.softLine },
+  setRow: { flexDirection: 'row', gap: 12, paddingHorizontal: 14, paddingVertical: 13, alignItems: 'center' },
   divider: { borderTopWidth: 1, borderTopColor: C.line },
-  icon: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-  dot: { width: 9, height: 9, borderRadius: 5, backgroundColor: C.primary, marginTop: 6 },
+  icon: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: C.primary, marginTop: 4 },
 });

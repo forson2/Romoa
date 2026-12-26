@@ -4,20 +4,22 @@ import { type AdminTab, AdminProvider, AdminTabBar, useAdminCounts } from '../..
 
 const TABS: Record<string, AdminTab> = {
   index: { label: 'Today', icon: 'home-outline', iconOn: 'home' },
-  disputes: { label: 'Disputes', icon: 'scale-outline', iconOn: 'scale' },
-  businesses: { label: 'Places', icon: 'storefront-outline', iconOn: 'storefront' },
-  help: { label: 'Help', icon: 'chatbubble-ellipses-outline', iconOn: 'chatbubble-ellipses' },
+  queue: { label: 'Queue', icon: 'layers-outline', iconOn: 'layers' },
+  money: { label: 'Money', icon: 'wallet-outline', iconOn: 'wallet' },
+  search: { label: 'Search', icon: 'search-outline', iconOn: 'search' },
   more: { label: 'More', icon: 'ellipsis-horizontal-circle-outline', iconOn: 'ellipsis-horizontal-circle' },
 };
 
 // Screens that are not tabs light up the tab they belong to.
 const PARENT: Record<string, string> = {
-  money: 'index',
+  disputes: 'queue',
+  businesses: 'queue',
+  help: 'queue',
+  reports: 'queue',
   activity: 'index',
-  health: 'businesses',
-  reports: 'more',
-  bookings: 'more',
-  people: 'more',
+  bookings: 'search',
+  people: 'search',
+  health: 'more',
   analytics: 'more',
   alerts: 'more',
   broadcast: 'more',
@@ -30,15 +32,17 @@ function AdminTabs() {
     <Tabs
       screenOptions={{ headerShown: false, animation: 'shift' }}
       tabBar={(props) => (
-        <AdminTabBar {...props} tabs={TABS} parent={PARENT} badges={{ disputes, businesses: waiting, help, more: reports }} />
+        <AdminTabBar {...props} tabs={TABS} parent={PARENT} badges={{ queue: disputes + waiting + help + reports }} />
       )}
     >
       <Tabs.Screen name="index" />
+      <Tabs.Screen name="queue" />
+      <Tabs.Screen name="money" />
+      <Tabs.Screen name="search" />
+      <Tabs.Screen name="more" />
       <Tabs.Screen name="disputes" />
       <Tabs.Screen name="businesses" />
       <Tabs.Screen name="help" />
-      <Tabs.Screen name="more" />
-      <Tabs.Screen name="money" />
       <Tabs.Screen name="activity" />
       <Tabs.Screen name="health" />
       <Tabs.Screen name="reports" />

@@ -10,21 +10,20 @@ import { Tag, ago } from '../../src/kit';
 import { PlanSheet } from '../../src/plan';
 import { type PrayerTime, nextPrayer, prayerTimes } from '../../src/prayer';
 import type { LocalInfo } from '../../src/types';
-import { Button, C, Card, Chip, ErrorState, FadeIn, H1, PressableScale, Segmented, Skeleton, RoundButton, Screen, T, haptic, smooth, useToast } from '../../src/ui';
+import { BackTitle, Button, C, Card, Chip, ErrorState, FadeIn, PressableScale, Segmented, Skeleton, Screen, T, haptic, smooth, useToast } from '../../src/ui';
 import { useAsync } from '../../src/useAsync';
 
 type Tab = 'prices' | 'essentials' | 'customs' | 'hours';
 
-// An icon for customs cards, from their tag.
-const TAG_ICON: Record<string, string> = {
-  Dress: '👗', Greeting: '👋', Tips: '💵', Photos: '📷', Scams: '⚠️', Money: '🤝', Alcohol: '🍷', Hands: '✋', Ramadan: '🌙',
-  Safety: '🛡️', Time: '⏳', Wildlife: '🐾', Maasai: '🪘', Drones: '🚁', Plastic: '🛍️', Mosques: '🕌', Churches: '⛪', Temples: '🛕',
-  Food: '🍽️', Meals: '🍽️', Coffee: '☕', Tea: '🍵', Wine: '🍷', Mezcal: '🥃', Mate: '🧉', Asado: '🔥', Politics: '🗳️',
-  Hospitality: '🏡', Gestures: '🙆', Siesta: '😴', Fire: '🔥', Pools: '♨️', Nature: '🌿', Toilets: '🚻', Names: '🪪',
-  Behaviour: '🙂', Weekend: '📅', Gion: '🏮', Manners: '🤫', Eating: '🍡', Chopsticks: '🥢', Queues: '🚶', Onsen: '♨️',
-  Reef: '🪸', Sacred: '⛩️', Pace: '🌺', History: '🕯️', Royalty: '👑', 'Head and feet': '🙏', Monks: '🧡', Calm: '😌',
-  Vapes: '🚭', Offerings: '🌸', Nyepi: '🤫', Rules: '📜', Favelas: '🏘️', Gesture: '👌', Graves: '🕯️', Pachamama: '🌄',
-  Trails: '🥾', Vortex: '🧘', Umuganda: '🧹', Clean: '♻️', Dining: '🍽️',
+// A plain line icon for customs cards, from their tag.
+const TAG_ICON: Record<string, keyof typeof Ionicons.glyphMap> = {
+  Dress: 'shirt-outline', Greeting: 'hand-left-outline', Tips: 'cash-outline', Money: 'cash-outline', Photos: 'camera-outline',
+  Scams: 'warning-outline', Safety: 'shield-checkmark-outline', Time: 'time-outline', Wildlife: 'paw-outline',
+  Food: 'restaurant-outline', Meals: 'restaurant-outline', Eating: 'restaurant-outline', Dining: 'restaurant-outline',
+  Coffee: 'cafe-outline', Tea: 'cafe-outline', Wine: 'wine-outline', Alcohol: 'wine-outline', Rules: 'document-text-outline',
+  Sacred: 'flower-outline', Offerings: 'flower-outline', Mosques: 'moon-outline', Weekend: 'calendar-outline',
+  Trails: 'walk-outline', Clean: 'leaf-outline', Plastic: 'leaf-outline', Reef: 'water-outline', Pools: 'water-outline',
+  Vapes: 'ban-outline', Drones: 'ban-outline', Fire: 'flame-outline', History: 'library-outline', Hospitality: 'home-outline',
 };
 
 /** Minutes since midnight right now, in the place's own time zone. */
@@ -99,12 +98,11 @@ export default function LocalTips() {
       >
         <View style={styles.pad}>
           <FadeIn style={{ gap: 14 }}>
-            <RoundButton icon="chevron-back" label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
-            <H1>Local tips</H1>
-            <T color={C.muted} style={{ marginTop: -10 }}>
-              {d ? `What things cost and how things work in ${d.name}` : 'What things cost and how things work'}
-              {info?.offline ? ` · offline copy from ${ago(new Date(info.at).toISOString())}` : ''}
-            </T>
+            <BackTitle
+              title="Local tips"
+              onBack={() => (router.canGoBack() ? router.back() : router.replace('/'))}
+              sub={`${d ? d.name : 'What things cost and how things work'}${info?.offline ? ` · offline copy from ${ago(new Date(info.at).toISOString())}` : ''}`}
+            />
           </FadeIn>
 
           {hereStatus === 'finding' && !here ? (
@@ -255,7 +253,9 @@ export default function LocalTips() {
               {d[tab].map((c, i) => (
                 <FadeIn key={`${i}-${c.title}`} index={Math.min(i, 8)}>
                   <Card style={styles.tip}>
-                    <T size={26}>{c.icon || TAG_ICON[c.tag] || '💡'}</T>
+                    <View style={styles.tipIcon}>
+                      <Ionicons name={TAG_ICON[c.tag] ?? 'bulb-outline'} size={19} color={C.primary} />
+                    </View>
                     <View style={{ flex: 1, gap: 4 }}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                         <T weight="700">{c.title}</T>
@@ -409,6 +409,7 @@ const styles = StyleSheet.create({
   groupTitle: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 6 },
   priceRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 11 },
   divider: { borderTopWidth: 1, borderTopColor: C.line },
+  tipIcon: { width: 42, height: 42, borderRadius: 14, backgroundColor: '#EEF4FF', alignItems: 'center', justifyContent: 'center' },
   tip: { flexDirection: 'row', gap: 14, padding: 16, alignItems: 'flex-start' },
   prayers: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   prayer: { width: '31%', flexGrow: 1, borderRadius: 14, backgroundColor: C.bg, paddingVertical: 10, alignItems: 'center', gap: 2 },

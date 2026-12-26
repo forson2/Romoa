@@ -4,15 +4,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { api, errorMessage } from '../../src/api';
-import { Avatar, CheckIn, RequestCard, needsText } from '../../src/bizkit';
+import { Avatar, RequestCard, needsText } from '../../src/bizkit';
 import { cash, shortDates, useBiz } from '../../src/business';
 import { isoDate } from '../../src/format';
 import { Tag } from '../../src/kit';
 import type { GuestBooking } from '../../src/types';
-import { C, Empty, ErrorState, FadeIn, H1, PressableScale, Screen, Segmented, Skeleton, T, haptic, smooth, useToast } from '../../src/ui';
+import { Empty, ErrorState, FadeIn, PressableScale, Screen, Segmented, Skeleton, T, haptic, smooth, useToast } from '../../src/ui';
+import { H as C } from '../../src/host';
+import { WeekGrid } from '../../src/WeekGrid';
 
 type Tab = 'req' | 'up' | 'past';
 
+const openBooking = (id: string, checkin?: boolean) => router.push({ pathname: '/business-tools/booking', params: { id, ...(checkin ? { checkin: '1' } : {}) } } as never);
 const isRequest = (b: GuestBooking) => b.status === 'held' && !b.accepted_at;
 const isUpcoming = (b: GuestBooking) => (b.status === 'held' && !!b.accepted_at) || b.status === 'checked_in';
 
@@ -31,7 +34,6 @@ export default function BizBookings() {
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('req');
   const [refreshing, setRefreshing] = useState(false);
-  const [checking, setChecking] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
@@ -44,7 +46,7 @@ export default function BizBookings() {
     }
   }, []);
   // New bookings arrived while this tab is open: show them without a pull.
-  const { counts } = useBiz();
+  const { counts, me } = useBiz();
   const seenCount = useRef(counts.bookings);
   useEffect(() => {
     if (counts.bookings > seenCount.current) load();
@@ -65,21 +67,9 @@ export default function BizBookings() {
     };
   }, [list]);
 
-  // Rooms taken on each of the next 7 days.
-  const week = useMemo(() => {
-    const today = new Date();
-    return Array.from({ length: 7 }, (_, i) => {
-      const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + i);
-      const day = isoDate(d);
-      const n = (list ?? []).filter((b) => (b.status === 'held' || b.status === 'checked_in') && b.check_in <= day && b.check_out > day).length;
-      return { key: day, wd: d.toLocaleDateString('en-GB', { weekday: 'short' }), n: d.getDate(), booked: n, today: i === 0 };
-    });
-  }, [list]);
-
   const replace = (b: GuestBooking) => {
     smooth();
     setList((l) => l?.map((x) => (x.id === b.id ? { ...x, ...b } : x)) ?? null);
-    setChecking(null);
   };
 
   const shown = groups[tab];
@@ -96,35 +86,42 @@ export default function BizBookings() {
       }}
     >
       <View style={styles.pad}>
-        <FadeIn style={{ gap: 2 }}>
-          <H1>Bookings</H1>
-          <T color={C.muted}>Requests, arrivals and past stays</T>
+        <FadeIn style={{ gap: 12 }}>
+          <View style={styles.between}>
+            <View style={styles.pill}>
+              <View style={styles.pillLogo}>
+                <T size={10} weight="700" color={C.white}>
+                  {(me?.business_name ?? 'R').split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase()}
+                </T>
+              </View>
+              <T size={13} weight="600" lines={1}>
+                {me?.business_name ?? 'Your stay'}
+              </T>
+            </View>
+            <PressableScale onPress={() => router.push('/notifications')} accessibilityRole="button" accessibilityLabel="Alerts" style={styles.bell}>
+              <Ionicons name="notifications-outline" size={19} color={C.ink} />
+              {counts.all ? <View style={styles.bellDot} /> : null}
+            </PressableScale>
+          </View>
+          <T size={28} weight="700" style={{ letterSpacing: -0.8, lineHeight: 32 }}>
+            Bookings
+          </T>
         </FadeIn>
 
         <FadeIn index={1} style={{ gap: 8 }}>
           <View style={styles.between}>
-            <T size={13} weight="700">
-              Next 7 days
+            <T size={12} weight="600" color="#7A808C" style={{ letterSpacing: 0.9 }}>
+              THIS WEEK
             </T>
-            <T size={13} color={C.muted}>
-              Rooms booked
-            </T>
+            {me?.is_owner !== false ? (
+              <PressableScale onPress={() => router.push('/business-tools/calendar')} accessibilityRole="link">
+                <T size={13.5} weight="600" color={C.primary}>
+                  Full calendar
+                </T>
+              </PressableScale>
+            ) : null}
           </View>
-          <View style={styles.week}>
-            {week.map((d) => (
-              <View key={d.key} style={[styles.day, d.today && styles.dayOn]}>
-                <T size={11} weight="700" color={C.muted}>
-                  {d.wd}
-                </T>
-                <T size={15} weight="700">
-                  {d.n}
-                </T>
-                <T size={11} weight="700" color={d.booked ? C.green : C.faint}>
-                  {d.booked}
-                </T>
-              </View>
-            ))}
-          </View>
+          {list ? <WeekGrid list={list} /> : <Skeleton style={{ height: 180, borderRadius: 14 }} />}
         </FadeIn>
 
         <Segmented<Tab>
@@ -156,7 +153,7 @@ export default function BizBookings() {
         ) : tab === 'req' ? (
           <View style={{ gap: 10 }}>
             {shown.map((b) => (
-              <RequestCard key={b.id} booking={b} onDone={replace} />
+              <RequestCard key={b.id} booking={b} onDone={replace} onOpen={() => openBooking(b.id)} />
             ))}
           </View>
         ) : (
@@ -166,7 +163,7 @@ export default function BizBookings() {
               const canCheckIn = b.status === 'held' && b.check_in <= isoDate(new Date());
               return (
                 <FadeIn key={b.id} index={i} style={styles.card}>
-                  <View style={styles.row}>
+                  <PressableScale scaleTo={0.985} onPress={() => openBooking(b.id)} accessibilityRole="button" accessibilityLabel={`Open the booking of ${b.guest_name}`} style={styles.row}>
                     <Avatar name={b.guest_name} />
                     <View style={{ flex: 1, gap: 2 }}>
                       <View style={styles.between}>
@@ -177,7 +174,8 @@ export default function BizBookings() {
                         {b.room_name} · {shortDates(b.check_in, b.check_out)} · {b.guests} guest{b.guests > 1 ? 's' : ''}
                       </T>
                     </View>
-                  </View>
+                    <Ionicons name="chevron-forward" size={17} color="#7A808C" />
+                  </PressableScale>
                   {b.guest_needs.length ? (
                     <View style={styles.needs}>
                       <T size={12} weight="700" color={C.amberInk}>
@@ -217,15 +215,14 @@ export default function BizBookings() {
                       <Ionicons name="chevron-forward" size={16} color={C.muted} />
                     </PressableScale>
                   ) : null}
-                  {checking === b.id ? <CheckIn booking={b} onDone={replace} /> : null}
                   <View style={styles.row}>
-                    <PressableScale
+                    <PressableScale outerStyle={{ flex: 1 }}
                       onPress={async () => {
                         try {
                           const c = await api.biz.bookingConversation(b.id);
                           router.push({
                             pathname: '/chat/[id]',
-                            params: { id: c.conversation_id, as: 'business', title: b.guest_name, sub: `${b.room_name} · ${shortDates(b.check_in, b.check_out)}` },
+                            params: { id: c.conversation_id, as: 'business', title: b.guest_name, booking: b.id },
                           });
                         } catch (e) {
                           toast(errorMessage(e), 'error');
@@ -236,13 +233,13 @@ export default function BizBookings() {
                       <T weight="700">Message{b.unread ? ` · ${b.unread}` : ''}</T>
                     </PressableScale>
                     {canCheckIn ? (
-                      <PressableScale onPress={() => { haptic.select(); smooth(); setChecking(checking === b.id ? null : b.id); }} style={[styles.btn, styles.primary]}>
+                      <PressableScale outerStyle={{ flex: 1 }} onPress={() => openBooking(b.id, true)} style={[styles.btn, styles.primary]}>
                         <T weight="700" color={C.white}>
-                          {checking === b.id ? 'Cancel' : 'Check in'}
+                          Check in
                         </T>
                       </PressableScale>
                     ) : b.status === 'checked_in' && b.check_out <= isoDate(new Date()) ? (
-                      <PressableScale
+                      <PressableScale outerStyle={{ flex: 1 }}
                         onPress={async () => {
                           try {
                             replace(await api.biz.complete(b.id));
@@ -272,15 +269,19 @@ export default function BizBookings() {
 
 const styles = StyleSheet.create({
   dispute: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderRadius: 14, backgroundColor: C.redSoft },
-  pad: { paddingHorizontal: 20, gap: 18 },
+  pad: { paddingHorizontal: 20, gap: 22 },
+  bell: { width: 42, height: 42, borderRadius: 21, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' },
+  bellDot: { position: 'absolute', top: 9, right: 10, width: 8, height: 8, borderRadius: 4, backgroundColor: '#C86A12', borderWidth: 2, borderColor: C.white },
+  pill: { height: 30, paddingLeft: 6, paddingRight: 10, borderRadius: 15, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  pillLogo: { width: 20, height: 20, borderRadius: 6, backgroundColor: C.primary, alignItems: 'center', justifyContent: 'center' },
   between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   week: { flexDirection: 'row', gap: 6 },
   day: { flex: 1, height: 64, borderRadius: 12, backgroundColor: C.white, borderWidth: 1.5, borderColor: C.line, alignItems: 'center', justifyContent: 'center', gap: 2 },
   dayOn: { borderColor: C.primary, backgroundColor: C.soft },
-  card: { padding: 14, borderRadius: 22, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, gap: 10 },
+  card: { padding: 14, borderRadius: 14, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, gap: 10 },
   needs: { padding: 10, borderRadius: 12, backgroundColor: '#FFFBEB', gap: 2 },
-  btn: { flex: 1, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  btn: { width: '100%', height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   ghost: { borderWidth: 1.5, borderColor: C.edge, backgroundColor: C.white },
   primary: { backgroundColor: C.primary },
 });

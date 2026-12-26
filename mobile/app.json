@@ -29,7 +29,8 @@
           "locationWhenInUsePermission": "Romoa uses your location to find stays near you and to share where you are in an emergency."
         }
       ],
-      "expo-status-bar"
+      "expo-status-bar",
+      "expo-font"
     ],
     "experiments": {
       "typedRoutes": false

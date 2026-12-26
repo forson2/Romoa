@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
-import { LinearGradient } from 'expo-linear-gradient';
+import { LinearGradient } from '../src/Gradient';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Image, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
@@ -265,8 +265,8 @@ export default function BusinessProfile() {
                       </View>
                     )}
                     <T size={13} weight="700">
-                      {stay.rating ? `★ ${stay.rating.toFixed(1)} (${stay.review_count})` : 'New on Romoa'}
-                      {stay.status === 'verified' ? '  ·  ✓ Verified' : ''}
+                      {stay.rating ? `${stay.rating.toFixed(1)} · ${stay.review_count} reviews` : 'New on Romoa'}
+                      {stay.status === 'verified' ? '  ·  Verified' : ''}
                     </T>
                   </View>
                   <View>
@@ -282,7 +282,7 @@ export default function BusinessProfile() {
                   <PlaceInfo s={{ ...stay, ...d }} />
                   {stay.needs_supported.length ? (
                     <T size={13} weight="600" color="#1E3A8A">
-                      {stay.needs_supported.map((n) => `✓ ${NEED_LABEL[n]}`).join(' · ')}
+                      {stay.needs_supported.map((n) => NEED_LABEL[n]).join(' · ')}
                     </T>
                   ) : null}
                   {d.about ? (
@@ -317,7 +317,7 @@ export default function BusinessProfile() {
                 ) : (
                   <LinearGradient colors={gradientFor(d.name)} style={styles.coverEdit} />
                 )}
-                <PressableScale onPress={() => router.push('/business/listings')} style={styles.coverBtn}>
+                <PressableScale onPress={() => router.push('/business-tools/listing' as never)} style={styles.coverBtn}>
                   <T size={12} weight="700" color={C.white}>
                     Photos ›
                   </T>
@@ -364,7 +364,7 @@ export default function BusinessProfile() {
                 <View style={styles.wrap}>
                   {AMENITIES.map((a) => {
                     const on = d.amenities.includes(a.key);
-                    return <Chip key={a.key} small label={`${on ? '✓ ' : ''}${a.label}`} on={on} tone="blue" onPress={() => toggle('amenities', a.key)} />;
+                    return <Chip key={a.key} small label={a.label} on={on} tone="blue" onPress={() => toggle('amenities', a.key)} />;
                   })}
                 </View>
               </Card>
@@ -376,7 +376,7 @@ export default function BusinessProfile() {
                 <View style={styles.wrap}>
                   {LANGUAGES.map((l) => {
                     const on = d.languages.includes(l);
-                    return <Chip key={l} small label={`${on ? '✓ ' : ''}${langName(l)}`} on={on} tone="blue" onPress={() => toggle('languages', l)} />;
+                    return <Chip key={l} small label={langName(l)} on={on} tone="blue" onPress={() => toggle('languages', l)} />;
                   })}
                 </View>
               </Card>
@@ -478,7 +478,7 @@ export default function BusinessProfile() {
                     </View>
                   </View>
                 ))}
-                <PressableScale onPress={() => router.push('/business/listings')}>
+                <PressableScale onPress={() => router.push('/business-tools/listing' as never)}>
                   <T size={13} weight="700" color={C.primary}>
                     Check-in times, prices and rooms are in Listings ›
                   </T>
@@ -513,7 +513,7 @@ export default function BusinessProfile() {
               {dirty ? 'Travellers see them after you save' : 'Change anything above'}
             </T>
           </View>
-          <Button title={dirty ? 'Save' : '✓ Saved'} loading={saving} disabled={!dirty} onPress={save} style={{ height: 50, paddingHorizontal: 24 }} />
+          <Button title={dirty ? 'Save' : 'Saved'} loading={saving} disabled={!dirty} onPress={save} style={{ height: 50, paddingHorizontal: 24 }} />
         </BottomBar>
       ) : null}
     </View>

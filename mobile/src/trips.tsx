@@ -68,7 +68,7 @@ export function TripsProvider({ children }: { children: ReactNode }) {
     try {
       const list = await api.trips();
       setTrips(list);
-      const keep = list.find((t) => t.id === currentId) ?? list[0] ?? null;
+      const keep = list.find((t) => t.id === currentId) ?? nextTrip(list) ?? list[0] ?? null;
       setCurrentId(keep?.id ?? null);
       if (keep) await loadDetail(keep.id);
       else setCurrent(null);
@@ -149,6 +149,14 @@ export function useTrips(): TripsState {
   return ctx;
 }
 
+/** The trip that is on now or comes next; then one with no dates yet. Null when every trip is over. */
+export function nextTrip(list: Trip[]): Trip | null {
+  const d = new Date();
+  const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const ahead = list.filter((t) => t.start_date && (t.end_date ?? t.start_date) >= today).sort((a, b) => (a.start_date ?? '').localeCompare(b.start_date ?? ''));
+  return ahead[0] ?? list.find((t) => !t.start_date) ?? null;
+}
+
 /** "Mombasa · Dec", "Zanzibar · idea". */
 export function tripLabel(t: Trip): string {
   if (!t.start_date) return `${t.destination.name} · idea`;
@@ -160,6 +168,10 @@ export interface CheckItem {
   key: CheckKey;
   label: string;
   on: boolean;
+  /** A good time of day to do it, how Home words it, and one line about it. */
+  at: string;
+  title: string;
+  hint: string;
 }
 
 /** The "before you go" checklist for a trip. Paying is ticked by the booking itself. */
@@ -167,15 +179,18 @@ export function checklist(trip: TripDetail, kidsInNeeds: boolean): CheckItem[] {
   const live = trip.bookings.filter((b) => !['cancelled', 'refunded', 'expired'].includes(b.status));
   const paid = live.some((b) => ['held', 'checked_in', 'completed'].includes(b.status));
   const kids = trip.kids > 0 || kidsInNeeds;
-  const defs: [CheckKey, string][] = [
-    ['paid', live.length ? 'Pay for your stay' : 'Book and pay for a stay'],
-    ['guide', `Read the ${trip.destination.name} guide`],
-    ['contact', 'Add an emergency contact for SOS'],
-    ['invite', 'Invite your travel partner'],
-    ['pack', kids ? 'Pack kids items: sun hats, swim nappies' : 'Pack: adapter, sun cream, copies of your ID'],
-    ['offline', `Save the ${trip.destination.name} map for offline use`],
+  const place = trip.destination.name;
+  const stay = live[0]?.business_name;
+  const defs: [CheckKey, string, string, string, string][] = [
+    ['paid', live.length ? 'Pay for your stay' : 'Book and pay for a stay', '08:30', stay ? 'Pay for your stay' : 'Book a stay', stay ? `${stay} · ${paid ? 'paid' : 'not paid yet'}` : 'Book and pay to hold the room'],
+    ['contact', 'Add an emergency contact for SOS', '11:15', 'Add an emergency contact for SOS', 'Takes a minute'],
+    ['offline', `Save the ${place} map for offline use`, '12:00', `Save the ${place} map for offline use`, 'Works with no signal'],
+    ['pack', kids ? 'Pack kids items: sun hats, swim nappies' : 'Pack: adapter, sun cream, copies of your ID', '17:30', kids ? 'Pack the kids items' : 'Pack your bag', kids ? 'Sun hats, swim nappies' : 'Adapter, sun cream, copies of your ID'],
+    ['taxi', 'Book the airport taxi', '19:30', 'Book the airport taxi', stay ? `Airport to ${stay}` : `Airport to ${place}`],
+    ['guide', `Read the ${place} guide`, '20:00', `Read the ${place} guide`, 'What to see, eat and avoid'],
+    ['invite', 'Invite your travel partner', '20:15', 'Invite your travel partner', 'You both see the same plan'],
   ];
-  return defs.map(([key, label]) => ({ key, label, on: key === 'paid' ? paid : trip.checks.includes(key) }));
+  return defs.map(([key, label, at, title, hint]) => ({ key, label, at, title, hint, on: key === 'paid' ? paid : trip.checks.includes(key) }));
 }
 
 /** Which day of the trip today is (0-based), or null when the trip isn't on. */

@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
+import type React from 'react';
+import { LinearGradient } from '../src/Gradient';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Image, ScrollView, Share, StyleSheet, View } from 'react-native';
@@ -14,7 +15,7 @@ import type { Memory, TripDetail } from '../src/types';
 import { C, Chip, ErrorState, FadeIn, Loading, PressableScale, RoundButton, Skeleton, T, haptic, smooth, useToast } from '../src/ui';
 import { useAsync } from '../src/useAsync';
 
-const MOOD: Record<string, string> = { amazing: '🤩 Amazing', happy: '😊 Happy', calm: '😌 Calm', tired: '😴 Tiring', mixed: '🌦 Mixed' };
+const MOOD: Record<string, string> = { amazing: 'Amazing', happy: 'Happy', calm: 'Calm', tired: 'Tiring', mixed: 'Mixed' };
 const STAR_WORDS = ['Poor', 'Okay', 'Good', 'Great', 'Amazing'];
 
 function Collage({ m }: { m: Memory }) {
@@ -45,7 +46,7 @@ function Collage({ m }: { m: Memory }) {
   );
 }
 
-function Timeline({ trip }: { trip: TripDetail }) {
+function Timeline({ trip, chips }: { trip: TripDetail; chips?: React.ReactNode }) {
   const memories = useAsync(() => api.memories(trip.id), [trip.id]);
   const dest = useAsync(() => api.destination(trip.destination.slug), [trip.destination.slug]);
   const toast = useToast();
@@ -86,11 +87,11 @@ function Timeline({ trip }: { trip: TripDetail }) {
         {cover ? (
           <Image source={{ uri: mediaUrl(cover.url) }} style={StyleSheet.absoluteFill} resizeMode="cover" />
         ) : (
-          <LinearGradient colors={['#FDBA74', '#F472B6', '#7C3AED']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: '#E4E1F5' }]} />
         )}
         <LinearGradient colors={['rgba(15,23,42,0)', 'rgba(15,23,42,0.6)']} style={styles.coverShade} />
         <View style={styles.coverText}>
-          <T size={12} weight="700" color="#FDE68A" style={{ letterSpacing: 0.6 }}>
+          <T size={12} weight="700" color="rgba(255,255,255,0.85)" style={{ letterSpacing: 1.2 }}>
             MEMORIES
           </T>
           <T size={26} weight="700" color={C.white} style={{ letterSpacing: -0.6, lineHeight: 30 }}>
@@ -102,6 +103,7 @@ function Timeline({ trip }: { trip: TripDetail }) {
           </T>
         </View>
       </FadeIn>
+      {chips}
 
       <View style={{ paddingHorizontal: 20 }}>
         {Array.from({ length: trip.day_count }, (_, d) => {
@@ -214,10 +216,10 @@ function Timeline({ trip }: { trip: TripDetail }) {
           </View>
           <View style={{ flexDirection: 'row', gap: 6 }}>
             {[1, 2, 3, 4, 5].map((n) => (
-              <PressableScale key={n} outerStyle={{ flex: 1 }} haptic={false} onPress={() => rate(n)} accessibilityLabel={`${n} stars`} style={[styles.star, (rating ?? 0) >= n ? styles.starOn : null]}>
-                <T size={22} color={(rating ?? 0) >= n ? '#F59E0B' : '#CBD5E1'} style={{ lineHeight: 26 }}>
-                  ★
-                </T>
+              <PressableScale key={n} outerStyle={{ flex: 1 }} haptic={false} onPress={() => rate(n)} accessibilityLabel={`${n} stars`} style={[styles.star, rating === n ? styles.starOn : null]}>
+                <T size={17} weight="700" color={rating === n ? C.white : C.ink} style={{ lineHeight: 22 }}>
+                {n}
+              </T>
               </PressableScale>
             ))}
           </View>
@@ -250,30 +252,31 @@ export default function Memories() {
               }
               style={styles.share}
             >
-              <T size={14} weight="700" color={C.primary}>
+              <T size={14} weight="700">
                 Share trip
               </T>
             </PressableScale>
           ) : null}
         </FadeIn>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 20 }}>
-          {trips.map((t) => (
-            <Chip
-              key={t.id}
-              label={tripLabel(t)}
-              tone="blue"
-              on={t.id === tripId}
-              onPress={() => {
-                smooth();
-                setTripId(t.id);
-              }}
-            />
-          ))}
-        </ScrollView>
         {!ready || trip.loading ? (
           <Loading />
         ) : trip.data ? (
-          <Timeline key={trip.data.id} trip={trip.data} />
+          <Timeline key={trip.data.id} trip={trip.data} chips={
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 20 }}>
+            {trips.map((t) => (
+              <Chip
+                key={t.id}
+                label={tripLabel(t)}
+                tone="blue"
+                on={t.id === tripId}
+                onPress={() => {
+                  smooth();
+                  setTripId(t.id);
+                }}
+              />
+            ))}
+          </ScrollView>
+          } />
         ) : (
           <View style={{ paddingHorizontal: 20 }}>
             <T color={C.muted}>Plan a trip first. Memories are saved day by day as you go.</T>
@@ -302,5 +305,5 @@ const styles = StyleSheet.create({
   rate: { padding: 14, borderRadius: 20, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, gap: 10 },
   rateArt: { width: 44, height: 44, borderRadius: 14 },
   star: { height: 44, borderRadius: 12, borderWidth: 1, borderColor: C.line, backgroundColor: '#F8FAFC', alignItems: 'center', justifyContent: 'center' },
-  starOn: { borderColor: '#F59E0B', backgroundColor: C.amberSoft },
+  starOn: { borderColor: C.ink, backgroundColor: C.ink },
 });

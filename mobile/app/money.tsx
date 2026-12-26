@@ -9,7 +9,7 @@ import { fetchOrCached, readCache, writeCache } from '../src/cache';
 import { useHere } from '../src/here';
 import { ago } from '../src/kit';
 import { useTrips } from '../src/trips';
-import { C, Card, Chip, FadeIn, H1, PressableScale, RoundButton, Screen, T, haptic, smooth } from '../src/ui';
+import { BackTitle, C, Card, Chip, FadeIn, PressableScale, RoundButton, Screen, T, haptic, smooth } from '../src/ui';
 import { COUNTRIES, CURRENCIES, type Currency, countryByCode, countryByName, currencyInfo } from '../src/world';
 
 // Used only until the first time the app gets real rates. Rough, and labelled as such.
@@ -109,28 +109,25 @@ export default function Money() {
     setTo(from);
   };
 
-  const perFrom = rates[from] ?? 1;
   // Round amounts that make sense for the money you pay with.
-  const quick = useMemo(() => {
-    const base = perFrom >= 1000 ? 1000 : perFrom >= 50 ? 100 : 1;
-    return [1, 5, 10, 20, 50, 100].map((x) => x * base);
-  }, [perFrom]);
 
   const suggested = [localMoney, home, tripMoney, 'USD', 'EUR', 'GBP', ...recent].filter((c, i, a): c is string => !!c && a.indexOf(c) === i && has(c));
 
   return (
     <Screen background={C.page} bottomSpace={40} onRefresh={refresh}>
       <View style={styles.pad}>
-        <FadeIn style={{ gap: 14 }}>
-          <RoundButton icon="chevron-back" label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
-          <H1>Money</H1>
-          <T color={C.muted} style={{ marginTop: -10 }}>
-            {status.starter
-              ? 'Rough rates until you go online once'
-              : status.offline
-                ? `Offline · rates from ${ago(new Date(status.at ?? Date.now()).toISOString())}`
-                : `Live rates for ${Object.keys(rates).length} currencies · saved for offline use`}
-          </T>
+        <FadeIn>
+          <BackTitle
+            title="Money"
+            onBack={() => (router.canGoBack() ? router.back() : router.replace('/'))}
+            sub={
+              status.starter
+                ? 'Rough rates until you go online once'
+                : status.offline
+                  ? `Offline · rates from ${ago(new Date(status.at ?? Date.now()).toISOString())}`
+                  : `Live rates for ${Object.keys(rates).length} currencies · saved for offline use`
+            }
+          />
         </FadeIn>
 
         {hereCountry ? (
@@ -193,7 +190,7 @@ export default function Money() {
             </T>
             <View style={styles.amountRow}>
               <CurrencyButton code={to} onPress={() => setPicker('to')} />
-              <T size={32} weight="700" style={{ flex: 1, lineHeight: 40, textAlign: 'right' }} lines={1}>
+              <T size={32} weight="800" style={{ flex: 1, lineHeight: 40, textAlign: 'right' }} lines={1}>
                 {out == null ? '—' : fmt(out, rates[to])}
               </T>
             </View>
@@ -205,32 +202,13 @@ export default function Money() {
             {suggested.length ? (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
                 {suggested.map((c) => (
-                  <Chip key={c} small tone="blue" label={`${currencyInfo(c)?.flag ?? ''} ${c}`} on={c === to} onPress={() => choose('to', c)} />
+                  <Chip key={c} small tone="blue" label={c} on={c === to} onPress={() => choose('to', c)} />
                 ))}
               </ScrollView>
             ) : null}
           </Card>
         </FadeIn>
 
-        {rate != null ? (
-          <FadeIn index={2} style={{ gap: 10 }}>
-            <T size={18} weight="700">
-              Quick look
-            </T>
-            <Card style={{ paddingVertical: 4 }}>
-              {quick.map((q, i) => (
-                <View key={q} style={[styles.quick, i > 0 && styles.divider]}>
-                  <T weight="600">
-                    {fmt(q, rates[from])} {from}
-                  </T>
-                  <T weight="700" color={C.primary}>
-                    {fmt(q * rate, rates[to])} {to}
-                  </T>
-                </View>
-              ))}
-            </Card>
-          </FadeIn>
-        ) : null}
 
         <FadeIn index={3} style={{ gap: 10 }}>
           <T size={18} weight="700">
@@ -242,7 +220,11 @@ export default function Money() {
               return (
                 <PressableScale key={c} haptic={false} onPress={() => choose('to', c)} accessibilityRole="button" style={[styles.quick, i > 0 && styles.divider]}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
-                    <T size={20}>{info?.flag}</T>
+                    <View style={styles.code}>
+                      <T size={11} weight="800" color={C.primary}>
+                        {c}
+                      </T>
+                    </View>
                     <View style={{ flex: 1 }}>
                       <T weight="600">{c}</T>
                       <T size={12} color={C.faint} lines={1}>
@@ -280,7 +262,6 @@ function CurrencyButton({ code, onPress }: { code: string; onPress: () => void }
   const info = currencyInfo(code);
   return (
     <PressableScale onPress={onPress} accessibilityRole="button" accessibilityLabel={`${info?.name ?? code}. Change currency`} style={styles.curBtn}>
-      <T size={22}>{info?.flag ?? '💱'}</T>
       <T size={17} weight="700">
         {code}
       </T>
@@ -335,7 +316,11 @@ function CurrencyPicker({
         accessibilityState={{ selected: c.code === current, disabled: !ok }}
         style={({ pressed }) => [styles.pickRow, pressed && { backgroundColor: C.soft }]}
       >
-        <T size={24}>{c.flag}</T>
+        <View style={styles.code}>
+          <T size={11} weight="800" color={C.primary}>
+            {c.code}
+          </T>
+        </View>
         <View style={{ flex: 1 }}>
           <T weight="700" color={ok ? C.ink : C.faint}>
             {c.code}
@@ -404,6 +389,7 @@ function CurrencyPicker({
 }
 
 const styles = StyleSheet.create({
+  code: { minWidth: 44, height: 26, paddingHorizontal: 6, borderRadius: 8, backgroundColor: '#EEF4FF', alignItems: 'center', justifyContent: 'center' },
   pad: { paddingHorizontal: 20, gap: 18 },
   box: { padding: 18, gap: 10 },
   here: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 14, backgroundColor: C.soft, minHeight: 44 },

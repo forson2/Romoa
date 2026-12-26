@@ -367,6 +367,9 @@ class SavedItem(BaseModel):
     rating: float | None
     destination_slug: str | None
     business_kind: Kind | None
+    photo_url: str = ""
+    from_price_cents: int | None = Field(default=None, description="Cheapest room a night, or a service's price")
+    currency: str = "USD"
 
 
 class HelpfulOut(BaseModel):
@@ -388,6 +391,9 @@ class RoomOut(Out):
     units: int
     price_cents: int
     is_active: bool
+    photos: list[str] = []
+    amenities: list[str] = []
+    needs: list[Need] = []
 
 
 class ExtraOut(Out):
@@ -561,6 +567,13 @@ class RoomIn(BaseModel):
     price_cents: Money
 
 
+RoomAmenity = Literal["wifi", "ac", "cot", "kitchen", "balcony", "tv", "desk", "bath"]
+
+
+class RoomPhotoRemove(BaseModel):
+    url: Annotated[str, StringConstraints(min_length=1, max_length=500)]
+
+
 class RoomUpdate(BaseModel):
     name: Name | None = None
     description: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)] | None = None
@@ -568,6 +581,8 @@ class RoomUpdate(BaseModel):
     units: int | None = Field(default=None, ge=1, le=500)
     price_cents: Money | None = None
     is_active: bool | None = None
+    amenities: list[RoomAmenity] | None = None
+    needs: list[Need] | None = None
 
 
 class ExtraIn(BaseModel):
@@ -645,6 +660,11 @@ class BookingDetail(BookingOut):
     business_whatsapp: bool = False
 
 
+class GuestExtraOut(BaseModel):
+    name: str
+    price_cents: int
+
+
 class GuestBookingOut(BookingOut):
     guest_name: str
     guest_phone: str | None
@@ -654,11 +674,17 @@ class GuestBookingOut(BookingOut):
     last_message: str = ""
     last_message_at: datetime | None = None
     dispute_status: Literal["open", "answered", "decided", "withdrawn"] | None = None
+    # For the booking page in Romoa Host.
+    extras: list[GuestExtraOut] = []
+    check_in_time: time | None = None
+    check_out_time: time | None = None
+    guest_trips: int = 0
+    guest_verified: bool = False
 
 
 # ---------- trips and day plans ----------
 PlanKind = Literal["own", "stay", "service", "photo", "quiet", "todo"]
-CheckKey = Literal["paid", "guide", "contact", "invite", "pack", "offline"]
+CheckKey = Literal["paid", "guide", "contact", "invite", "pack", "offline", "taxi"]
 ShortText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 
@@ -1098,7 +1124,16 @@ class TodayRow(BaseModel):
     currency: str
 
 
+class TonightCard(BaseModel):
+    rooms: int
+    booked: int
+    arriving: int
+    leaving: int
+    earned_today_cents: int
+
+
 class DashboardOut(BaseModel):
+    tonight: TonightCard
     stats: StatCard
     fit_needs: list[NeedCount]
     tip_need: NeedCount | None

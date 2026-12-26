@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
-import { LinearGradient } from 'expo-linear-gradient';
+import { LinearGradient } from '../../../src/Gradient';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Image, Keyboard, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
@@ -16,11 +16,11 @@ import { useAsync } from '../../../src/useAsync';
 
 const MAX_PHOTOS = 12;
 const MOODS: { key: Exclude<Mood, ''>; label: string }[] = [
-  { key: 'amazing', label: '🤩 Amazing' },
-  { key: 'happy', label: '😊 Happy' },
-  { key: 'calm', label: '😌 Calm' },
-  { key: 'tired', label: '😴 Tiring' },
-  { key: 'mixed', label: '🌦 Mixed' },
+  { key: 'amazing', label: 'Amazing' },
+  { key: 'happy', label: 'Happy' },
+  { key: 'calm', label: 'Calm' },
+  { key: 'tired', label: 'Tiring' },
+  { key: 'mixed', label: 'Mixed' },
 ];
 const WHO: { key: Visibility; label: string; sub: string }[] = [
   { key: 'me', label: 'Only me', sub: 'Private to your account' },
@@ -239,7 +239,7 @@ export default function SaveMemory() {
                   ) : null}
                   <PressableScale haptic="select" onPress={() => setCover(p.key)} accessibilityLabel={isCover ? 'Cover photo' : 'Make this the cover photo'} style={[styles.cover, isCover ? styles.coverOn : null]}>
                     <T size={10} weight="700" color={isCover ? '#78350F' : C.ink}>
-                      {isCover ? '★ Cover' : 'Cover'}
+                      {isCover ? 'Cover photo' : 'Make cover'}
                     </T>
                   </PressableScale>
                   <PressableScale onPress={() => remove(p.key)} accessibilityLabel="Remove photo" style={styles.x}>

@@ -232,11 +232,8 @@ export function ChoiceChip({ label, icon, on, onPress }: { label: string; icon: 
 
 const styles = StyleSheet.create({
   footer: { marginTop: 'auto', paddingTop: 20, gap: 12 },
-  primary: { height: 56, borderRadius: 16, backgroundColor: C.primary, alignItems: 'center', justifyContent: 'center' },
-  primaryShadow: Platform.select<ViewStyle>({
-    ios: { shadowColor: C.primary, shadowOpacity: 0.28, shadowRadius: 11, shadowOffset: { width: 0, height: 10 } },
-    default: { elevation: 6 },
-  }) as ViewStyle,
+  primary: { height: 56, borderRadius: 16, backgroundColor: C.ink, alignItems: 'center', justifyContent: 'center' },
+  primaryShadow: {},
   outline: { height: 56, borderRadius: 16, borderWidth: 1.5, borderColor: C.edge, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' },
   back: { width: 44, height: 44, borderRadius: 22, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' },
   dividerRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },

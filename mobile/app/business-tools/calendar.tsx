@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -6,7 +7,8 @@ import { api, errorMessage } from '../../src/api';
 import { ListingPicker, StepRow, ToolHeader, box, useListing, Chipish } from '../../src/toolsKit';
 import { NEED_LABEL, cash, shortDates } from '../../src/business';
 import type { CalendarData, CalendarDay } from '../../src/types';
-import { C, ErrorState, FadeIn, PressableScale, Screen, Skeleton, T, haptic, useToast } from '../../src/ui';
+import { ErrorState, FadeIn, PressableScale, Screen, Skeleton, T, haptic, useToast } from '../../src/ui';
+import { H as C } from '../../src/host';
 
 const WEEK = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 const monthKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
@@ -254,7 +256,7 @@ export default function BizCalendar() {
 
             {data.empty >= 3 ? (
               <PressableScale onPress={() => router.push('/business-tools/deals')} style={styles.tip} accessibilityRole="link">
-                <T size={22}>🏷️</T>
+                <Ionicons name="pricetag-outline" size={20} color={C.primary} />
                 <View style={{ flex: 1 }}>
                   <T size={14} weight="700" color={C.amberInk}>
                     {data.empty} empty nights left in {monthName(month).split(' ')[0]}

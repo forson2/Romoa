@@ -1,23 +1,26 @@
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
+import { LinearGradient } from '../../src/Gradient';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useMemo, useRef, useState } from 'react';
-import { Animated, Image, Keyboard, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, Easing, Image, Keyboard, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Circle } from 'react-native-svg';
+
+const ACircle = Animated.createAnimatedComponent(Circle);
 
 import { AlertBanner, ComingSoon } from '../../src/ComingSoon';
 import { api, errorMessage, mediaUrl } from '../../src/api';
 import { useAuth } from '../../src/auth';
 import { useApprox, useRates } from '../../src/currency';
-import { BUDGET_WORD, MONTHS, MONTHS_LONG, type MonthKind, dayUsd, fitFor, fitTone, monthKind } from '../../src/fit';
+import { BUDGET_WORD, MONTHS, MONTHS_LONG, type MonthKind, dayUsd, fitFor, monthKind } from '../../src/fit';
 import { type NeedOption, needMet, needOption, useMyNeeds } from '../../src/needs';
 import { KIND, money, needInfo } from '../../src/format';
-import { INTEREST, SPOT, SectionHead, TRAVELLER, ago, countLabel, gradientFor, serviceMeta, shadowCard, shadowSoft } from '../../src/kit';
+import { INTEREST, SPOT, SectionHead, TRAVELLER, ago, gradientFor, serviceMeta, shadowSoft } from '../../src/kit';
 import type { BusinessKind, Comment, DayCost, DestinationDetail, DestPhoto, ServiceCard, TravellerType, User } from '../../src/types';
-import { C, Chip, ErrorState, FadeIn, Glass, Loading, PressableScale, RoundButton, T, haptic, smooth, useToast } from '../../src/ui';
+import { C, Chip, ErrorState, FadeIn, Loading, PressableScale, RoundButton, T, haptic, smooth, useToast } from '../../src/ui';
 import { useAsync } from '../../src/useAsync';
 
-const HERO = 300;
+const HERO = 330;
 const FILTERS: { key: TravellerType; label: string }[] = [
   { key: '', label: 'All' },
   { key: 'family', label: 'Families' },
@@ -79,8 +82,6 @@ function RightForYou({ d, user }: { d: DestinationDetail; user: User }) {
   const month = new Date().getMonth() + 1;
   const [picks] = useMyNeeds(user.needs);
   const pickOpts = picks.map(needOption).filter((o): o is NeedOption => !!o);
-  const fit = fitFor(d, { interests: user.interests, needs: user.needs, budget: user.budget, picks: pickOpts }, month, rates?.usd_per ?? null);
-  const tone = fitTone(fit.score);
   const kind = monthKind(d, month);
   const great = (d.months ?? []).map((m) => MONTHS[m - 1]).join(', ');
   type Line = { ok: 'yes' | 'no' | 'maybe'; text: string };
@@ -118,38 +119,42 @@ function RightForYou({ d, user }: { d: DestinationDetail; user: User }) {
         ? { ok: 'maybe', text: 'Take extra care: keep valuables out of sight, use ride apps at night' }
         : { ok: 'yes', text: 'No special safety warnings from Romoa' },
   );
-  const ICON = { yes: ['checkmark-circle', C.green], no: ['close-circle', '#B45309'], maybe: ['alert-circle', '#D97706'] } as const;
+  // The month line goes in the yellow note at the bottom, like the board.
+  const monthLine = lines.find((l) => l.text.includes(MONTHS_LONG[month - 1]));
+  const listed = lines.filter((l) => l !== monthLine);
 
   return (
     <View style={styles.fitBox}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        <View style={[styles.fitScore, { backgroundColor: tone.bg }]}>
-          <T size={20} weight="700" color={tone.ink} style={{ lineHeight: 22 }}>
-            {fit.score}%
-          </T>
-          <T size={10} weight="700" color={tone.ink}>
-            FIT
-          </T>
-        </View>
-        <View style={{ flex: 1 }}>
-          <T size={17} weight="700" color="#1E3A8A">
-            Is it right for you?
-          </T>
-          <T size={12} color={C.muted}>
-            From your moods, needs, budget and this month
-          </T>
-        </View>
+      <View style={{ gap: 2 }}>
+        <T size={20} weight="800" style={{ letterSpacing: -0.4 }}>
+          Is it right for you?
+        </T>
+        <T size={13} color={C.faint}>
+          From your moods, needs, budget and this month
+        </T>
       </View>
-      <View style={{ gap: 8 }}>
-        {lines.map((l) => (
+      <View style={{ gap: 10 }}>
+        {listed.map((l) => (
           <View key={l.text} style={styles.fitItem}>
-            <Ionicons name={ICON[l.ok][0]} size={17} color={ICON[l.ok][1]} />
-            <T size={13} color={C.ink} style={{ flex: 1, lineHeight: 18 }}>
+            <View style={[styles.fitDot, { backgroundColor: l.ok === 'yes' ? '#DCFCE7' : l.ok === 'maybe' ? '#FEF3C7' : '#F1F5F9' }]}>
+              <Ionicons name={l.ok === 'yes' ? 'checkmark' : l.ok === 'maybe' ? 'alert' : 'remove'} size={13} color={l.ok === 'yes' ? C.green : l.ok === 'maybe' ? '#B45309' : C.faint} />
+            </View>
+            <T size={14} color={l.ok === 'no' ? C.faint : '#1E293B'} style={{ flex: 1, lineHeight: 20 }}>
               {l.text}
             </T>
           </View>
         ))}
       </View>
+      {monthLine ? (
+        <View style={styles.monthNote}>
+          <T size={13} color="#33415C" style={{ lineHeight: 18 }}>
+            <T size={13} weight="700">
+              {kind === 'great' ? `${MONTHS_LONG[month - 1]} is a great time.` : kind === 'avoid' ? `${MONTHS_LONG[month - 1]} is a month to skip.` : `${MONTHS_LONG[month - 1]} is ${kind === 'good' ? 'a good' : 'an okay'} time.`}
+            </T>
+            {d.best_months ? ` Best months are ${d.best_months}.` : ''}
+          </T>
+        </View>
+      ) : null}
       {!user.interests.length || !user.budget || !pickOpts.length ? (
         <PressableScale onPress={() => (pickOpts.length ? router.push('/needs') : router.navigate('/explore'))} accessibilityRole="link" style={{ alignSelf: 'flex-start', minHeight: 32, justifyContent: 'center' }}>
           <T size={13} weight="700" color={C.primary}>
@@ -161,13 +166,45 @@ function RightForYou({ d, user }: { d: DestinationDetail; user: User }) {
   );
 }
 
+/** The fit score in a ring that fills in, top right of the page. */
+function FitRing({ score }: { score: number }) {
+  const C_LEN = 126; // 2πr for r = 20
+  const v = useRef(new Animated.Value(C_LEN)).current;
+  useEffect(() => {
+    Animated.timing(v, { toValue: C_LEN * (1 - score / 100), duration: 1000, delay: 450, easing: Easing.bezier(0.23, 1, 0.32, 1), useNativeDriver: false }).start();
+  }, [score, v]);
+  return (
+    <View style={{ width: 60, height: 60, alignItems: 'center', justifyContent: 'center' }} accessibilityLabel={`${score}% fit for you`}>
+      <Svg width={60} height={60} viewBox="0 0 48 48" style={StyleSheet.absoluteFill as never}>
+        <Circle cx={24} cy={24} r={20} stroke="#E2E8F0" strokeWidth={4} fill="none" />
+        <ACircle cx={24} cy={24} r={20} stroke={C.primary} strokeWidth={4} fill="none" strokeLinecap="round" strokeDasharray={[C_LEN, C_LEN]} strokeDashoffset={v} transform="rotate(-90 24 24)" />
+      </Svg>
+      <T size={15} weight="800" style={{ lineHeight: 16 }}>
+        {score}
+      </T>
+      <T size={9} weight="700" color={C.faint} style={{ letterSpacing: 0.5, lineHeight: 11 }}>
+        FIT
+      </T>
+    </View>
+  );
+}
+
 // ---------- when to go ----------
-const MONTH_LOOK: Record<MonthKind, { bg: string; ink: string; word: string }> = {
-  great: { bg: '#16A34A', ink: '#FFFFFF', word: 'Great' },
-  good: { bg: '#BBF7D0', ink: '#14532D', word: 'Good' },
-  ok: { bg: '#E2E8F0', ink: '#475569', word: 'Okay' },
-  avoid: { bg: '#FECACA', ink: '#991B1B', word: 'Skip' },
+const MONTH_LOOK: Record<MonthKind, { bg: string; word: string; h: number }> = {
+  great: { bg: '#1D4ED8', word: 'Great', h: 1 },
+  good: { bg: '#60A5FA', word: 'Good', h: 0.72 },
+  ok: { bg: '#BFDBFE', word: 'Okay', h: 0.48 },
+  avoid: { bg: '#E2E8F0', word: 'Skip', h: 0.26 },
 };
+
+function Bar({ kind, on, index }: { kind: MonthKind; on: boolean; index: number }) {
+  const g = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(g, { toValue: 1, duration: 600, delay: 500 + index * 25, easing: Easing.bezier(0.23, 1, 0.32, 1), useNativeDriver: false }).start();
+  }, [g, index]);
+  const full = 70 * MONTH_LOOK[kind].h;
+  return <Animated.View style={[styles.bar, { height: g.interpolate({ inputRange: [0, 1], outputRange: [0, full] }), backgroundColor: MONTH_LOOK[kind].bg }, on && styles.barOn]} />;
+}
 
 function WhenToGo({ d, weather }: { d: DestinationDetail; weather?: string }) {
   const now = new Date().getMonth() + 1;
@@ -180,64 +217,59 @@ function WhenToGo({ d, weather }: { d: DestinationDetail; weather?: string }) {
     avoid: 'A month to skip: rains, heat or many places closed.',
   }[k];
   return (
-    <View style={{ gap: 10 }}>
-      <SectionHead title="When to go" sub={d.best_months ? `Best ${d.best_months}` : undefined} pad={0} />
-      <View style={styles.whenCard}>
-        <View style={styles.monthRow} accessibilityRole="tablist">
-          {MONTHS.map((m, i) => {
-            const kind = monthKind(d, i + 1);
-            const look = MONTH_LOOK[kind];
-            const on = pick === i + 1;
-            return (
-              <PressableScale
-                key={m}
-                haptic="select"
-                onPress={() => setPick(i + 1)}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: on }}
-                accessibilityLabel={`${MONTHS_LONG[i]}: ${look.word}${i + 1 === now ? ', this month' : ''}`}
-                outerStyle={{ flex: 1 }}
-                style={[styles.monthCell, { backgroundColor: look.bg }, on ? styles.monthOn : null]}
-              >
-                <T size={10} weight="700" color={look.ink}>
-                  {m.slice(0, 1)}
-                </T>
-              </PressableScale>
-            );
-          })}
-        </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <View style={[styles.monthTag, { backgroundColor: MONTH_LOOK[k].bg }]}>
-            <T size={12} weight="700" color={MONTH_LOOK[k].ink}>
-              {MONTH_LOOK[k].word}
-            </T>
-          </View>
-          <T size={14} weight="700">
-            {MONTHS_LONG[pick - 1]}
-            {pick === now ? ' · this month' : ''}
-          </T>
-        </View>
-        <T size={13} color={C.muted}>
-          {note}
+    <View style={{ gap: 12 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' }}>
+        <T size={20} weight="800" style={{ letterSpacing: -0.4 }}>
+          When to go
         </T>
-        {weather ? (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <Ionicons name="partly-sunny-outline" size={15} color={C.muted} />
-            <T size={12} color={C.muted} style={{ flex: 1 }}>
-              {weather}
+        {d.best_months ? (
+          <T size={13} weight="600" color={C.primary}>
+            Best {d.best_months}
+          </T>
+        ) : null}
+      </View>
+      <View style={styles.bars} accessibilityRole="tablist">
+        {MONTHS.map((m, i) => {
+          const kind = monthKind(d, i + 1);
+          const on = pick === i + 1;
+          return (
+            <PressableScale
+              key={m}
+              haptic="select"
+              onPress={() => setPick(i + 1)}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: on }}
+              accessibilityLabel={`${MONTHS_LONG[i]}: ${MONTH_LOOK[kind].word}${i + 1 === now ? ', this month' : ''}`}
+              outerStyle={{ flex: 1 }}
+              style={styles.barCell}
+            >
+              <Bar kind={kind} on={on} index={i} />
+              <T size={11} weight={on ? '700' : '500'} color={on ? C.ink : C.faint} style={{ textAlign: 'center' }}>
+                {m.slice(0, 1)}
+              </T>
+            </PressableScale>
+          );
+        })}
+      </View>
+      <View style={styles.selRow}>
+        <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: MONTH_LOOK[k].bg }} />
+        <T size={13.5} color="#334155" style={{ flex: 1, lineHeight: 19 }}>
+          <T size={13.5} weight="700">
+            {MONTHS_LONG[pick - 1]} · {MONTH_LOOK[k].word}.
+          </T>{' '}
+          {note}
+          {weather && pick === now ? ` ${weather}` : ''}
+        </T>
+      </View>
+      <View style={styles.legend}>
+        {(['great', 'good', 'ok', 'avoid'] as MonthKind[]).map((x) => (
+          <View key={x} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <View style={[styles.legendDot, { backgroundColor: MONTH_LOOK[x].bg }]} />
+            <T size={12} color={C.faint}>
+              {MONTH_LOOK[x].word}
             </T>
           </View>
-        ) : null}
-        <View style={styles.legend}>
-          {(['great', 'good', 'ok', 'avoid'] as MonthKind[]).map((x) => (
-            <View key={x} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-              <View style={[styles.legendDot, { backgroundColor: MONTH_LOOK[x].bg }]} />
-              <T size={11} color={C.muted}>
-                {MONTH_LOOK[x].word}
-              </T>
-            </View>
-          ))}
-        </View>
+        ))}
       </View>
     </View>
   );
@@ -263,58 +295,53 @@ function DayCostCard({ d }: { d: DestinationDetail }) {
   };
   return (
     <View style={{ gap: 10 }}>
-      <SectionHead title="A day here costs about" sub="Per person, not counting your stay" pad={0} />
-      <View style={styles.costCard}>
-        {tiers.map((t, i) => {
-          const v = d.day_cost?.[t.key];
-          if (v == null) return null;
-          const on = mine === t.key;
-          const other = second(t.key, v);
-          return (
-            <View
-              key={t.key}
-              style={[styles.costRow, i > 0 ? styles.costLine : null, on ? styles.costOn : null]}
-              accessibilityLabel={`${t.label}: ${money(Math.round(v * 100), cur)} a day${other ? `, ${other}` : ''}${on ? ', your budget' : ''}`}
-            >
-              <View style={[styles.costIcon, on ? { backgroundColor: C.primary } : null]}>
-                <Ionicons name={t.icon as never} size={18} color={on ? C.white : C.primary} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <T size={14} weight="700">
+      <View style={{ gap: 2, marginBottom: 2 }}>
+        <T size={20} weight="800" style={{ letterSpacing: -0.4 }}>
+          A day here costs about
+        </T>
+        <T size={13} color={C.faint}>
+          Per person, not counting your stay
+        </T>
+      </View>
+      {tiers.map((t, i) => {
+        const v = d.day_cost?.[t.key];
+        if (v == null) return null;
+        const on = mine === t.key;
+        const other = second(t.key, v);
+        return (
+          <FadeIn key={t.key} index={i}>
+            <View style={[styles.costRow, on ? styles.costOn : null]} accessibilityLabel={`${t.label}: ${money(Math.round(v * 100), cur)} a day${other ? `, ${other}` : ''}${on ? ', your budget' : ''}`}>
+              <View style={{ flex: 1, gap: 2 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <T size={15} weight="700">
                     {t.label}
                   </T>
                   {on ? (
                     <View style={styles.youTag}>
-                      <T size={10} weight="700" color={C.white}>
+                      <T size={10.5} weight="700" color={C.white} style={{ letterSpacing: 0.6 }}>
                         YOUR BUDGET
                       </T>
                     </View>
                   ) : null}
                 </View>
-                <T size={12} color={C.muted}>
+                <T size={13} color={C.faint}>
                   {t.sub}
                 </T>
               </View>
-              <View style={{ alignItems: 'flex-end' }}>
-                <T size={16} weight="700" style={{ letterSpacing: -0.3 }}>
+              <View style={{ alignItems: 'flex-end', gap: 1 }}>
+                <T size={17} weight="800">
                   {money(Math.round(v * 100), cur)}
                 </T>
                 {other ? (
-                  <T size={11} color={C.muted}>
+                  <T size={12} color={C.faint}>
                     {other}
                   </T>
                 ) : null}
               </View>
             </View>
-          );
-        })}
-      </View>
-      {d.from_price_cents != null && d.currency ? (
-        <T size={12} color={C.muted}>
-          Stays here from {money(d.from_price_cents, d.currency)} a night.
-        </T>
-      ) : null}
+          </FadeIn>
+        );
+      })}
     </View>
   );
 }
@@ -343,14 +370,15 @@ export default function DestinationScreen() {
     [slug, user?.needs.join(',')],
   );
 
-  const [liked, setLiked] = useState<{ on: boolean; count: number } | null>(null);
   const [saved, setSaved] = useState<boolean | null>(null);
   const [filter, setFilter] = useState<TravellerType>('');
   const [draft, setDraft] = useState('');
   const [posting, setPosting] = useState(false);
   const [comments, setComments] = useState<Comment[] | null>(null);
   const [rated, setRated] = useState<{ rating: number | null; rating_count: number; my_rating: number | null } | null>(null);
-  const heart = useRef(new Animated.Value(1)).current;
+  const rates = useRates();
+  const [picks] = useMyNeeds(user?.needs ?? []);
+  const pickOpts = picks.map(needOption).filter((o): o is NeedOption => !!o);
 
   const services = useMemo(() => {
     const by = new Map<BusinessKind, ServiceCard[]>();
@@ -371,9 +399,8 @@ export default function DestinationScreen() {
   }
   const d = dest.data;
   if (d.status === 'soon') return <ComingSoon d={d} />;
-  const isLiked = liked?.on ?? d.liked;
-  const likeCount = liked?.count ?? d.like_count;
   const isSaved = saved ?? d.saved;
+  const fitScore = user ? fitFor(d, { interests: user.interests, needs: user.needs, budget: user.budget, picks: pickOpts }, new Date().getMonth() + 1, rates?.usd_per ?? null).score : null;
   const allComments = comments ?? extra.data?.comments ?? [];
   const shownComments = filter ? allComments.filter((c) => c.traveller_type === filter) : allComments;
   const g = gradientFor(d.slug, (extra.data?.rank ?? 1) - 1);
@@ -383,23 +410,6 @@ export default function DestinationScreen() {
   const staysToShow = fitStays.length ? fitStays : (extra.data?.stays ?? []).slice(0, 3);
   const shots = (extra.data?.places ?? []).filter((p) => p.kind === 'photo' && p.photo_url).slice(0, 8);
   const todo = (extra.data?.places ?? []).filter((p) => p.kind !== 'quiet' && !(p.kind === 'photo' && p.photo_url)).slice(0, 6);
-
-  const toggleLike = async () => {
-    const on = !isLiked;
-    haptic.firm();
-    Animated.sequence([
-      Animated.spring(heart, { toValue: 1.35, useNativeDriver: true, speed: 40, bounciness: 0 }),
-      Animated.spring(heart, { toValue: 1, useNativeDriver: true, speed: 14, bounciness: 14 }),
-    ]).start();
-    setLiked({ on, count: likeCount + (on ? 1 : -1) });
-    try {
-      const r = await api.like(d.slug, on);
-      setLiked({ on: r.liked, count: r.like_count });
-    } catch (e) {
-      setLiked({ on: !on, count: likeCount });
-      toast(errorMessage(e), 'error');
-    }
-  };
 
   const rating = rated ?? { rating: d.rating, rating_count: d.rating_count, my_rating: d.my_rating };
   const rate = async (n: number) => {
@@ -489,60 +499,20 @@ export default function DestinationScreen() {
               <View style={[styles.hill, { right: -90, bottom: -190, opacity: 0.25 }]} />
             </>
           )}
-          <View style={[styles.tags, { top: insets.top + 70 }]}>
-            {d.interests.slice(0, 4).map((i) => (
-              <View key={i} style={styles.glassTag}>
-                <T size={12} weight="700" color={C.white}>
-                  {INTEREST[i].label.split(' ')[0]}
-                </T>
-              </View>
-            ))}
-          </View>
         </Animated.View>
 
         <View style={styles.sheet}>
           {d.alert ? <AlertBanner kind={d.alert.kind} body={d.alert.body} /> : null}
-          <FadeIn style={{ gap: 6 }}>
-            <T size={30} weight="700" style={{ letterSpacing: -0.8, lineHeight: 36 }}>
-              {d.name}
-            </T>
-            <T size={14} color={C.muted}>
-              {[d.country, d.tagline, extra.data?.rank ? `#${extra.data.rank} trending` : null].filter(Boolean).join(' · ')}
-            </T>
-            <PressableScale onPress={toggleLike} haptic={false} accessibilityRole="button" accessibilityState={{ selected: isLiked }} style={styles.likeRow}>
-              <Animated.View style={{ transform: [{ scale: heart }] }}>
-                <Ionicons name={isLiked ? 'heart' : 'heart-outline'} size={20} color={C.red} />
-              </Animated.View>
-              <T size={14} weight="700">
-                {isLiked ? 'You like this' : 'Like'} · {countLabel(likeCount)}
+          <FadeIn style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 14 }}>
+            <View style={{ flex: 1, gap: 4 }}>
+              <T size={32} weight="800" style={{ letterSpacing: -1, lineHeight: 38 }}>
+                {d.name}
               </T>
-              <T size={14} color={C.muted}>
-                · {countLabel(allComments.length)} comments
+              <T size={14} color={C.faint}>
+                {[d.country, d.tagline].filter(Boolean).join(' · ')}
               </T>
-            </PressableScale>
-            <View style={styles.rateRow}>
-              <View style={{ flex: 1 }}>
-                <T size={15} weight="700">
-                  {rating.rating != null ? `★ ${rating.rating.toFixed(1)}` : 'No ratings yet'}
-                  <T size={13} color={C.muted}>
-                    {' '}
-                    · {rating.rating_count} {rating.rating_count === 1 ? 'rating' : 'ratings'}
-                  </T>
-                </T>
-                <T size={12} color={C.muted}>
-                  {rating.my_rating ? 'Your rating · tap to change' : 'Been here? Rate it'}
-                </T>
-              </View>
-              <View style={{ flexDirection: 'row', gap: 2 }} accessibilityRole="radiogroup" accessibilityLabel={`Rate ${d.name}`}>
-                {[1, 2, 3, 4, 5].map((n) => (
-                  <PressableScale key={n} haptic={false} onPress={() => rate(n)} accessibilityRole="radio" accessibilityState={{ checked: rating.my_rating === n }} accessibilityLabel={`${n} stars`} style={styles.starBtn}>
-                    <T size={24} color={(rating.my_rating ?? 0) >= n ? '#F59E0B' : '#CBD5E1'} style={{ lineHeight: 28 }}>
-                      ★
-                    </T>
-                  </PressableScale>
-                ))}
-              </View>
             </View>
+            {fitScore != null ? <FitRing score={fitScore} /> : null}
           </FadeIn>
 
           {user ? (
@@ -551,7 +521,36 @@ export default function DestinationScreen() {
             </FadeIn>
           ) : null}
 
-          <FadeIn index={2} style={{ gap: 10 }}>
+          {d.months?.length ? (
+            <FadeIn index={2}>
+              <WhenToGo d={d} weather={know('Weather')} />
+            </FadeIn>
+          ) : null}
+
+          {d.day_cost?.budget && d.local_currency ? (
+            <FadeIn index={2}>
+              <DayCostCard d={d} />
+            </FadeIn>
+          ) : null}
+
+          <FadeIn index={3}>
+            <PressableScale onPress={() => router.push(`/local/${d.slug}`)} accessibilityRole="button" style={styles.tipsLink}>
+              <View style={styles.tipsIcon}>
+                <Ionicons name="bulb-outline" size={19} color={C.primary} />
+              </View>
+              <View style={{ flex: 1, gap: 2 }}>
+                <T size={15} weight="700">
+                  Local tips for {d.name}
+                </T>
+                <T size={13} color={C.faint}>
+                  Money, safety, getting around
+                </T>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={C.slate} />
+            </PressableScale>
+          </FadeIn>
+
+          <FadeIn index={3} style={{ gap: 10 }}>
             <SectionHead title="Key facts" pad={0} />
             <View style={styles.facts}>
               {[
@@ -580,18 +579,6 @@ export default function DestinationScreen() {
               <Ionicons name="chevron-forward" size={16} color={C.redDark} />
             </PressableScale>
           </FadeIn>
-
-          {d.months?.length ? (
-            <FadeIn index={2}>
-              <WhenToGo d={d} weather={know('Weather')} />
-            </FadeIn>
-          ) : null}
-
-          {d.day_cost?.budget && d.local_currency ? (
-            <FadeIn index={2}>
-              <DayCostCard d={d} />
-            </FadeIn>
-          ) : null}
 
           {shots.length ? (
             <FadeIn index={3} style={{ gap: 10 }}>
@@ -698,7 +685,7 @@ export default function DestinationScreen() {
                       ) : null}
                     </View>
                     <T size={12} color={C.muted} lines={1}>
-                      {[s.address, s.rating != null ? `★ ${s.rating} (${s.review_count})` : null, s.needs_verified ? '✓ Verified' : null].filter(Boolean).join(' · ')}
+                      {[s.address, s.rating != null ? `${s.rating} · ${s.review_count} reviews` : null, s.needs_verified ? 'Verified' : null].filter(Boolean).join(' · ')}
                     </T>
                     <T size={12} weight="600" color="#1E3A8A" lines={1}>
                       {s.needs_supported.slice(0, 3).map((n) => needInfo(n).label.split(' ')[0]).join(' · ')}
@@ -746,8 +733,32 @@ export default function DestinationScreen() {
             </FadeIn>
           ) : null}
 
+          <FadeIn index={6} style={styles.rateRow}>
+            <View style={{ flex: 1 }}>
+              <T size={15} weight="700">
+                {rating.rating != null ? `${rating.rating.toFixed(1)} / 5` : 'No ratings yet'}
+                <T size={13} color={C.muted}>
+                  {' '}
+                  · {rating.rating_count} {rating.rating_count === 1 ? 'rating' : 'ratings'}
+                </T>
+              </T>
+              <T size={12} color={C.muted}>
+                {rating.my_rating ? 'Your rating · tap to change' : 'Been here? Rate it'}
+              </T>
+            </View>
+            <View style={{ flexDirection: 'row', gap: 2 }} accessibilityRole="radiogroup" accessibilityLabel={`Rate ${d.name}`}>
+              {[1, 2, 3, 4, 5].map((n) => (
+                <PressableScale key={n} haptic={false} onPress={() => rate(n)} accessibilityRole="radio" accessibilityState={{ checked: rating.my_rating === n }} accessibilityLabel={`${n} out of 5`} style={[styles.starBtn, rating.my_rating === n && { backgroundColor: C.ink, borderColor: C.ink }]}>
+                  <T size={15} weight="700" color={rating.my_rating === n ? C.white : C.ink}>
+                    {n}
+                  </T>
+                </PressableScale>
+              ))}
+            </View>
+          </FadeIn>
+
           <FadeIn index={6} style={{ gap: 12 }}>
-            <SectionHead title="Travellers say" sub={`${allComments.length} comments · ${countLabel(likeCount)} likes`} pad={0} />
+            <SectionHead title="Travellers say" sub={`${allComments.length} comments`} pad={0} />
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.bleed} contentContainerStyle={styles.hRowChips}>
               {FILTERS.map((f) => (
                 <Chip
@@ -842,30 +853,29 @@ export default function DestinationScreen() {
         <RoundButton icon={isSaved ? 'bookmark' : 'bookmark-outline'} label={isSaved ? 'Saved' : 'Save'} light onPress={toggleSave} />
       </View>
 
-      <Glass style={[styles.bottom, shadowCard, { bottom: Math.max(insets.bottom, 12) + 8 }]}>
-        <View style={styles.bottomInner}>
-          <PressableScale
-            outerStyle={{ flex: 1 }}
-            onPress={() => scroller.current?.scrollTo({ y: HERO + staysY.current - 120, animated: true })}
-            style={styles.ghostBtn}
-          >
-            <T size={15} weight="700" color={C.primary}>
-              See stays
+      <View style={[styles.bottom, { paddingBottom: Math.max(insets.bottom, 14) + 12 }]}>
+        <View style={{ gap: 1, minWidth: 110 }}>
+          <T size={13} color={C.faint}>
+            Stays from
+          </T>
+          <T size={16} weight="800">
+            {d.from_price_cents != null && d.currency ? money(d.from_price_cents, d.currency) : '—'}{' '}
+            <T size={13} weight="500" color={C.faint}>
+              / night
             </T>
-          </PressableScale>
-          <PressableScale
-            outerStyle={{ flex: 1.4 }}
-            haptic="firm"
-            onPress={() => router.push({ pathname: '/trip/new', params: { dest: d.slug } })}
-            style={styles.primaryBtn}
-          >
-            <Ionicons name="add-circle" size={18} color={C.white} />
-            <T size={15} weight="700" color={C.white}>
-              Plan a trip here
-            </T>
-          </PressableScale>
+          </T>
         </View>
-      </Glass>
+        <PressableScale
+          outerStyle={{ flex: 1 }}
+          haptic="firm"
+          onPress={() => router.navigate({ pathname: '/book', params: { dest: d.slug } })}
+          style={styles.primaryBtn}
+        >
+          <T size={15} weight="700" color={C.white}>
+            {extra.data ? `See ${extra.data.stays.length} ${extra.data.stays.length === 1 ? 'stay' : 'stays'}` : 'See stays'}
+          </T>
+        </PressableScale>
+      </View>
     </View>
   );
 }
@@ -878,29 +888,38 @@ const styles = StyleSheet.create({
   heroDotOn: { width: 16, backgroundColor: '#fff' },
   tags: { position: 'absolute', left: 20, right: 20, flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   glassTag: { paddingHorizontal: 10, height: 28, borderRadius: 14, backgroundColor: 'rgba(15,23,42,0.3)', justifyContent: 'center' },
-  sheet: { marginTop: -30, borderTopLeftRadius: 30, borderTopRightRadius: 30, backgroundColor: C.page, padding: 20, paddingTop: 22, gap: 24 },
+  sheet: { marginTop: -30, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: C.page, padding: 24, gap: 24 },
   between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   likeRow: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', minHeight: 40, paddingHorizontal: 12, borderRadius: 20, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, marginTop: 4 },
   rateRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6, padding: 12, borderRadius: 18, backgroundColor: C.white, borderWidth: 1, borderColor: C.line },
-  starBtn: { width: 34, height: 40, alignItems: 'center', justifyContent: 'center' },
+  starBtn: { width: 34, height: 36, borderRadius: 10, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' },
   fitScore: { width: 62, height: 62, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   whenCard: { padding: 14, borderRadius: 20, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, gap: 10 },
   monthRow: { flexDirection: 'row', gap: 4 },
   monthCell: { height: 40, borderRadius: 10, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: 'transparent' },
   monthOn: { borderColor: C.ink },
   monthTag: { paddingHorizontal: 9, paddingVertical: 3, borderRadius: 8 },
-  legend: { flexDirection: 'row', gap: 12, flexWrap: 'wrap' },
+  legend: { flexDirection: 'row', gap: 14, flexWrap: 'wrap' },
   legendDot: { width: 10, height: 10, borderRadius: 3 },
   costCard: { borderRadius: 20, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, overflow: 'hidden' },
-  costRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 12 },
+  costRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 14, borderRadius: 16, borderWidth: 1.5, borderColor: C.line, backgroundColor: C.white },
   costLine: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.line },
-  costOn: { backgroundColor: C.soft },
+  costOn: { backgroundColor: '#EEF4FF', borderColor: C.primary },
   costIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },
-  youTag: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, backgroundColor: C.primary },
-  fitBox: { padding: 14, borderRadius: 20, backgroundColor: C.soft, borderWidth: 1, borderColor: C.softLine, gap: 10 },
+  youTag: { height: 22, paddingHorizontal: 8, borderRadius: 11, backgroundColor: C.primary, justifyContent: 'center' },
+  fitBox: { padding: 18, borderRadius: 18, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, gap: 14 },
   amber: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 9, backgroundColor: C.amberSoft },
   fitGrid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 8 },
-  fitItem: { width: '50%', flexDirection: 'row', alignItems: 'center', gap: 6, paddingRight: 8 },
+  fitItem: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  fitDot: { width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  monthNote: { paddingVertical: 12, paddingHorizontal: 14, borderRadius: 12, backgroundColor: '#FFF4CC', borderWidth: 1, borderColor: '#FFD966' },
+  bars: { height: 92, flexDirection: 'row', gap: 4, alignItems: 'flex-end' },
+  barCell: { height: 92, justifyContent: 'flex-end', gap: 6, width: '100%' },
+  bar: { borderRadius: 6 },
+  barOn: { borderWidth: 2, borderColor: C.ink },
+  selRow: { paddingVertical: 12, paddingHorizontal: 14, borderRadius: 14, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  tipsLink: { paddingVertical: 14, paddingHorizontal: 16, borderRadius: 16, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  tipsIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: '#EEF4FF', alignItems: 'center', justifyContent: 'center' },
   facts: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   fact: { width: '31.6%', padding: 10, borderRadius: 14, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, gap: 2 },
   safety: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, borderRadius: 16, backgroundColor: C.redSoft },
@@ -934,8 +953,8 @@ const styles = StyleSheet.create({
   helpful: { flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start', height: 30, paddingHorizontal: 10, borderRadius: 15, backgroundColor: '#F1F5F9' },
   helpfulOn: { backgroundColor: C.soft },
   topBar: { position: 'absolute', left: 20, right: 20, flexDirection: 'row', justifyContent: 'space-between' },
-  bottom: { position: 'absolute', left: 16, right: 16, height: 72, borderRadius: 24 },
+  bottom: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingTop: 14, paddingHorizontal: 24, borderTopWidth: 1, borderTopColor: C.line, backgroundColor: C.white, flexDirection: 'row', alignItems: 'center', gap: 14 },
   bottomInner: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 8 },
   ghostBtn: { height: 54, borderRadius: 18, borderWidth: 1.5, borderColor: C.edge, alignItems: 'center', justifyContent: 'center', backgroundColor: C.white },
-  primaryBtn: { height: 54, borderRadius: 18, backgroundColor: C.primary, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  primaryBtn: { height: 52, borderRadius: 16, backgroundColor: C.ink, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, width: '100%' },
 });

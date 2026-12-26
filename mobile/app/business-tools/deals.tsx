@@ -1,39 +1,49 @@
-import { LinearGradient } from 'expo-linear-gradient';
-import { useCallback, useEffect, useState } from 'react';
+import { Ionicons } from '@expo/vector-icons';
+import { router } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { api, errorMessage } from '../../src/api';
-import { ListingPicker, StepRow, Switch, ToolHeader, box, useListing } from '../../src/toolsKit';
-import { cash } from '../../src/business';
-import type { Deal, DealKind, StayDetail } from '../../src/types';
-import { Button, C, ErrorState, FadeIn, Screen, Skeleton, T, haptic, useToast } from '../../src/ui';
+import { NEED_LABEL } from '../../src/business';
+import { H as C } from '../../src/host';
+import { AMBER, BackRow, GrowBar, HButton, HCard, HSwitch, INK3, Label, Line, StepLine, hostPad } from '../../src/hostKit';
+import { HostTabs } from '../../src/HostTabs';
+import { ListingPicker, useListing } from '../../src/toolsKit';
+import type { Dashboard, Deal, DealKind } from '../../src/types';
+import { ErrorState, FadeIn, PressableScale, Screen, Skeleton, T, haptic, smooth, useToast } from '../../src/ui';
 
-const INFO: Record<DealKind, { icon: string; tile: string; title: string; desc: string; rule: string; unit: (n: number) => string; step: number; min: number; max: number }> = {
-  long_stay: { icon: '🌙', tile: '#EEF2FF', title: 'Long stay', desc: 'For guests who stay longer', rule: 'From', unit: (n) => `${n} nights`, step: 1, min: 2, max: 60 },
-  early_bird: { icon: '🐦', tile: '#ECFDF5', title: 'Early bird', desc: 'For guests who book well ahead', rule: 'Booked at least', unit: (n) => `${n} days`, step: 15, min: 15, max: 180 },
-  last_minute: { icon: '⏰', tile: C.amberSoft, title: 'Last minute', desc: 'Fill empty nights that are close', rule: 'Within', unit: (n) => `${n} days`, step: 1, min: 1, max: 30 },
+const RULE: Record<DealKind, { title: string; unit: (n: number) => string; step: number; min: number; max: number }> = {
+  long_stay: { title: 'Nights to stay', unit: (n) => `${n}`, step: 1, min: 2, max: 60 },
+  early_bird: { title: 'Days ahead', unit: (n) => `${n}`, step: 15, min: 15, max: 180 },
+  last_minute: { title: 'Days before arrival', unit: (n) => `${n}`, step: 1, min: 1, max: 30 },
 };
-
-const label = (d: Deal) =>
-  d.kind === 'long_stay' ? `−${d.pct}% for ${d.rule}+ nights` : d.kind === 'early_bird' ? `Early bird −${d.pct}%` : `Last minute −${d.pct}%`;
+const NAME: Record<DealKind, (d: Deal) => string> = {
+  long_stay: (d) => `Stay ${d.rule} nights · ${d.pct}% off`,
+  early_bird: (d) => `Book ${d.rule} days ahead · ${d.pct}% off`,
+  last_minute: (d) => `Last ${d.rule === 1 ? 'day' : `${d.rule} days`} · ${d.pct}% off`,
+};
+const ABOUT: Record<DealKind, string> = {
+  long_stay: 'For guests who stay longer',
+  early_bird: 'For guests who book early',
+  last_minute: 'Fills empty nights that are close',
+};
 
 export default function BizDeals() {
   const toast = useToast();
-  const { listings, id, setId, error: listError } = useListing();
+  const { listings, id, setId, error: listError, reload } = useListing();
   const [deals, setDeals] = useState<Deal[] | null>(null);
-  const [stay, setStay] = useState<StayDetail | null>(null);
+  const [asked, setAsked] = useState<Dashboard | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [dirty, setDirty] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [open, setOpen] = useState<DealKind | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const load = useCallback(async () => {
     if (!id) return;
     setError(null);
     try {
-      const [d, s] = await Promise.all([api.biz.deals(id), api.biz.listing(id)]);
+      const [d, dash] = await Promise.all([api.biz.deals(id), api.biz.dashboard().catch(() => null)]);
       setDeals(d);
-      setStay(s);
-      setDirty(false);
+      setAsked(dash);
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -42,159 +52,181 @@ export default function BizDeals() {
     load();
   }, [load]);
 
-  const change = (kind: DealKind, patch: Partial<Deal>) => {
-    setDeals((all) => (all ? all.map((d) => (d.kind === kind ? { ...d, ...patch } : d)) : all));
-    setDirty(true);
-  };
-  const save = async () => {
-    if (!id || !deals) return;
-    setSaving(true);
+  const send = async (next: Deal[], say?: string) => {
+    if (!id) return;
     try {
-      setDeals(await api.biz.saveDeals(id, deals.map(({ kind, is_on, pct, rule }) => ({ kind, is_on, pct, rule }))));
-      setDirty(false);
-      haptic.success();
-      toast('Deals saved. Travellers see them now.');
+      setDeals(await api.biz.saveDeals(id, next.map(({ kind, is_on, pct, rule }) => ({ kind, is_on, pct, rule }))));
+      if (say) toast(say);
     } catch (e) {
       toast(errorMessage(e), 'error');
-    } finally {
-      setSaving(false);
+      load();
     }
   };
+  // Every change saves by itself: switches at once, − and + shortly after the last tap.
+  const change = (kind: DealKind, patch: Partial<Deal>) => {
+    if (!deals) return;
+    const next = deals.map((d) => (d.kind === kind ? { ...d, ...patch } : d));
+    setDeals(next);
+    if (timer.current) clearTimeout(timer.current);
+    if ('is_on' in patch) send(next, patch.is_on ? 'Deal is on. Travellers see it now.' : 'Deal paused');
+    else timer.current = setTimeout(() => send(next), 700);
+  };
 
-  const base = stay?.rooms.filter((r) => r.is_active !== false).reduce((m, r) => Math.min(m, r.price_cents), Infinity) ?? 0;
-  const best = Math.max(0, ...(deals ?? []).filter((d) => d.is_on).map((d) => d.pct));
-  const on = (deals ?? []).filter((d) => d.is_on);
-  const cur = stay?.currency ?? 'USD';
+  const needs = [...(asked?.fit_needs ?? []).map((n) => ({ ...n, have: true })), ...(asked?.tip_need ? [{ ...asked.tip_need, have: false }] : [])].sort((a, b) => b.travellers - a.travellers);
+  const top = needs[0]?.travellers || 1;
+  const tip = asked?.tip_need;
+  const off = deals?.find((d) => !d.is_on && d.kind !== open);
   const err = listError || error;
 
   return (
-    <Screen bottomSpace={60}>
-      <View style={styles.pad}>
-        <ToolHeader title="Deals" sub="Discounts travellers see on your stay. Turn them on and pick how much." />
-        <ListingPicker listings={listings} id={id} onPick={setId} />
-        {err ? (
-          <ErrorState message={err} onRetry={load} />
-        ) : !deals || !stay ? (
-          <Skeleton style={{ height: 380 }} />
-        ) : (
-          <>
-            <FadeIn style={box}>
-              <T size={12} weight="700" color={C.faint} style={{ letterSpacing: 0.6 }}>
-                WHAT TRAVELLERS SEE
+    <View style={{ flex: 1, backgroundColor: C.page }}>
+      <Screen background={C.page} bottomSpace={110}>
+        <View style={hostPad}>
+          <FadeIn>
+            <BackRow title="Deals" home="/business/menu" />
+          </FadeIn>
+          <FadeIn index={1} style={{ gap: 4 }}>
+            <T size={26} weight="700" style={{ letterSpacing: -0.6, lineHeight: 31 }}>
+              Deals
+            </T>
+            <T size={14} color={C.body} style={{ lineHeight: 20 }}>
+              Fill quiet nights with the right offer. Numbers live in{' '}
+              <T size={14} weight="600" color={C.primary}>
+                Analytics
               </T>
-              <View style={styles.preview}>
-                <LinearGradient colors={['#7DD3FC', '#0EA5E9', '#0369A1']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ height: 90 }} />
-                <View style={{ padding: 12, gap: 8 }}>
-                  <View style={styles.between}>
-                    <T weight="700" lines={1} style={{ flex: 1 }}>
-                      {stay.name}
-                    </T>
-                    {Number.isFinite(base) && base > 0 ? (
-                      <T size={13} color={C.muted}>
-                        {best ? (
-                          <T size={13} color={C.slate} style={{ textDecorationLine: 'line-through' }}>
-                            {cash(base, cur)}{' '}
-                          </T>
-                        ) : null}
-                        <T size={16} weight="700">
-                          {cash(Math.round(base * (1 - best / 100)), cur)}
-                        </T>{' '}
-                        a night
-                      </T>
-                    ) : null}
-                  </View>
-                  <View style={styles.wrap}>
-                    {on.length ? (
-                      on.map((d) => (
-                        <View key={d.kind} style={styles.tag}>
-                          <T size={12} weight="700" color="#14532D">
-                            {label(d)}
-                          </T>
-                        </View>
-                      ))
-                    ) : (
-                      <T size={12} color={C.faint}>
-                        No deals on. Turn one on below.
-                      </T>
-                    )}
-                  </View>
-                </View>
-              </View>
-            </FadeIn>
+              .
+            </T>
+          </FadeIn>
+          <ListingPicker listings={listings} id={id} onPick={setId} />
 
-            {deals.map((d, i) => {
-              const info = INFO[d.kind];
-              return (
-                <FadeIn key={d.kind} index={i + 1} style={box}>
-                  <View style={styles.row}>
-                    <View style={[styles.tile, { backgroundColor: info.tile }]}>
-                      <T size={22}>{info.icon}</T>
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <T weight="700">{info.title}</T>
-                      <T size={13} color={C.muted}>
-                        {info.desc}
-                        {d.used ? ` · used ${d.used}× this month` : ''}
+          {err ? (
+            <ErrorState message={err} onRetry={() => (listError ? reload() : load())} />
+          ) : !deals ? (
+            <Skeleton style={{ height: 380, borderRadius: 14 }} />
+          ) : (
+            <>
+              {needs.length ? (
+                <FadeIn index={2} style={{ gap: 6 }}>
+                  <Label>What travellers ask for</Label>
+                  <HCard style={{ paddingVertical: 8 }}>
+                    {needs.map((n, i) => (
+                      <View key={n.need} style={styles.askRow}>
+                        <T size={13.5} weight={n.have ? '500' : '600'} color={n.have ? C.ink : AMBER} lines={1} style={{ width: 138 }}>
+                          {NEED_LABEL[n.need]}
+                        </T>
+                        <GrowBar share={n.travellers / top} color={n.have ? C.primary : AMBER} delay={300 + i * 50} />
+                        <T size={13} weight="700" style={{ width: 40, textAlign: 'right' }}>
+                          {n.travellers.toLocaleString('en')}
+                        </T>
+                      </View>
+                    ))}
+                  </HCard>
+                  {tip ? (
+                    <View style={styles.tip}>
+                      <T size={13.5} color="#6B3A08" style={{ flex: 1, lineHeight: 19 }}>
+                        <T size={13.5} weight="700" color="#6B3A08">
+                          {tip.travellers.toLocaleString('en')} {tip.travellers === 1 ? 'traveller needs' : 'travellers need'} this: {NEED_LABEL[tip.need].toLowerCase()}.
+                        </T>{' '}
+                        If one of your rooms has it, add it there.
                       </T>
+                      <HButton small title="Add" onPress={() => router.push('/business/listings')} />
                     </View>
-                    <Switch on={d.is_on} onChange={(v) => change(d.kind, { is_on: v })} label={`${info.title} deal`} />
-                  </View>
-                  {d.is_on ? (
-                    <>
-                      <StepRow
-                        label="Discount"
-                        value={`${d.pct}%`}
-                        valueColor={C.green}
-                        onDown={() => change(d.kind, { pct: Math.max(5, d.pct - 5) })}
-                        onUp={() => change(d.kind, { pct: Math.min(50, d.pct + 5) })}
-                      />
-                      <StepRow
-                        label={info.rule}
-                        value={info.unit(d.rule)}
-                        width={80}
-                        onDown={() => change(d.kind, { rule: Math.max(info.min, d.rule - info.step) })}
-                        onUp={() => change(d.kind, { rule: Math.min(info.max, d.rule + info.step) })}
-                      />
-                      {d.kind === 'long_stay' && base > 0 && Number.isFinite(base) ? (
-                        <View style={styles.example}>
-                          <T size={12} color={C.muted}>
-                            A {d.rule}-night stay at {cash(base, cur)} costs {cash(Math.round(base * d.rule * (1 - d.pct / 100)), cur)} instead of{' '}
-                            {cash(base * d.rule, cur)}.
-                          </T>
-                        </View>
-                      ) : null}
-                    </>
                   ) : null}
                 </FadeIn>
-              );
-            })}
+              ) : null}
 
-            <View style={{ gap: 4 }}>
-              {[
-                "Deals don't add up: a guest gets the one biggest discount they qualify for.",
-                "Deals come off the room price, not extras. Romoa's fee is worked out on the price after the deal.",
-                'Bookings already made keep the price they were booked at.',
-              ].map((x) => (
-                <T key={x} size={12} color={C.faint}>
-                  • {x}
+              <FadeIn index={3} style={{ gap: 8 }}>
+                <Label>Deals</Label>
+                <HCard>
+                  {deals.map((d, i) => {
+                    const r = RULE[d.kind];
+                    const opened = open === d.kind;
+                    return (
+                      <View key={d.kind}>
+                        <Line last={i === deals.length - 1 && !opened} style={{ paddingVertical: 13 }}>
+                          <PressableScale
+                            haptic="select"
+                            scaleTo={0.99}
+                            onPress={() => {
+                              smooth();
+                              setOpen(opened ? null : d.kind);
+                            }}
+                            accessibilityRole="button"
+                            accessibilityLabel={`${NAME[d.kind](d)}. Change it`}
+                            outerStyle={{ flex: 1 }}
+                            style={{ gap: 2 }}
+                          >
+                            <T size={15} weight="600">
+                              {NAME[d.kind](d)}
+                            </T>
+                            <T size={12.5} color={INK3}>
+                              {!d.is_on ? `Paused · ${ABOUT[d.kind].toLowerCase()}` : d.used ? `Used by ${d.used} ${d.used === 1 ? 'guest' : 'guests'} this month` : ABOUT[d.kind]}
+                            </T>
+                          </PressableScale>
+                          <HSwitch on={d.is_on} onChange={(v) => change(d.kind, { is_on: v })} label={NAME[d.kind](d)} />
+                        </Line>
+                        {opened ? (
+                          <View style={{ paddingLeft: 12 }}>
+                            <StepLine title="Discount" value={`${d.pct}%`} down={d.pct > 5 ? () => change(d.kind, { pct: d.pct - 5 }) : undefined} up={d.pct < 50 ? () => change(d.kind, { pct: d.pct + 5 }) : undefined} />
+                            <StepLine
+                              title={r.title}
+                              value={r.unit(d.rule)}
+                              last={i === deals.length - 1}
+                              down={d.rule > r.min ? () => change(d.kind, { rule: Math.max(r.min, d.rule - r.step) }) : undefined}
+                              up={d.rule < r.max ? () => change(d.kind, { rule: Math.min(r.max, d.rule + r.step) }) : undefined}
+                            />
+                          </View>
+                        ) : null}
+                      </View>
+                    );
+                  })}
+                </HCard>
+                {off ? (
+                  <HButton
+                    title="Make a new deal"
+                    kind="plain"
+                    icon="add"
+                    onPress={() => {
+                      haptic.select();
+                      smooth();
+                      setOpen(off.kind);
+                      change(off.kind, { is_on: true });
+                    }}
+                  />
+                ) : null}
+                <T size={12.5} color={INK3} style={{ lineHeight: 18 }}>
+                  A guest gets the one biggest discount they qualify for. Extras and bookings already made keep their price.
                 </T>
-              ))}
-            </View>
-            <Button title={dirty ? 'Save deals' : 'Saved'} onPress={save} loading={saving} disabled={!dirty} />
-          </>
-        )}
-      </View>
-    </Screen>
+              </FadeIn>
+
+              <FadeIn index={4}>
+                <PressableScale onPress={() => router.push('/business-tools/updates')} scaleTo={0.985} accessibilityRole="button" style={styles.tell}>
+                  <View style={styles.tile}>
+                    <Ionicons name="megaphone-outline" size={18} color={C.primary} />
+                  </View>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <T size={15} weight="600">
+                      Tell travellers about a deal
+                    </T>
+                    <T size={12.5} color={INK3}>
+                      Post it as an update on your stay page
+                    </T>
+                  </View>
+                  <Ionicons name="chevron-forward" size={17} color={INK3} />
+                </PressableScale>
+              </FadeIn>
+            </>
+          )}
+        </View>
+      </Screen>
+      <HostTabs active="menu" />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  pad: { paddingHorizontal: 20, gap: 16 },
-  preview: { borderRadius: 18, overflow: 'hidden', borderWidth: 1, borderColor: C.line },
-  between: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 },
-  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  tag: { paddingHorizontal: 9, paddingVertical: 5, borderRadius: 9, backgroundColor: C.greenSoft },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  tile: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-  example: { padding: 10, borderRadius: 12, backgroundColor: C.bg },
+  askRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 },
+  tip: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 12, backgroundColor: C.amberSoft },
+  tell: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 14, borderRadius: 14, backgroundColor: C.white, borderWidth: 1, borderColor: C.line },
+  tile: { width: 38, height: 38, borderRadius: 10, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },
 });

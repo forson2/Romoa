@@ -7,6 +7,7 @@ The test database is wiped and rebuilt at the start of the run.
 
 from __future__ import annotations
 
+import base64
 import os
 from datetime import date, timedelta
 
@@ -637,3 +638,59 @@ def test_trip_cost_estimates_and_edits(client, amina):
     assert t["other_cents"] == 40000
     assert client.patch(f"/trips/{t['id']}", json={"other_cents": -1}, headers=amina).status_code == 422
     client.delete(f"/trips/{t['id']}", headers=amina)
+
+
+# ---------- room pages and the booking page in Romoa Host ----------
+@pytest.fixture(scope="session")
+def owner(client):
+    return signin(client, "hosts@demo.romoa.app", "romoa-demo-2026")
+
+
+def _host_listing(client, owner):
+    stays = client.get("/business/listings", headers=owner).json()
+    return next(x["id"] for x in stays if client.get(f"/business/listings/{x['id']}", headers=owner).json()["rooms"])
+
+
+def test_room_page_photos_needs_and_savers(client, owner):
+    lid = _host_listing(client, owner)
+    room = client.get(f"/business/listings/{lid}", headers=owner).json()["rooms"][0]
+    url = f"/business/listings/{lid}/rooms/{room['id']}"
+    r = client.patch(url, headers=owner, json={"description": "Garden side", "amenities": ["wifi", "tv", "wifi"], "needs": ["kids", "pets"]})
+    assert r.status_code == 200, r.text
+    assert r.json()["amenities"] == ["wifi", "tv"]
+    assert "pets" in client.get(f"/business/listings/{lid}", headers=owner).json()["needs_supported"]
+    # No room allows pets any more, so the stay stops saying it does.
+    client.patch(url, headers=owner, json={"needs": ["kids"]})
+    assert "pets" not in client.get(f"/business/listings/{lid}", headers=owner).json()["needs_supported"]
+    assert client.patch(url, headers=owner, json={"amenities": ["rocket"]}).status_code == 422
+    png = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"0" * 40).decode()
+    up = client.post(f"{url}/photo-upload", headers=owner, json={"data": png, "content_type": "image/png"})
+    assert up.status_code == 201, up.text
+    photo = up.json()["photos"][-1]
+    assert client.post(f"{url}/photo-remove", headers=owner, json={"url": photo}).json()["photos"] == []
+    assert client.post(f"{url}/photo-remove", headers=owner, json={"url": photo}).status_code == 404
+    assert isinstance(client.get(f"/business/listings/{lid}/savers", headers=owner).json()["count"], int)
+
+
+def test_room_page_is_private(client, owner, amina):
+    lid = _host_listing(client, owner)
+    room = client.get(f"/business/listings/{lid}", headers=owner).json()["rooms"][0]["id"]
+    assert client.patch(f"/business/listings/{lid}/rooms/{room}", headers=amina, json={"needs": []}).status_code in (403, 404)
+    assert client.get(f"/business/listings/{lid}/savers", headers=amina).status_code in (403, 404)
+
+
+def test_guest_bookings_carry_extras_and_times(client, owner):
+    rows = client.get("/business/bookings", headers=owner).json()
+    assert rows and all("extras" in b and b["check_in_time"] and b["guest_trips"] >= 0 for b in rows)
+    for b in rows:
+        assert sum(x["price_cents"] for x in b["extras"]) == b["extras_cents"]
+
+
+def test_saved_has_photo_and_price_and_taxi_can_be_ticked(client, amina):
+    stay = client.get("/destinations/mombasa/stays", headers=amina).json()[0]
+    client.put(f"/stays/{stay['id']}/save", headers=amina)
+    row = next(r for r in client.get("/me/saved", headers=amina).json() if r["id"] == stay["id"])
+    assert row["from_price_cents"] > 0 and row["currency"] and "photo_url" in row
+    trip = client.post("/trips", headers=amina, json={"destination_slug": "mombasa", "start_date": (date.today() + timedelta(days=10)).isoformat(), "end_date": (date.today() + timedelta(days=12)).isoformat()}).json()
+    r = client.patch(f"/trips/{trip['id']}", headers=amina, json={"checks": ["taxi", "contact"]})
+    assert r.status_code == 200 and "taxi" in r.json()["checks"], r.text

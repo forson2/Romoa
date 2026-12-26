@@ -2,7 +2,7 @@
 // and a white tab bar with icons and labels. Also the waiting counts for the tab badges and small helpers.
 import { Ionicons } from '@expo/vector-icons';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
-import { router, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
   Platform,
@@ -19,31 +19,31 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { api } from './api';
-import { useAuth } from './auth';
 import { type IconName, PressableScale, T, haptic } from './ui';
 
 export const O = {
-  bg: '#F2F6FD',
-  ink: '#0F172A',
-  muted: '#5B6576',
-  faint: '#7A8599',
-  fill: '#F1F5FC',
-  soft: '#E7EDF7',
-  line: '#E7EDF7',
-  blue: '#1769F2',
-  blueDark: '#0F4FC2',
-  blueBg: '#E8F0FE',
-  blueLine: '#B9CBEA',
-  green: '#15803D',
-  greenBg: '#DCFCE7',
-  amber: '#B45309',
-  amberBg: '#FEF3C7',
-  red: '#CC2F25',
-  redBg: '#FDE7E5',
-  grey: '#5B6576',
-  greyBg: '#EEF2F8',
+  bg: '#F3F4F6',
+  ink: '#0F1217',
+  muted: '#474D59',
+  faint: '#646B78',
+  fill: '#F3F4F6',
+  soft: '#E6E8EC',
+  line: '#E2E4E9',
+  // "blue" is Romoa Desk's indigo accent: links, chosen tabs, soft tiles.
+  blue: '#3747B0',
+  blueDark: '#26338A',
+  blueBg: '#ECEEFB',
+  blueLine: '#C9CEEF',
+  green: '#1E7A4C',
+  greenBg: '#E4F3EA',
+  amber: '#8A5000',
+  amberBg: '#FDF1DC',
+  red: '#C0362C',
+  redBg: '#FCEBEA',
+  grey: '#474D59',
+  greyBg: '#EEF0F3',
   white: '#FFFFFF',
-};
+}
 
 export type Tone = 'red' | 'amber' | 'green' | 'blue' | 'grey';
 export const TONE: Record<Tone, [string, string]> = {
@@ -54,15 +54,10 @@ export const TONE: Record<Tone, [string, string]> = {
   grey: [O.grey, O.greyBg],
 };
 
-export const oShadow: ViewStyle = Platform.select<ViewStyle>({
-  ios: { shadowColor: '#1769F2', shadowOpacity: 0.08, shadowRadius: 16, shadowOffset: { width: 0, height: 6 } },
-  default: { elevation: 2 },
-}) as ViewStyle;
+// Romoa Desk is flat: a 1 px line instead of shadows.
+export const oShadow: ViewStyle = { borderWidth: 1, borderColor: '#E2E4E9' };
 
-export const blueShadow: ViewStyle = Platform.select<ViewStyle>({
-  ios: { shadowColor: '#1769F2', shadowOpacity: 0.3, shadowRadius: 14, shadowOffset: { width: 0, height: 8 } },
-  default: { elevation: 5 },
-}) as ViewStyle;
+export const blueShadow: ViewStyle = {};
 
 // ---------- waiting counts ----------
 interface Counts {
@@ -129,50 +124,30 @@ function RoundIcon({ icon, label, onPress, dot }: { icon: IconName; label: strin
 }
 
 /** Main-tab header: the Romoa mark, bell and avatar, then a big bold title. */
-export function AdminTop({ title, sub }: { title?: string; sub?: string }) {
+/** Romoa Desk page top, as on the boards: the dark LIVE strip, a small label, then the title. */
+export function AdminTop({ title, sub, kicker = 'ROMOA DESK' }: { title?: string; sub?: string; kicker?: string }) {
   const insets = useSafeAreaInsets();
-  const { user } = useAuth();
-  const counts = useAdminCounts();
   return (
-    <View style={{ paddingTop: insets.top + 14, paddingHorizontal: 20, gap: 18 }}>
-      <View style={styles.topRow}>
-        <View style={styles.logo}>
-          <T size={22} weight="700" color={O.white} style={{ fontWeight: '800' }}>
-            R
-          </T>
-        </View>
-        <View style={{ flex: 1 }}>
-          <T size={20} weight="700" style={{ fontWeight: '800', letterSpacing: -0.4 }}>
-            Romoa
-          </T>
-          <T size={13} color={O.muted}>
-            Admin control centre
-          </T>
-        </View>
-        <RoundIcon
-          icon="notifications-outline"
-          label="What admins did"
-          dot={counts.reports + counts.disputes > 0}
-          onPress={() => router.push('/admin/activity' as never)}
-        />
-        <PressableScale
-          onPress={() => router.navigate('/admin/more' as never)}
-          accessibilityRole="button"
-          accessibilityLabel="Your admin account"
-          style={[styles.avatar, oShadow]}
-        >
-          <T size={16} weight="700" color={O.white} style={{ fontWeight: '800' }}>
-            {(user?.full_name ?? 'A').slice(0, 1).toUpperCase()}
-          </T>
-        </PressableScale>
+    <View>
+      <View style={[styles.strip, { paddingTop: insets.top, height: insets.top + 30 }]}>
+        <View style={styles.liveDot} />
+        <T size={11} color="#C9CED6" style={{ letterSpacing: 0.2 }}>
+          LIVE · production
+        </T>
+        <T size={11} color="#8B92A0" style={{ marginLeft: 'auto' }}>
+          test payments off
+        </T>
       </View>
       {title ? (
-        <View style={{ gap: 4 }}>
-          <T size={30} weight="700" style={styles.h1}>
+        <View style={{ paddingHorizontal: 20, paddingTop: 20, gap: 4 }}>
+          <T size={11} weight="500" color="#727985" style={{ letterSpacing: 1.2 }}>
+            {kicker}
+          </T>
+          <T size={27} weight="600" style={{ letterSpacing: -0.6, lineHeight: 31 }}>
             {title}
           </T>
           {sub ? (
-            <T size={14} color={O.muted}>
+            <T size={14} color={O.muted} style={{ lineHeight: 20 }}>
               {sub}
             </T>
           ) : null}
@@ -238,7 +213,7 @@ export function AdminTabBar({
     <View style={[styles.bar, { paddingBottom: Math.max(insets.bottom, 10) }]}>
       {(Object.entries(tabs) as [string, AdminTab][]).map(([name, meta]) => {
         const focused = on === name;
-        const color = focused ? O.blue : O.muted;
+        const color = focused ? O.ink : O.faint;
         const n = badges[name] ?? 0;
         return (
           <Pressable
@@ -378,7 +353,7 @@ export function Pill({ label, on, onPress, small }: { label: string; on: boolean
 
 type BtnTone = 'blue' | 'white' | 'soft' | 'green' | 'red' | 'redSoft' | 'greenSoft';
 const BTN: Record<BtnTone, { bg: string; ink: string }> = {
-  blue: { bg: O.blue, ink: O.white },
+  blue: { bg: O.ink, ink: O.white },
   white: { bg: O.white, ink: O.ink },
   soft: { bg: O.blueBg, ink: O.blue },
   green: { bg: O.green, ink: O.white },
@@ -553,8 +528,10 @@ export function SmallButton({
 }
 
 const styles = StyleSheet.create({
+  strip: { backgroundColor: '#0F1217', paddingHorizontal: 20, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#3DD68C' },
   topRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  logo: { width: 46, height: 46, borderRadius: 15, backgroundColor: O.blue, alignItems: 'center', justifyContent: 'center' },
+  logo: { width: 40, height: 40, borderRadius: 10, backgroundColor: O.ink, alignItems: 'center', justifyContent: 'center' },
   round: { width: 46, height: 46, borderRadius: 23, backgroundColor: O.white, alignItems: 'center', justifyContent: 'center' },
   dot: { position: 'absolute', top: 11, right: 12, width: 9, height: 9, borderRadius: 5, backgroundColor: O.red, borderWidth: 2, borderColor: O.white },
   avatar: {
@@ -599,13 +576,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  card: { borderRadius: 22, backgroundColor: O.white },
+  card: { borderRadius: 12, backgroundColor: O.white },
   titleRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
-  seg: { flexDirection: 'row', gap: 4, padding: 4, borderRadius: 999, backgroundColor: O.blueBg },
-  segItem: { flex: 1, minHeight: 40, borderRadius: 999, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
+  seg: { flexDirection: 'row', gap: 4, padding: 4, borderRadius: 10, backgroundColor: '#E6E8EC' },
+  segItem: { flex: 1, minHeight: 38, borderRadius: 8, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
   segOn: { backgroundColor: O.white },
-  pill: { minHeight: 38, paddingHorizontal: 16, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
-  btn: { borderRadius: 999, paddingHorizontal: 18, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' },
+  pill: { minHeight: 36, paddingHorizontal: 14, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  btn: { borderRadius: 10, paddingHorizontal: 18, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' },
   input: {
     minHeight: 50,
     borderRadius: 14,

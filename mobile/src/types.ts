@@ -247,7 +247,7 @@ export interface Comment {
 }
 
 export type PlanKind = 'own' | 'stay' | 'service' | 'photo' | 'quiet' | 'todo';
-export type CheckKey = 'paid' | 'guide' | 'contact' | 'invite' | 'pack' | 'offline';
+export type CheckKey = 'paid' | 'guide' | 'contact' | 'invite' | 'pack' | 'offline' | 'taxi';
 
 export interface PlanItem {
   id: number;
@@ -326,7 +326,12 @@ export interface Room {
   units: number;
   price_cents: number;
   is_active: boolean;
+  photos?: string[];
+  amenities?: RoomAmenity[];
+  needs?: Need[];
 }
+
+export type RoomAmenity = 'wifi' | 'ac' | 'cot' | 'kitchen' | 'balcony' | 'tv' | 'desk' | 'bath';
 
 export interface Extra {
   id: string;
@@ -466,6 +471,10 @@ export interface SavedItem {
   rating: number | null;
   destination_slug: string | null;
   business_kind: BusinessKind | null;
+  photo_url?: string;
+  /** Cheapest room a night, or the service's price. */
+  from_price_cents?: number | null;
+  currency?: string;
 }
 
 export type Mood = '' | 'amazing' | 'happy' | 'calm' | 'tired' | 'mixed';
@@ -573,6 +582,12 @@ export interface GuestBooking extends Booking {
   last_message_at: string | null;
   /** The guest reported a problem with this booking. */
   dispute_status?: 'open' | 'answered' | 'decided' | 'withdrawn' | null;
+  extras?: { name: string; price_cents: number }[];
+  check_in_time?: string | null;
+  check_out_time?: string | null;
+  /** Stays this guest finished with Romoa. */
+  guest_trips?: number;
+  guest_verified?: boolean;
 }
 
 export interface ChatMessage {
@@ -648,6 +663,7 @@ export interface TodayRow {
 }
 
 export interface Dashboard {
+  tonight?: { rooms: number; booked: number; arriving: number; leaving: number; earned_today_cents: number };
   stats: {
     bookings_month: number;
     earned_month_cents: number;

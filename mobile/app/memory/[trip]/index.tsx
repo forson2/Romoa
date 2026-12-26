@@ -9,7 +9,7 @@ import { dateRange } from '../../../src/kit';
 import { dayTitle } from '../../../src/plan';
 import { useTrips } from '../../../src/trips';
 import type { Memory, TripDetail } from '../../../src/types';
-import { BottomBar, Button, C, ErrorState, FadeIn, H1, Loading, PressableScale, RoundButton, Screen, T, haptic, useToast } from '../../../src/ui';
+import { BottomBar, Button, C, ErrorState, FadeIn, Loading, PressableScale, RoundButton, Screen, T, haptic, useToast } from '../../../src/ui';
 import { useAsync } from '../../../src/useAsync';
 
 /** After the trip: go through each day, then save the whole trip to Memories. */
@@ -38,6 +38,9 @@ export default function SaveTrip() {
   const byDay = new Map(memories.map((m) => [m.day, m]));
   const filled = memories.filter((m) => m.photos.length || m.story.trim()).length;
   const saved = !!trip.memory_saved_at;
+  const doneCount = trip.items.filter((i) => i.done).length;
+  const photos = memories.flatMap((m) => m.photos.map((p) => ({ ...p, day: m.day })));
+  const moments = trip.items.filter((i) => i.done).sort((a, b) => a.day - b.day || a.at.localeCompare(b.at));
 
   const save = async () => {
     setSaving(true);
@@ -63,33 +66,108 @@ export default function SaveTrip() {
     <View style={{ flex: 1, backgroundColor: C.page }}>
       <Screen background={C.page} bottomSpace={150}>
         <View style={styles.pad}>
-          <FadeIn style={{ gap: 12 }}>
+          <FadeIn style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
             <RoundButton icon="chevron-back" label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
-            <T size={12} weight="700" color={C.faint} style={{ letterSpacing: 1 }}>
-              YOUR TRIP IS OVER
+            <T size={15} weight="700">
+              Save your trip
             </T>
-            <H1>Save your trip</H1>
-            <T color={C.muted} style={{ marginTop: -6 }}>
-              {[trip.destination.name, trip.start_date && trip.end_date ? dateRange(trip.start_date, trip.end_date) : null, `${trip.day_count} days`].filter(Boolean).join(' · ')}
+            <View style={{ width: 44 }} />
+          </FadeIn>
+
+          <FadeIn index={1} style={styles.hero}>
+            <T size={12} weight="700" color="#7A4B00" style={{ letterSpacing: 1.4 }}>
+              {saved ? 'SAVED TO YOUR MEMORIES' : `TRIP COMPLETE · ${trip.day_count} ${trip.day_count === 1 ? 'DAY' : 'DAYS'} · ${doneCount} OF ${trip.items.length} DONE`}
+            </T>
+            <T size={24} weight="800" style={{ lineHeight: 29, letterSpacing: -0.5 }}>
+              {[trip.destination.name, trip.start_date && trip.end_date ? dateRange(trip.start_date, trip.end_date) : null].filter(Boolean).join(' · ')}
+            </T>
+            <T size={13} color="#33415C" style={{ lineHeight: 19 }}>
+              {saved ? 'This trip is in Memories. Add more to any day whenever you like.' : 'Your trip is over. Save it with photos and a few words, so you can look back on it any time.'}
             </T>
           </FadeIn>
 
-          {saved ? (
-            <FadeIn style={styles.savedNote}>
-              <Ionicons name="checkmark-circle" size={20} color={C.green} />
-              <T size={14} color="#14532D" style={{ flex: 1 }}>
-                This trip is in Memories. Add more to any day whenever you like.
+          <FadeIn index={2} style={{ gap: 10 }}>
+            <View style={styles.between}>
+              <T size={20} weight="800" style={{ letterSpacing: -0.4 }}>
+                Photos
               </T>
-            </FadeIn>
-          ) : (
-            <FadeIn style={styles.hint}>
-              <T size={14} color={C.body} style={{ lineHeight: 20 }}>
-                Add photos and a few words to the days you want to remember, then save the whole trip at once.
+              <T size={13} color={C.body}>
+                {photos.length} {photos.length === 1 ? 'photo' : 'photos'}
               </T>
-            </FadeIn>
-          )}
+            </View>
+            <View style={styles.grid}>
+              {photos.slice(0, 8).map((p) => (
+                <PressableScale key={p.id} onPress={() => router.push({ pathname: '/memory/[trip]/[day]', params: { trip: trip.id, day: String(p.day) } })} outerStyle={styles.cellOuter} style={styles.cell}>
+                  <Image source={{ uri: mediaUrl(p.url) }} style={StyleSheet.absoluteFill} />
+                  <View style={styles.cellTag}>
+                    <T size={10} weight="700" color={C.white}>
+                      Day {p.day + 1}
+                    </T>
+                  </View>
+                  {p.is_cover ? (
+                    <View style={styles.coverTag}>
+                      <T size={10} weight="800" color={C.ink}>
+                        Cover
+                      </T>
+                    </View>
+                  ) : null}
+                </PressableScale>
+              ))}
+              <PressableScale
+                onPress={() => router.push({ pathname: '/memory/[trip]/[day]', params: { trip: trip.id, day: '0' } })}
+                accessibilityRole="button"
+                accessibilityLabel="Add photos"
+                outerStyle={styles.cellOuter}
+                style={[styles.cell, styles.addCell]}
+              >
+                <Ionicons name="camera-outline" size={22} color={C.primary} />
+                <T size={12} weight="700" color={C.primary}>
+                  Add photos
+                </T>
+              </PressableScale>
+            </View>
+          </FadeIn>
 
-          <FadeIn index={1} style={{ gap: 8 }}>
+          {moments.length ? (
+            <FadeIn index={3} style={{ gap: 10 }}>
+              <View style={{ gap: 2 }}>
+                <T size={20} weight="800" style={{ letterSpacing: -0.4 }}>
+                  Moments from your trip
+                </T>
+                <T size={13} color={C.body}>
+                  Add a note or a photo to any plan you did
+                </T>
+              </View>
+              {moments.slice(0, 8).map((it) => (
+                <PressableScale key={it.id} onPress={() => router.push({ pathname: '/memory/[trip]/[day]', params: { trip: trip.id, day: String(it.day) } })} style={styles.moment}>
+                  <View style={styles.momentTick}>
+                    <Ionicons name="checkmark" size={14} color={C.white} />
+                  </View>
+                  <View style={{ width: 48, gap: 1 }}>
+                    <T size={11} weight="700" color={C.faint}>
+                      Day {it.day + 1}
+                    </T>
+                    <T size={13} weight="700">
+                      {it.at.slice(0, 5)}
+                    </T>
+                  </View>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <T size={14} weight="700" lines={1}>
+                      {it.title}
+                    </T>
+                    <T size={12} color={it.memory_note ? C.green : C.faint} lines={1}>
+                      {it.memory_note || 'No note yet'}
+                    </T>
+                  </View>
+                  <T size={13} weight="700" color={C.primary}>
+                    {it.memory_note ? 'Edit' : 'Add'}
+                  </T>
+                </PressableScale>
+              ))}
+            </FadeIn>
+          ) : null}
+
+          <FadeIn index={4} style={{ gap: 8 }}>
             <View style={styles.between}>
               <T size={12} weight="700" color={C.faint} style={{ letterSpacing: 1 }}>
                 DAY BY DAY
@@ -160,6 +238,15 @@ export default function SaveTrip() {
 
 const styles = StyleSheet.create({
   pad: { paddingHorizontal: 20, gap: 20 },
+  hero: { padding: 18, borderRadius: 16, backgroundColor: '#FFF4CC', borderWidth: 1, borderColor: '#FFD966', gap: 6 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  cellOuter: { width: '31.5%' },
+  cell: { width: '100%', aspectRatio: 1, borderRadius: 16, overflow: 'hidden', backgroundColor: C.soft },
+  addCell: { backgroundColor: C.white, borderWidth: 1.5, borderStyle: 'dashed', borderColor: C.slate, alignItems: 'center', justifyContent: 'center', gap: 4 },
+  cellTag: { position: 'absolute', left: 6, bottom: 6, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 7, backgroundColor: 'rgba(15,23,42,0.5)' },
+  coverTag: { position: 'absolute', top: 6, left: 6, paddingHorizontal: 6, height: 22, justifyContent: 'center', borderRadius: 7, backgroundColor: '#FFFFFF' },
+  moment: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 18, backgroundColor: C.white, borderWidth: 1, borderColor: C.line },
+  momentTick: { width: 24, height: 24, borderRadius: 8, backgroundColor: C.green, alignItems: 'center', justifyContent: 'center' },
   between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   hint: { padding: 14, borderRadius: 16, backgroundColor: C.white, borderWidth: 1, borderColor: C.line },
   savedNote: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, borderRadius: 16, backgroundColor: C.greenSoft },

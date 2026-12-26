@@ -114,7 +114,7 @@ function Planning() {
   return (
     <Animated.View style={{ opacity: v.interpolate({ inputRange: [0, 1], outputRange: [0.55, 1] }), transform: [{ scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.98, 1] }) }] }}>
       <Card style={{ padding: 28, alignItems: 'center', gap: 10 }}>
-        <T size={34}>✨</T>
+        <Ionicons name="calendar-outline" size={30} color={C.primary} />
         <T size={18} weight="700">
           Planning your days…
         </T>
@@ -334,16 +334,16 @@ export default function PlanForMe() {
     <View style={{ flex: 1, backgroundColor: C.page }}>
       <Screen background={C.page} bottomSpace={130}>
         <View style={styles.pad}>
-          <FadeIn style={{ gap: 14 }}>
+          <FadeIn style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
             <RoundButton icon="chevron-back" label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
-            <H1>✨ Plan for me</H1>
-            <T color={C.muted} style={{ marginTop: -10 }}>
-              Pick where and when. Romoa plans every day, then you change what you like.
+            <T size={17} weight="800">
+              Plan for me
             </T>
+            <View style={{ width: 44 }} />
           </FadeIn>
 
           <FadeIn index={1} style={{ gap: 10 }}>
-            <Step n={1} title="Where to?" />
+            <Step n={1} title="Where?" />
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.bleed} contentContainerStyle={styles.chips}>
               {(places.data ?? []).map((p) => (
                 <Chip key={p.slug} label={p.name} on={p.slug === slug} tone="blue" onPress={() => setSlug(p.slug)} />
@@ -379,12 +379,12 @@ export default function PlanForMe() {
           </FadeIn>
 
           <FadeIn index={3} style={{ gap: 10 }}>
-            <Step n={3} title="What do you enjoy?" />
+            <Step n={3} title="What do you like?" />
             <View style={styles.wrap}>
               {LIKES.map((l) => (
                 <Chip
                   key={l.key}
-                  label={`${l.emoji} ${l.label}`}
+                  label={l.label}
                   on={likes.includes(l.key)}
                   onPress={() => setLikes((v) => (v.includes(l.key) ? v.filter((k) => k !== l.key) : [...v, l.key]))}
                 />
@@ -393,7 +393,9 @@ export default function PlanForMe() {
           </FadeIn>
 
           <FadeIn index={4} style={{ gap: 10 }}>
-            <Step n={4} title="How full should days be?" />
+            <T size={14} weight="700">
+              How full should the days be?
+            </T>
             <Segmented<Pace>
               value={pace}
               onChange={setPace}
@@ -406,7 +408,7 @@ export default function PlanForMe() {
             <TextInput
               value={prompt}
               onChangeText={setPrompt}
-              placeholder="Anything else? e.g. a boat trip, quiet evenings"
+              placeholder="Anything else? e.g. one rest day, sunset photos, no early mornings"
               placeholderTextColor={C.slate}
               style={styles.field}
               maxLength={300}
@@ -439,7 +441,7 @@ function Step({ n, title, right }: { n: number; title: string; right?: ReactNode
           {n}
         </T>
       </View>
-      <T size={17} weight="700" style={{ flex: 1 }}>
+      <T size={17} weight="800" style={{ flex: 1 }}>
         {title}
       </T>
       {right}
@@ -490,7 +492,7 @@ const styles = StyleSheet.create({
   chips: { paddingHorizontal: 20, gap: 8 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   step: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  stepNum: { width: 24, height: 24, borderRadius: 12, backgroundColor: C.primary, alignItems: 'center', justifyContent: 'center' },
+  stepNum: { width: 24, height: 24, borderRadius: 12, backgroundColor: C.ink, alignItems: 'center', justifyContent: 'center' },
   monthRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   monthBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: C.bg, alignItems: 'center', justifyContent: 'center' },
   grid: { flexDirection: 'row', flexWrap: 'wrap' },

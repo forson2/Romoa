@@ -11,7 +11,7 @@ import { useAuth } from '../../src/auth';
 import { money } from '../../src/format';
 import { SPOT, type SpotKind, haversine, km, serviceMeta, shadowCard, shadowSoft } from '../../src/kit';
 import { PlanSheet, defaultTime, useAddToPlan } from '../../src/plan';
-import { useTrips } from '../../src/trips';
+import { todayIndex, useTrips } from '../../src/trips';
 import type { DestinationCard, MapData } from '../../src/types';
 import { C, Chip, type IconName, PressableScale, T, haptic, smooth, useToast } from '../../src/ui';
 import { useAsync } from '../../src/useAsync';
@@ -59,7 +59,7 @@ function pinsFrom(data: MapData): Pin[] {
       color: SPOT.stay.color,
       name: s.name,
       short: s.name.split(' ').slice(0, 2).join(' '),
-      extra: [s.fit != null ? `${s.fit} fit` : null, `${money(s.from_price_cents, s.currency)} / night`, s.rating != null ? `★ ${s.rating}` : null].filter(Boolean).join(' · '),
+      extra: [s.fit != null ? `${s.fit} fit` : null, `${money(s.from_price_cents, s.currency)} / night`, s.rating != null ? ` ${s.rating}` : null].filter(Boolean).join(' · '),
       lat: s.lat,
       lng: s.lng,
       link: `/stay/${s.id}`,
@@ -146,6 +146,13 @@ export default function MapScreen() {
   const [tracks, setTracks] = useState(true);
   const [choosing, setChoosing] = useState(false);
   const pendingFocus = useRef<string | null>(params.focus ?? null);
+  // Today's plan, when you are on a trip to the place shown.
+  const tDay = current ? todayIndex(current) : null;
+  const todayStops = current && tDay != null && (!slug || slug === current.destination.slug) ? current.items.filter((i) => i.day === tDay).sort((a, b) => a.at.localeCompare(b.at)) : [];
+  const routeKm = todayStops.reduce((sum, it, i) => {
+    const prev = todayStops[i - 1];
+    return prev && prev.lat != null && prev.lng != null && it.lat != null && it.lng != null ? sum + haversine({ lat: prev.lat, lng: prev.lng }, { lat: it.lat, lng: it.lng }) : sum;
+  }, 0);
 
   // Which destination: the one asked for, else your current trip's, else the top trending one.
   useEffect(() => {
@@ -476,10 +483,10 @@ export default function MapScreen() {
             haptic="select"
             accessibilityRole="switch"
             accessibilityState={{ checked: near }}
-            style={[styles.tool, shadowSoft, near ? { backgroundColor: C.primary } : null]}
+            style={[styles.tool, shadowSoft, near ? { backgroundColor: C.ink } : null]}
           >
-            <Ionicons name="navigate" size={15} color={near ? C.white : C.primary} />
-            <T size={13} weight="700" color={near ? C.white : C.primary}>
+            <Ionicons name="navigate-outline" size={15} color={near ? C.white : C.ink} />
+            <T size={13} weight="700" color={near ? C.white : C.ink}>
               Near me
             </T>
           </PressableScale>
@@ -512,11 +519,13 @@ export default function MapScreen() {
             haptic="select"
             accessibilityRole="button"
             accessibilityLabel="Show where I am"
-            style={[styles.tool, shadowSoft, { paddingHorizontal: 0, width: 40, justifyContent: 'center' }]}
+            style={[styles.tool, shadowSoft]}
           >
-            <Ionicons name="locate" size={18} color={C.primary} />
+            <Ionicons name="locate-outline" size={16} color={C.ink} />
+            <T size={13} weight="700">
+              My location
+            </T>
           </PressableScale>
-          <View style={{ flex: 1 }} />
           <PressableScale
             haptic="firm"
             onPress={() => router.push({ pathname: '/safety', params: slug ? { place: slug } : {} })}
@@ -709,6 +718,66 @@ export default function MapScreen() {
         </View>
         {!measure ? (
           <ScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 140, gap: 14 }} showsVerticalScrollIndicator={false}>
+            {todayStops.length ? (
+              <View style={styles.route}>
+                <View style={styles.between}>
+                  <View style={{ flex: 1, gap: 1 }}>
+                    <T size={18} weight="800" style={{ letterSpacing: -0.3 }}>
+                      Today's route
+                    </T>
+                    <T size={13} color={C.muted}>
+                      {todayStops.length} {todayStops.length === 1 ? 'stop' : 'stops'}
+                      {routeKm > 0 ? ` · ${routeKm.toFixed(1)} km in all` : ''}
+                    </T>
+                  </View>
+                  <PressableScale onPress={() => router.navigate('/profile')} accessibilityRole="link">
+                    <T size={13} weight="700" color={C.primary}>
+                      Edit plan
+                    </T>
+                  </PressableScale>
+                </View>
+                {todayStops.map((it, i) => {
+                  const prev = todayStops[i - 1];
+                  const k = prev && prev.lat != null && prev.lng != null && it.lat != null && it.lng != null ? haversine({ lat: prev.lat, lng: prev.lng }, { lat: it.lat, lng: it.lng }) : null;
+                  return (
+                    <View key={it.id}>
+                      {i > 0 ? (
+                        <View style={styles.gap}>
+                          <View style={styles.gapLine} />
+                          <T size={12} weight="600" color={C.faint}>
+                            {k != null ? `${Math.max(1, Math.round(k * 3))} min by car · ${k.toFixed(1)} km` : 'Then'}
+                          </T>
+                        </View>
+                      ) : null}
+                      <PressableScale
+                        onPress={() => it.lat != null && it.lng != null && map.current?.animateToRegion({ latitude: it.lat, longitude: it.lng, latitudeDelta: 0.02, longitudeDelta: 0.02 }, 400)}
+                        style={styles.stop}
+                      >
+                        <View style={[styles.stopNum, { backgroundColor: it.done ? C.green : C.primary }]}>
+                          <T size={12} weight="800" color={C.white}>
+                            {i + 1}
+                          </T>
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <T size={14} weight="700" color={it.done ? C.faint : C.ink} style={{ textDecorationLine: it.done ? 'line-through' : 'none' }}>
+                            {it.title}
+                          </T>
+                          <T size={12} color={C.faint}>
+                            {it.at.slice(0, 5)}
+                            {it.note ? ` · ${it.note}` : ''}
+                          </T>
+                        </View>
+                        {it.done ? (
+                          <T size={12} weight="700" color={C.green}>
+                            Done
+                          </T>
+                        ) : null}
+                      </PressableScale>
+                    </View>
+                  );
+                })}
+              </View>
+            ) : null}
             {groups.length === 0 && !data.loading ? (
               <T size={14} color={C.muted}>
                 {near ? 'Nothing this close yet. Try a bigger circle.' : q ? `Nothing called “${query.trim()}” here.` : 'Nothing to show here yet.'}
@@ -789,13 +858,18 @@ export default function MapScreen() {
 }
 
 const styles = StyleSheet.create({
+  route: { padding: 14, borderRadius: 18, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, gap: 6 },
+  gap: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 13, paddingVertical: 2 },
+  gapLine: { width: 2, height: 22, borderRadius: 1, backgroundColor: '#93C5FD' },
+  stop: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 6 },
+  stopNum: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   top: { position: 'absolute', left: 0, right: 0, top: 0, gap: 10 },
   searchRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 16 },
   where: { height: 48, paddingHorizontal: 12, borderRadius: 16, backgroundColor: C.white, flexDirection: 'row', alignItems: 'center', gap: 5, maxWidth: 150 },
   search: { flex: 1, height: 48, borderRadius: 16, backgroundColor: C.white, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, gap: 6 },
   searchInput: { flex: 1, fontSize: 14, color: C.ink, paddingVertical: 0 },
-  tools: { flexDirection: 'row', gap: 8, paddingHorizontal: 16 },
-  tool: { height: 36, paddingHorizontal: 12, borderRadius: 18, backgroundColor: C.white, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  tools: { alignSelf: 'flex-end', alignItems: 'flex-end', gap: 8, paddingRight: 16, marginTop: 6 },
+  tool: { height: 44, paddingHorizontal: 14, borderRadius: 14, backgroundColor: C.white, flexDirection: 'row', alignItems: 'center', gap: 6 },
   pin: { width: 34, height: 34, borderRadius: 17, borderWidth: 2.5, alignItems: 'center', justifyContent: 'center' },
   pinBig: { width: 42, height: 42, borderRadius: 21, borderWidth: 3 },
   pinLabel: { marginBottom: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, backgroundColor: C.white, maxWidth: 140 },

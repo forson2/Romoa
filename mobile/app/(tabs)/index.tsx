@@ -1,21 +1,22 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
-import { LinearGradient } from 'expo-linear-gradient';
+import { LinearGradient } from '../../src/Gradient';
+import { LinearGradient as RealGradient } from 'expo-linear-gradient';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, Image, Linking, Platform, RefreshControl, ScrollView, StyleSheet, TextInput, View, type ViewStyle } from 'react-native';
+import { Animated, Image, Linking, RefreshControl, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AlertBanner } from '../../src/ComingSoon';
 import { api, errorMessage, mediaUrl } from '../../src/api';
 import { useAuth } from '../../src/auth';
 import { addDays, dayName, hhmm, isoDate, money, parseDate, shortDate } from '../../src/format';
-import { SectionHead, countLabel, dateRange, daysUntil, gradientFor, haversine, serviceMeta, shadowBlue, shadowCard, shadowSoft, soonLabel } from '../../src/kit';
-import { checklist, todayIndex, useTrips } from '../../src/trips';
-import type { Booking, DestinationCard, Interest, PlanItem, SavedItem, Trip, TripDetail } from '../../src/types';
+import { SectionHead, dateRange, daysUntil, haversine, shadowCard, shadowSoft, soonLabel } from '../../src/kit';
+import { checklist, nextTrip, todayIndex, useTrips } from '../../src/trips';
+import type { Booking, BusinessKind, CancelPolicy, DestinationCard, Interest, PlanItem, SavedItem, Trip, TripDetail } from '../../src/types';
 import { C, FadeIn, haptic, type IconName, Nudge, PressableScale, Skeleton, smooth, T, useToast } from '../../src/ui';
 import { useAsync } from '../../src/useAsync';
-import { type DayWeather, forecast } from '../../src/weather';
+import { type DayWeather, forecast, tempsNow } from '../../src/weather';
 
 // ---------- small helpers ----------
 
@@ -25,6 +26,13 @@ function greeting(): string {
 }
 
 const CARD_W = 236;
+// The trending card colours from the Home board, when a place has no photo yet.
+const TREND_GRADS: [string, string, string][] = [
+  ['#7DD3FC', '#0EA5E9', '#1D4ED8'],
+  ['#99F6E4', '#14B8A6', '#0F766E'],
+  ['#FBCFE8', '#F472B6', '#9D174D'],
+  ['#FDE68A', '#F59E0B', '#B45309'],
+];
 const CARD_GAP = 14;
 const LIVE = (b: Booking) => !['cancelled', 'refunded', 'expired'].includes(b.status);
 const PAID = (b: Booking) => ['held', 'checked_in', 'completed'].includes(b.status);
@@ -33,9 +41,8 @@ const PAID = (b: Booking) => ['held', 'checked_in', 'completed'].includes(b.stat
 const TRENDING_ON_HOME = 8;
 
 const TREND_CHIPS: { key: 'trend' | 'you' | 'top' | Interest; label: string }[] = [
-  { key: 'trend', label: '🔥 Trending' },
   { key: 'you', label: 'For you' },
-  { key: 'top', label: '★ Top rated' },
+  { key: 'top', label: 'Top rated' },
   { key: 'beach', label: 'Beaches' },
   { key: 'nature', label: 'Nature' },
   { key: 'culture', label: 'Culture' },
@@ -51,7 +58,7 @@ function Pill({ label, on, onPress, small }: { label: string; on: boolean; onPre
       accessibilityState={{ selected: on }}
       style={[small ? styles.pillSmall : styles.pill, on ? (small ? styles.pillDark : styles.pillOn) : null]}
     >
-      <T size={small ? 13 : 14} weight={on ? '700' : '600'} color={on ? C.white : C.ink}>
+      <T size={small ? 13 : 14} weight={small && !on ? '600' : '700'} color={on ? C.white : C.ink}>
         {label}
       </T>
     </PressableScale>
@@ -66,7 +73,7 @@ function Check({ on }: { on: boolean }) {
   return (
     <View style={[styles.box, on ? styles.boxOn : null]}>
       <Animated.View style={{ transform: [{ scale: v }], opacity: v }}>
-        <Ionicons name="checkmark" size={15} color={C.white} />
+        <Ionicons name="checkmark" size={14} color={C.white} />
       </Animated.View>
     </View>
   );
@@ -74,107 +81,116 @@ function Check({ on }: { on: boolean }) {
 
 // ---------- the top card ----------
 
-function TripCard({ trip }: { trip: TripDetail }) {
+/** Can this stay still be cancelled for free? */
+function freeCancel(policy: CancelPolicy | undefined, checkIn: string): boolean {
+  const days = policy === 'free_3_days' ? 3 : policy === 'free_7_days' ? 7 : null;
+  return days != null && daysUntil(checkIn) >= days;
+}
+
+function TripCard({ trip, policy }: { trip: TripDetail; policy?: CancelPolicy }) {
   const stay = trip.bookings.find(LIVE);
   const paid = trip.bookings.some(PAID);
   const days = trip.start_date ? daysUntil(trip.start_date) : null;
-  const when = days == null ? 'No dates yet' : days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : `in ${days} days`;
-  const people = `${trip.adults} ${trip.adults === 1 ? 'adult' : 'adults'}${trip.kids ? `, ${trip.kids} ${trip.kids === 1 ? 'kid' : 'kids'}` : ''}`;
+  const when = days == null ? 'NO DATES YET' : days === 0 ? 'TODAY' : days === 1 ? 'TOMORROW' : `IN ${days} DAYS`;
   return (
-    <PressableScale onPress={() => router.navigate('/profile')} scaleTo={0.98} accessibilityRole="button" style={{ marginHorizontal: 24 }}>
-      <LinearGradient colors={['#1D4ED8', '#2563EB', '#38BDF8']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.trip, shadowBlue]}>
-        <View style={styles.tripCircle} />
-        <View style={styles.between}>
-          <T size={12} weight="700" color="rgba(255,255,255,0.85)" style={{ letterSpacing: 0.6 }}>
-            YOUR NEXT TRIP
-          </T>
-          <View style={styles.tripWhen}>
-            <T size={12} weight="700" color={C.white}>
-              {when}
-            </T>
-          </View>
+    <YellowCard
+      label={`YOUR NEXT TRIP · ${when}`}
+      title={stay?.business_name ?? trip.destination.name}
+      sub={[trip.destination.name, trip.start_date && trip.end_date ? dateRange(trip.start_date, trip.end_date) : `${trip.day_count} days`].join(' · ')}
+      status={!stay ? 'No stay booked yet' : paid ? (freeCancel(policy, stay.check_in) ? 'Paid · free cancellation' : 'Paid · room held for you') : 'Waiting for payment'}
+      ok={paid}
+      onView={() => router.navigate('/profile')}
+      onMap={() => router.navigate({ pathname: '/map', params: { dest: trip.destination.slug } })}
+    />
+  );
+}
+
+/** The yellow "next trip" card from the Home board. */
+function YellowCard({ label, title, sub, status, ok, onView, onMap }: { label: string; title: string; sub: string; status: string; ok: boolean; onView: () => void; onMap: () => void }) {
+  return (
+    <View style={[styles.yellow, { marginHorizontal: 24 }]} accessibilityLabel={`${label}. ${title}, ${sub}. ${status}`}>
+      <T size={12} weight="700" color="#7A4B00" style={{ letterSpacing: 1.4 }}>
+        {label}
+      </T>
+      <View style={{ gap: 2 }}>
+        <T size={15} weight="700" color="#0B1B3A">
+          {title}
+        </T>
+        <T size={13} color="#33415C">
+          {sub}
+        </T>
+      </View>
+      <View style={{ height: 1, backgroundColor: '#FFD966' }} />
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <View style={[styles.yDot, !ok && { backgroundColor: '#7A4B00' }]}>
+          <Ionicons name={ok ? 'checkmark' : 'time-outline'} size={13} color="#FFFFFF" />
         </View>
-        <View style={{ gap: 4 }}>
-          <T size={20} weight="700" color={C.white} style={{ letterSpacing: -0.4 }}>
-            {stay?.business_name ?? trip.destination.name}
+        <T size={15} weight="700" color="#0B1B3A">
+          {status}
+        </T>
+      </View>
+      <View style={{ flexDirection: 'row', gap: 10, marginTop: 2 }}>
+        <PressableScale onPress={onView} accessibilityRole="button" outerStyle={{ flex: 1 }} style={styles.yBtn}>
+          <T size={14} weight="700" color="#FFFFFF">
+            View
           </T>
-          <T size={14} color="rgba(255,255,255,0.9)">
-            {[trip.destination.name, trip.start_date && trip.end_date ? dateRange(trip.start_date, trip.end_date) : `${trip.day_count} days`, people].join(' · ')}
+        </PressableScale>
+        <PressableScale onPress={onMap} accessibilityRole="button" outerStyle={{ flex: 1 }} style={styles.yGhost}>
+          <T size={14} weight="700" color="#0B1B3A">
+            Map
           </T>
-        </View>
-        <View style={styles.between}>
-          <View style={styles.tripBadge}>
-            <Ionicons name={paid ? 'checkmark' : stay ? 'time-outline' : 'bed-outline'} size={14} color={paid ? '#15803D' : C.amberInk} />
-            <T size={12} weight="700" color={paid ? '#15803D' : C.amberInk}>
-              {!stay ? 'No stay booked yet' : paid ? 'Paid · room held for you' : 'Waiting for payment'}
-            </T>
-          </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
-            <T size={14} weight="700" color={C.white}>
-              View
-            </T>
-            <Ionicons name="chevron-forward" size={16} color={C.white} />
-          </View>
-        </View>
-      </LinearGradient>
-    </PressableScale>
+        </PressableScale>
+      </View>
+    </View>
   );
 }
 
 /** The trip card for a stay you booked without making a trip. */
-function BookingCard({ b }: { b: Booking }) {
+function BookingCard({ b, policy }: { b: Booking; policy?: CancelPolicy }) {
   const days = daysUntil(b.check_in);
-  const when = b.status === 'checked_in' ? 'Happening now' : days <= 0 ? 'Today' : days === 1 ? 'Tomorrow' : `in ${days} days`;
+  const when = b.status === 'checked_in' ? 'HAPPENING NOW' : days <= 0 ? 'TODAY' : days === 1 ? 'TOMORROW' : `IN ${days} DAYS`;
+  const paid = PAID(b);
   return (
-    <PressableScale onPress={() => router.push(`/booking/${b.id}`)} scaleTo={0.98} accessibilityRole="button" style={{ marginHorizontal: 24 }}>
-      <LinearGradient colors={['#1D4ED8', '#2563EB', '#38BDF8']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.trip, shadowBlue]}>
-        <View style={styles.tripCircle} />
-        <View style={styles.between}>
-          <T size={12} weight="700" color="rgba(255,255,255,0.85)" style={{ letterSpacing: 0.6 }}>
-            YOUR NEXT STAY
-          </T>
-          <View style={styles.tripWhen}>
-            <T size={12} weight="700" color={C.white}>
-              {when}
-            </T>
-          </View>
-        </View>
-        <T size={20} weight="700" color={C.white}>
-          {b.business_name}
-        </T>
-        <T size={14} color="rgba(255,255,255,0.9)">
-          {dateRange(b.check_in, b.check_out)} · {b.guests} {b.guests === 1 ? 'guest' : 'guests'}
-        </T>
-        <T size={13} weight="700" color={C.white}>
-          Plan your days in Profile →
-        </T>
-      </LinearGradient>
-    </PressableScale>
+    <YellowCard
+      label={`YOUR NEXT STAY · ${when}`}
+      title={b.business_name}
+      sub={`${dateRange(b.check_in, b.check_out)} · ${b.guests} ${b.guests === 1 ? 'guest' : 'guests'}`}
+      status={paid ? (freeCancel(policy, b.check_in) ? 'Paid · free cancellation' : 'Paid · room held for you') : 'Waiting for payment'}
+      ok={paid}
+      onView={() => router.push(`/booking/${b.id}`)}
+      onMap={() => router.navigate('/map')}
+    />
   );
 }
 
 function PlanCta() {
   return (
-    <PressableScale haptic="firm" onPress={() => router.push('/trip/new')} scaleTo={0.98} accessibilityRole="button" style={[styles.cta, { marginHorizontal: 24 }]}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        <View style={styles.ctaIcon}>
-          <Ionicons name="airplane" size={24} color={C.white} />
-        </View>
-        <View style={{ flex: 1 }}>
-          <T size={18} weight="700" color="#1E3A8A">
-            Plan your next trip
-          </T>
-          <T size={13} color={C.primary}>
-            Pick a place and dates. Romoa helps with the rest.
-          </T>
-        </View>
-      </View>
-      <View style={styles.ctaBtn}>
-        <T size={15} weight="700" color={C.white}>
-          + Plan a trip
+    <View style={[styles.yellow, { marginHorizontal: 24 }]}>
+      <T size={12} weight="700" color="#7A4B00" style={{ letterSpacing: 1.4 }}>
+        NO TRIP YET
+      </T>
+      <View style={{ gap: 2 }}>
+        <T size={15} weight="700" color="#0B1B3A">
+          Plan your next trip
+        </T>
+        <T size={13} color="#33415C">
+          Pick a place and dates. Romoa helps with the rest.
         </T>
       </View>
-    </PressableScale>
+      <View style={{ height: 1, backgroundColor: '#FFD966' }} />
+      <View style={{ flexDirection: 'row', gap: 10, marginTop: 2 }}>
+        <PressableScale haptic="firm" onPress={() => router.push('/trip/new')} accessibilityRole="button" outerStyle={{ flex: 1 }} style={styles.yBtn}>
+          <T size={14} weight="700" color="#FFFFFF">
+            Plan a trip
+          </T>
+        </PressableScale>
+        <PressableScale onPress={() => router.navigate('/explore')} accessibilityRole="button" outerStyle={{ flex: 1 }} style={styles.yGhost}>
+          <T size={14} weight="700" color="#0B1B3A">
+            Explore
+          </T>
+        </PressableScale>
+      </View>
+    </View>
   );
 }
 
@@ -208,7 +224,7 @@ function TodayCard({ trip, day, weather }: { trip: TripDetail; day: number; weat
 
   return (
     <View style={{ marginHorizontal: 24 }}>
-      <LinearGradient colors={['#0F172A', '#1E3A8A', '#1D4ED8']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.trip, shadowCard]}>
+      <LinearGradient colors={['#0B1B3A', '#0B1B3A']} style={[styles.trip]}>
         <View style={[styles.tripCircle, { backgroundColor: 'rgba(255,255,255,0.08)' }]} />
         <View style={styles.between}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -219,7 +235,7 @@ function TodayCard({ trip, day, weather }: { trip: TripDetail; day: number; weat
           </View>
           <View style={styles.tripWhen}>
             <T size={12} weight="700" color={C.white}>
-              {weather ? `${weather.icon} ${weather.high}° · ` : ''}
+              {weather ? `${weather.high}° · ` : ''}
               {trip.destination.name}
             </T>
           </View>
@@ -273,28 +289,54 @@ function TodayCard({ trip, day, weather }: { trip: TripDetail; day: number; weat
   );
 }
 
-/** Before the trip: days to go and the next few things to do. */
-function Countdown({ trip }: { trip: TripDetail }) {
+/** One thing to do: its time, a tick box, what it is. */
+function TaskRow({ at, title, note, on, gold, onPress }: { at: string; title: string; note?: string; on: boolean; gold?: boolean; onPress: () => void }) {
+  return (
+    <PressableScale
+      haptic={false}
+      scaleTo={0.99}
+      onPress={onPress}
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked: on }}
+      accessibilityLabel={`${at} ${title}`}
+      style={[styles.nudgeRow, on && { opacity: 0.62 }]}
+    >
+      <T size={15} weight="800" color={gold ? '#B45309' : C.primary} style={{ width: 50 }}>
+        {at}
+      </T>
+      <View style={styles.checkTile}>
+        <Check on={on} />
+      </View>
+      <View style={{ flex: 1, gap: 2 }}>
+        <T size={15} weight="700" style={{ textDecorationLine: on ? 'line-through' : 'none' }}>
+          {title}
+        </T>
+        {note ? (
+          <T size={12} color={C.faint}>
+            {note}
+          </T>
+        ) : null}
+      </View>
+    </PressableScale>
+  );
+}
+
+/** Before the trip: today's things to do, so you're ready to go. */
+function BeforeYouGo({ trip }: { trip: TripDetail }) {
   const { user } = useAuth();
   const { run, apply } = useTrips();
   const toast = useToast();
   const all = checklist(trip, !!user?.needs.includes('kids'));
-  const left = all.filter((c) => !c.on);
-  // Keep the same three on screen while you tick them; move on once all three are done.
-  const candidates = all.filter((c) => !(c.key === 'paid' && c.on));
-  const firstThree = candidates.slice(0, 3);
-  const shown = firstThree.every((c) => c.on) ? candidates.filter((c) => !c.on).slice(0, 3) : firstThree;
-  const pct = Math.round(((all.length - left.length) / all.length) * 100);
-  const days = trip.start_date ? daysUntil(trip.start_date) : null;
-  const bar = useRef(new Animated.Value(pct)).current;
-  useEffect(() => {
-    Animated.timing(bar, { toValue: pct, duration: 450, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
-  }, [pct, bar]);
-  if (days == null || days < 0) return null;
+  // Five at a time. They stay on screen while you tick them; the rest come once all five are done.
+  const first = all.slice(0, 5);
+  const rest = all.slice(5);
+  const shown = first.every((c) => c.on) && rest.some((c) => !c.on) ? rest : first;
 
   const tick = async (key: (typeof all)[number]['key'], on: boolean) => {
     if (key === 'paid') {
-      router.navigate({ pathname: '/book', params: { dest: trip.destination.slug } });
+      const paidStay = on ? trip.bookings.find(PAID) : undefined;
+      if (paidStay) router.push(`/booking/${paidStay.id}`);
+      else router.navigate({ pathname: '/book', params: { dest: trip.destination.slug } });
       return;
     }
     haptic.select();
@@ -310,36 +352,11 @@ function Countdown({ trip }: { trip: TripDetail }) {
   };
 
   return (
-    <View style={[styles.card, { marginHorizontal: 24, marginTop: -8 }]}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        <View style={styles.daysBox}>
-          <T size={20} weight="700" color={C.amberInk} style={{ lineHeight: 22 }}>
-            {days}
-          </T>
-          <T size={10} weight="700" color={C.amberInk}>
-            {days === 1 ? 'DAY' : 'DAYS'}
-          </T>
-        </View>
-        <View style={{ flex: 1 }}>
-          <T size={15} weight="700">
-            {days === 0 ? 'Today’s the day' : `${days} ${days === 1 ? 'day' : 'days'} to go`} · {left.length ? `${left.length} ${left.length === 1 ? 'thing' : 'things'} left` : 'all set'}
-          </T>
-          <T size={13} color={C.muted}>
-            Trip ready: {pct}%
-          </T>
-        </View>
-      </View>
-      <View style={styles.track}>
-        <Animated.View style={[styles.fill, { width: bar.interpolate({ inputRange: [0, 100], outputRange: ['0%', '100%'] }) }]} />
-      </View>
-      {shown.map((c) => (
-        <PressableScale key={c.key} haptic={false} onPress={() => tick(c.key, c.on)} accessibilityRole="checkbox" accessibilityState={{ checked: c.on }} style={styles.nudge}>
-          <Check on={c.on} />
-          <T size={14} color={c.on ? C.faint : C.ink} style={{ flex: 1, textDecorationLine: c.on ? 'line-through' : 'none' }}>
-            {c.label}
-          </T>
-          {c.key === 'paid' ? <Ionicons name="chevron-forward" size={16} color={C.slate} /> : null}
-        </PressableScale>
+    <View style={{ gap: 10 }}>
+      {shown.map((c, i) => (
+        <FadeIn key={c.key} index={i}>
+          <TaskRow at={c.at} title={c.title} note={c.hint} on={c.on} onPress={() => tick(c.key, c.on)} />
+        </FadeIn>
       ))}
     </View>
   );
@@ -347,7 +364,7 @@ function Countdown({ trip }: { trip: TripDetail }) {
 
 // ---------- trending, with ratings ----------
 
-function TrendCard({ d, rank, x, index }: { d: DestinationCard; rank: number; x: Animated.Value; index: number }) {
+function TrendCard({ d, rank, x, index, temp }: { d: DestinationCard; temp?: number; rank: number; x: Animated.Value; index: number }) {
   const step = CARD_W + CARD_GAP;
   const scale = x.interpolate({
     inputRange: [(index - 1) * step, index * step, (index + 1) * step],
@@ -365,7 +382,7 @@ function TrendCard({ d, rank, x, index }: { d: DestinationCard; rank: number; x:
         accessibilityLabel={`${d.name}, ${d.country}. ${d.rating != null ? `Rated ${d.rating} out of 5. ` : ''}${fit}`}
         style={[styles.trend, shadowCard]}
       >
-        <LinearGradient colors={gradientFor(d.slug, rank - 1)} start={{ x: 0.3, y: 0 }} end={{ x: 0.7, y: 1 }} style={StyleSheet.absoluteFill} />
+        <RealGradient colors={TREND_GRADS[(rank - 1) % TREND_GRADS.length]} locations={[0, 0.45, 1]} start={{ x: 0.3, y: 0 }} end={{ x: 0.7, y: 1 }} style={StyleSheet.absoluteFill} />
         {d.cover_url ? <Image source={{ uri: mediaUrl(d.cover_url) }} style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors /> : null}
         <View style={styles.trendCircle} />
         <LinearGradient colors={['rgba(15,23,42,0)', 'rgba(15,23,42,0.55)']} style={styles.trendShade} />
@@ -375,8 +392,15 @@ function TrendCard({ d, rank, x, index }: { d: DestinationCard; rank: number; x:
             {soon ? 'Soon' : `#${rank}`}
           </T>
         </View>
+        {temp != null ? (
+          <View style={styles.temp}>
+            <T size={12} weight="700">
+              {temp}°
+            </T>
+          </View>
+        ) : null}
         <View style={styles.trendText}>
-          <T size={24} weight="700" color={C.white} style={{ letterSpacing: -0.6, lineHeight: 28 }}>
+          <T size={24} weight="800" color={C.white} style={{ letterSpacing: -0.6, lineHeight: 28 }}>
             {d.name}
           </T>
           <T size={14} weight="500" color="rgba(255,255,255,0.92)">
@@ -384,19 +408,18 @@ function TrendCard({ d, rank, x, index }: { d: DestinationCard; rank: number; x:
           </T>
           {d.rating != null ? (
             <View style={styles.ratingPill}>
-              <T size={12} weight="700" color="#FDE68A">
-                ★
-              </T>
+              <Ionicons name="star" size={11} color="#FDE68A" />
               <T size={12} weight="700" color={C.white}>
-                {d.rating.toFixed(1)} · {countLabel(d.rating_count)} {d.rating_count === 1 ? 'rating' : 'ratings'}
+                {d.rating.toFixed(1)} · {d.rating_count.toLocaleString('en-US')} {d.rating_count === 1 ? 'rating' : 'ratings'}
+              </T>
+            </View>
+          ) : soon ? (
+            <View style={styles.ratingPill}>
+              <T size={12} weight="700" color={C.white}>
+                {fit}
               </T>
             </View>
           ) : null}
-          <View style={styles.fitPill}>
-            <T size={12} weight="700" color={C.amberInk}>
-              {fit}
-            </T>
-          </View>
         </View>
       </PressableScale>
     </Animated.View>
@@ -404,8 +427,9 @@ function TrendCard({ d, rank, x, index }: { d: DestinationCard; rank: number; x:
 }
 
 function Trending({ places, interests }: { places: DestinationCard[]; interests: Interest[] }) {
-  const [chip, setChip] = useState<'trend' | 'you' | 'top' | Interest>('trend');
+  const [chip, setChip] = useState<'trend' | 'you' | 'top' | Interest>('you');
   const x = useRef(new Animated.Value(0)).current;
+  const temps = useAsync(() => tempsNow(places), [places.map((p) => p.slug).join(',')]);
   // The server sends destinations in trending order; Home shows only the top ones.
   const list = useMemo(() => {
     let out: DestinationCard[];
@@ -414,7 +438,7 @@ function Trending({ places, interests }: { places: DestinationCard[]; interests:
     else if (chip !== 'you') out = places.filter((d) => d.interests.includes(chip));
     else {
       const score = (d: DestinationCard) => d.interests.filter((i) => interests.includes(i)).length;
-      out = [...places].sort((a, b) => score(b) - score(a));
+      out = interests.length ? [...places].sort((a, b) => score(b) - score(a) || places.indexOf(a) - places.indexOf(b)) : places;
     }
     return out.slice(0, TRENDING_ON_HOME);
   }, [chip, places, interests]);
@@ -448,7 +472,7 @@ function Trending({ places, interests }: { places: DestinationCard[]; interests:
         >
           {list.map((d, i) => (
             <FadeIn key={d.slug} index={i}>
-              <TrendCard d={d} index={i} x={x} rank={chip === 'top' ? i + 1 : places.indexOf(d) + 1} />
+              <TrendCard d={d} temp={temps.data?.[d.slug]} index={i} x={x} rank={chip === 'top' || chip === 'you' ? i + 1 : places.indexOf(d) + 1} />
             </FadeIn>
           ))}
           {places.length > list.length ? (
@@ -485,22 +509,119 @@ function weatherLine(w: DayWeather, items: PlanItem[], day: number): { title: st
   }
   return {
     title: `Day ${day + 1} · ${w.high}° ${w.label}`,
-    note: w.high >= 25 ? 'Good for the beach or the pool · bring sun hats' : w.high >= 15 ? 'Good for walking around' : 'Bring a warm layer',
+    note: w.high >= 25 ? 'Good for the beach' : w.high >= 15 ? 'Good for walking around' : 'Bring a warm layer',
     warn: false,
   };
+}
+
+/** The weather row under the days: "29°, sunny · Good for the beach · sunset 18:24". */
+function WeatherLine({ w, where, head, note }: { w?: DayWeather; where?: string; head?: string; note: string }) {
+  return (
+    <View style={styles.wxLine}>
+      <Ionicons name={w?.wet ? 'rainy-outline' : w && w.high >= 22 ? 'sunny-outline' : 'partly-sunny-outline'} size={22} color={w?.wet ? '#475569' : '#E0A400'} />
+      <T size={14} color="#33415C" style={{ flex: 1 }}>
+        <T size={14} weight="700" color="#0B1B3A">
+          {w ? `${w.high}°, ${w.label}` : head}
+        </T>
+        {where ? ` in ${where}` : ''} · {note}
+        {w?.sunset ? ` · sunset ${w.sunset}` : ''}
+      </T>
+    </View>
+  );
+}
+
+function DayCell({ top, main, on, width, onPress }: { top: string; main: string; on: boolean; width: number; onPress: () => void }) {
+  return (
+    <PressableScale onPress={onPress} haptic="select" accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`${top} ${main}`} style={[styles.dayCell, { width }, on ? styles.dayCellOn : null]}>
+      <T size={12} weight="600" color={on ? C.primary : C.faint}>
+        {top}
+      </T>
+      <T size={16} weight="700" color={on ? C.primary : C.ink} lines={1}>
+        {main}
+      </T>
+    </PressableScale>
+  );
+}
+
+/** With no trip yet: the next four days, and the first things to do in Romoa. Each one ticks itself when it is really done. */
+function StartToday({ place, savedCount, tripCount, bookingCount }: { place: DestinationCard | null; savedCount: number; tripCount: number; bookingCount: number }) {
+  const { user } = useAuth();
+  const { width } = useWindowDimensions();
+  const [day, setDay] = useState(0);
+  const today = new Date();
+  const from = isoDate(today);
+  const weather = useAsync(() => (place ? forecast(place.lat, place.lng, from, 4) : Promise.resolve([])), [place?.slug, from]);
+  const date = addDays(today, day);
+  const w = weather.data?.find((x) => x.date === isoDate(date));
+  const label = (d: Date) => shortDate(isoDate(d)).split(' ').slice(1).join(' ');
+  const tasks: { at: string; title: string; note: string; on: boolean; go: () => void }[] = [
+    { at: '08:30', title: 'Choose what matters to you', note: 'Food, kids, budget and more', on: !!(user?.needs.length || user?.interests.length), go: () => router.push('/needs') },
+    { at: '11:15', title: 'Add an emergency contact for SOS', note: 'Takes a minute', on: !!user?.safety_contacts?.length, go: () => router.push('/safety') },
+    { at: '12:00', title: 'Save a place you like', note: 'It stays here on Home', on: savedCount > 0, go: () => router.navigate('/explore') },
+    { at: '17:30', title: 'Plan your next trip', note: 'Pick a place and dates', on: tripCount > 0, go: () => router.push('/trip/new') },
+    { at: '19:30', title: 'Book your stay', note: 'Your money is held safely until you arrive', on: bookingCount > 0, go: () => router.navigate('/book') },
+  ];
+  return (
+    <View style={{ gap: 10, paddingHorizontal: 24 }}>
+      <T size={22} weight="800" style={{ letterSpacing: -0.4, marginTop: 4, marginBottom: 2 }}>
+        The rest of today
+      </T>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        {[0, 1, 2, 3].map((i) => (
+          <DayCell
+            key={i}
+            width={(width - 48 - 24) / 4}
+            on={day === i}
+            top={i === 0 ? 'Today' : dayName(addDays(today, i))}
+            main={label(addDays(today, i))}
+            onPress={() => {
+              smooth(200);
+              setDay(i);
+            }}
+          />
+        ))}
+      </View>
+      {w && place ? <WeatherLine w={w} where={place.name} note={w.wet ? 'Take an umbrella' : w.high >= 25 ? 'Good for the beach' : w.high >= 15 ? 'Good for walking around' : 'Bring a warm layer'} /> : null}
+      {day === 0 ? (
+        tasks.map((t, i) => (
+          <FadeIn key={t.at} index={i}>
+            <TaskRow at={t.at} title={t.title} note={t.note} on={t.on} onPress={t.go} />
+          </FadeIn>
+        ))
+      ) : (
+        <>
+          <T size={14} color={C.muted}>
+            Nothing planned for {label(date)} yet.
+          </T>
+          <PressableScale onPress={() => router.push('/trip/new')} accessibilityRole="button" style={styles.addDay}>
+            <T size={14} weight="700" color={C.primary}>
+              + Plan a trip
+            </T>
+          </PressableScale>
+        </>
+      )}
+    </View>
+  );
 }
 
 function YourPlan({ trip, weather, startDay }: { trip: TripDetail; weather: DayWeather[]; startDay: number }) {
   const { run, apply } = useTrips();
   const toast = useToast();
+  const { width } = useWindowDimensions();
   const [day, setDay] = useState(startDay);
   useEffect(() => setDay(startDay), [startDay, trip.id]);
-  const items = trip.items.filter((i) => i.day === day);
+  const items = trip.items.filter((i) => i.day === day).sort((a, b) => a.at.localeCompare(b.at));
   const done = items.filter((i) => i.done).length;
   const start = trip.start_date ? parseDate(trip.start_date) : null;
   const wxFor = (i: number) => (start ? weather.find((w) => w.date === isoDate(addDays(start, i))) : undefined);
   const w = wxFor(day);
   const line = w ? weatherLine(w, items, day) : null;
+  // The forecast reaches 15 days ahead. Until then, say when it opens.
+  const opensOn = start ? addDays(start, day - 15) : null;
+  const opens = !w && opensOn && opensOn > new Date() ? shortDate(isoDate(opensOn)).split(' ').slice(1).join(' ') : null;
+  const before = todayIndex(trip) == null && (!trip.start_date || daysUntil(trip.start_date) > 0);
+  // Four days fit across; longer trips scroll.
+  const cellW = (width - 48 - 24) / 4;
 
   const toggle = async (it: PlanItem) => {
     const on = !it.done;
@@ -517,95 +638,60 @@ function YourPlan({ trip, weather, startDay }: { trip: TripDetail; weather: DayW
   };
 
   return (
-    <View style={{ gap: 12 }}>
-      <SectionHead
-        title="Your plan"
-        sub={items.length ? `${done} of ${items.length} done · tick them off, then save the day as a memory` : 'A free day'}
-        action="All plans"
-        onAction={() => router.navigate('/profile')}
-      />
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, paddingHorizontal: 24, paddingTop: 2, paddingBottom: 10 }}>
+    <View style={{ gap: 10 }}>
+      <View style={{ paddingHorizontal: 24, marginTop: 4, marginBottom: 2 }}>
+        <T size={22} weight="800" style={{ letterSpacing: -0.4 }}>
+          The rest of today
+        </T>
+      </View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} scrollEnabled={trip.day_count > 4} contentContainerStyle={{ gap: 8, paddingHorizontal: 24 }}>
         {Array.from({ length: trip.day_count }, (_, i) => {
           const on = i === day;
-          const wx = wxFor(i);
           return (
-            <PressableScale
+            <DayCell
               key={i}
+              width={cellW}
+              on={on}
+              top={start ? dayName(addDays(start, i)) : 'Trip'}
+              main={`Day ${i + 1}`}
               onPress={() => {
                 smooth(200);
                 setDay(i);
               }}
-              haptic="select"
-              accessibilityRole="button"
-              accessibilityState={{ selected: on }}
-              style={[styles.dayChip, on ? styles.dayChipOn : null]}
-            >
-              <T size={12} weight="600" color={on ? 'rgba(255,255,255,0.85)' : C.muted}>
-                {start ? dayName(addDays(start, i)) : ' '}
-              </T>
-              <T size={16} weight="700" color={on ? C.white : C.ink}>
-                Day {i + 1}
-              </T>
-              <T size={12} weight="600" color={on ? 'rgba(255,255,255,0.9)' : C.muted}>
-                {wx ? `${wx.icon} ${wx.high}°` : ' '}
-              </T>
-            </PressableScale>
+            />
           );
         })}
       </ScrollView>
-      {line ? (
-        <FadeIn key={`wx-${day}`} style={[styles.wx, line.warn ? styles.wxWarn : null]}>
-          <View style={{ flex: 1 }}>
-            <T size={14} weight="700" color={line.warn ? C.amberInk : '#1E3A8A'}>
-              {line.title}
-            </T>
-            <T size={12} color={line.warn ? C.amberInk : C.primary}>
-              {line.note}
-            </T>
-          </View>
-        </FadeIn>
-      ) : null}
-      <View style={styles.planCard}>
-        {items.length ? (
+      <View style={{ paddingHorizontal: 24, gap: 10 }}>
+        {line && w ? (
+          <FadeIn key={`wx-${day}`}>
+            <WeatherLine w={w} note={line.note} />
+          </FadeIn>
+        ) : opens ? (
+          <WeatherLine head="Weather soon" note={`forecast opens on ${opens}`} />
+        ) : !start ? (
+          <WeatherLine head="Pick your dates" note="then see the weather here" />
+        ) : null}
+        {before && day === 0 ? (
+          <BeforeYouGo trip={trip} />
+        ) : items.length ? (
           items.map((it, i) => (
-            <PressableScale
-              key={it.id}
-              haptic={false}
-              scaleTo={0.99}
-              onPress={() => toggle(it)}
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: it.done }}
-              accessibilityLabel={`${hhmm(it.at)} ${it.title}`}
-              style={[styles.planRow, i < items.length - 1 ? styles.planLine : null]}
-            >
-              <Check on={it.done} />
-              <T size={13} weight="700" color={it.done ? C.slate : it.kind === 'photo' ? '#B45309' : C.primary} style={{ width: 44 }}>
-                {hhmm(it.at)}
-              </T>
-              <View style={{ flex: 1, gap: 2, opacity: it.done ? 0.55 : 1 }}>
-                <T size={14} weight="700" style={{ textDecorationLine: it.done ? 'line-through' : 'none' }}>
-                  {it.title}
-                </T>
-                {it.note ? (
-                  <T size={13} color={C.muted}>
-                    {it.note}
-                  </T>
-                ) : null}
-              </View>
-            </PressableScale>
+            <FadeIn key={it.id} index={i}>
+              <TaskRow at={hhmm(it.at)} title={it.title} note={it.note} on={it.done} gold={it.kind === 'photo'} onPress={() => toggle(it)} />
+            </FadeIn>
           ))
         ) : (
-          <View style={styles.planRow}>
+          <>
             <T size={14} color={C.muted}>
-              Nothing planned for this day yet.
+              Nothing planned for Day {day + 1} yet.
             </T>
-          </View>
+            <PressableScale onPress={() => router.navigate('/profile')} accessibilityRole="button" style={styles.addDay}>
+              <T size={14} weight="700" color={C.primary}>
+                + Add to Day {day + 1}
+              </T>
+            </PressableScale>
+          </>
         )}
-        <PressableScale onPress={() => router.navigate('/profile')} accessibilityRole="button" style={styles.addRow}>
-          <T size={14} weight="700" color={C.primary}>
-            + Add to Day {day + 1}
-          </T>
-        </PressableScale>
       </View>
     </View>
   );
@@ -636,35 +722,12 @@ function SaveTripCard({ trip }: { trip: Trip }) {
   );
 }
 
-function NoPlans() {
-  return (
-    <View style={{ gap: 12 }}>
-      <SectionHead title="Your plan" />
-      <View style={[styles.card, { marginHorizontal: 24, alignItems: 'center', paddingVertical: 20 }]}>
-        <View style={styles.emptyIcon}>
-          <Ionicons name="calendar-outline" size={24} color={C.primary} />
-        </View>
-        <T size={16} weight="700">
-          No plans yet
-        </T>
-        <T size={13} color={C.muted} style={{ textAlign: 'center', lineHeight: 19 }}>
-          Plan a trip, then tick off each day as you go: stays, services, photo spots and your own plans.
-        </T>
-        <PressableScale haptic="firm" onPress={() => router.push('/trip/new')} style={styles.smallPrimary}>
-          <T size={14} weight="700" color={C.white}>
-            Plan a trip
-          </T>
-        </PressableScale>
-      </View>
-    </View>
-  );
-}
-
 // ---------- rate a place you've been ----------
 
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const STAR_WORDS = ['Poor', 'Okay', 'Good', 'Great', 'Amazing'];
 
-function RateCard({ d, month }: { d: DestinationCard; month: string }) {
+function RateCard({ d, month }: { d: DestinationCard; month: string | null }) {
   const toast = useToast();
   const [mine, setMine] = useState<number | null>(d.my_rating);
   const [result, setResult] = useState<{ rating: number | null; count: number } | null>(null);
@@ -683,13 +746,13 @@ function RateCard({ d, month }: { d: DestinationCard; month: string }) {
   return (
     <View style={[styles.card, { marginHorizontal: 24 }]}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        <LinearGradient colors={gradientFor(d.slug)} style={styles.rateArt} />
+        <RealGradient colors={['#99F6E4', '#14B8A6', '#0F766E']} locations={[0, 0.45, 1]} start={{ x: 0.3, y: 0 }} end={{ x: 0.7, y: 1 }} style={styles.rateArt} />
         <View style={{ flex: 1 }}>
           <T size={15} weight="700">
-            How was {d.name}?
+            {month ? `How was ${d.name}?` : `Been to ${d.name}?`}
           </T>
           <T size={13} color={C.muted}>
-            You were there in {month}. Your rating helps rank the best places.
+            {month ? `You were there in ${month}. Your rating helps rank the best places.` : 'If you have, rate it. Your rating helps rank the best places.'}
           </T>
         </View>
       </View>
@@ -707,16 +770,14 @@ function RateCard({ d, month }: { d: DestinationCard; month: string }) {
               accessibilityLabel={`${n} ${n === 1 ? 'star' : 'stars'}, ${STAR_WORDS[n - 1]}`}
               style={[styles.star, on ? styles.starOn : null]}
             >
-              <T size={22} color={on ? '#F59E0B' : '#CBD5E1'} style={{ lineHeight: 26 }}>
-                ★
-              </T>
+              <Ionicons name="star" size={20} color={on ? '#F59E0B' : '#CBD5E1'} />
             </PressableScale>
           );
         })}
       </View>
       <T size={13} weight="600" color={result ? C.green : C.faint}>
         {result && mine
-          ? `Thanks! You rated ${d.name} ${STAR_WORDS[mine - 1].toLowerCase()}. It now has ★ ${result.rating?.toFixed(1)} from ${result.count} ratings.`
+          ? `Thanks! You rated ${d.name} ${STAR_WORDS[mine - 1].toLowerCase()}. It now has ${result.rating?.toFixed(1)} from ${result.count} ratings.`
           : 'Tap a star. You can change it any time.'}
       </T>
     </View>
@@ -730,42 +791,32 @@ function SavedRow({ items }: { items: SavedItem[] }) {
   const go = (s: SavedItem) =>
     s.kind === 'destination' ? router.push(`/destination/${s.id}`) : s.kind === 'stay' ? router.push(`/stay/${s.id}`) : router.push(`/service/${s.id}`);
   const label = { destination: 'Place', stay: 'Stay', service: 'Service' } as const;
+  const tint = ['#DBEAFE', '#FCE7F3', '#FEF3C7', '#CCFBF1'];
+  const price = (s: SavedItem) =>
+    s.from_price_cents == null || s.kind === 'destination' ? s.sub : s.kind === 'stay' ? `${money(s.from_price_cents, s.currency ?? 'USD')} / night` : `from ${money(s.from_price_cents, s.currency ?? 'USD')}`;
   return (
     <View style={{ gap: 12 }}>
-      <View style={[styles.between, { paddingHorizontal: 24 }]}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <View style={styles.savedIcon}>
-            <Ionicons name="bookmark" size={15} color={C.primary} />
-          </View>
-          <T size={19} weight="700" style={{ letterSpacing: -0.3 }}>
-            Saved
-          </T>
-        </View>
-      </View>
+      <SectionHead title="Saved" action="See all" onAction={() => router.navigate('/profile')} />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, paddingHorizontal: 24, paddingBottom: 4 }}>
         {items.map((s, i) => (
           <FadeIn key={`${s.kind}-${s.id}`} index={i}>
             <PressableScale onPress={() => go(s)} scaleTo={0.97} style={styles.saved}>
-              <LinearGradient
-                colors={s.kind === 'service' && s.business_kind ? [serviceMeta(s.business_kind).color, '#1E3A8A'] : gradientFor(s.kind === 'destination' ? s.id : s.name)}
-                style={styles.savedArt}
-              >
-                <View style={styles.savedKind}>
-                  <T size={11} weight="700" color={C.white}>
-                    {label[s.kind]}
-                  </T>
-                </View>
-                <View style={styles.savedMark}>
-                  <Ionicons name="bookmark" size={13} color={C.primary} />
-                </View>
-              </LinearGradient>
-              <View style={{ padding: 10, paddingTop: 8, gap: 2 }}>
-                <T size={14} weight="700" lines={1}>
+              <View style={[styles.savedArt, { backgroundColor: tint[i % tint.length] }]}>
+                {s.photo_url ? <Image source={{ uri: mediaUrl(s.photo_url) }} style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors /> : null}
+              </View>
+              <View style={{ paddingHorizontal: 4, gap: 2 }}>
+                <T size={11} weight="700" color={C.primary} style={{ letterSpacing: 1 }}>
+                  {label[s.kind].toUpperCase()}
+                </T>
+                <T size={15} weight="700" lines={1}>
                   {s.name}
                 </T>
-                <T size={12} color={C.muted} lines={1}>
-                  {[s.rating != null ? `★ ${s.rating.toFixed(1)}` : null, s.sub].filter(Boolean).join(' · ')}
-                </T>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                  {s.rating != null ? <Ionicons name="star" size={10} color={C.faint} /> : null}
+                  <T size={12} color={C.faint} lines={1} style={{ flexShrink: 1 }}>
+                    {[s.rating != null ? s.rating.toFixed(1) : null, price(s)].filter(Boolean).join(' · ')}
+                  </T>
+                </View>
               </View>
             </PressableScale>
           </FadeIn>
@@ -775,10 +826,73 @@ function SavedRow({ items }: { items: SavedItem[] }) {
   );
 }
 
+/** Nothing saved yet: popular places to save with one tap. */
+function SaveIdeas({ places, onSaved }: { places: DestinationCard[]; onSaved: () => void }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState<string | null>(null);
+  const tint = ['#DBEAFE', '#FCE7F3', '#FEF3C7', '#CCFBF1'];
+  if (!places.length) return null;
+  const save = async (d: DestinationCard) => {
+    if (busy) return;
+    setBusy(d.slug);
+    haptic.select();
+    try {
+      await api.saveDestination(d.slug, true);
+      smooth();
+      onSaved();
+    } catch (e) {
+      toast(errorMessage(e), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <View style={{ gap: 12 }}>
+      <SectionHead title="Saved" sub="Tap a bookmark to keep a place here" action="See all" onAction={() => router.navigate('/explore')} />
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, paddingHorizontal: 24, paddingBottom: 4 }}>
+        {places.slice(0, 4).map((d, i) => (
+          <View key={d.slug}>
+            <PressableScale onPress={() => router.push(`/destination/${d.slug}`)} scaleTo={0.97} accessibilityRole="button" accessibilityLabel={d.name} style={styles.saved}>
+              <View style={[styles.savedArt, { backgroundColor: tint[i % tint.length] }]}>
+                {d.cover_url ? <Image source={{ uri: mediaUrl(d.cover_url) }} style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors /> : null}
+              </View>
+              <View style={{ paddingHorizontal: 4, gap: 2 }}>
+                <T size={11} weight="700" color={C.primary} style={{ letterSpacing: 1 }}>
+                  PLACE
+                </T>
+                <T size={15} weight="700" lines={1}>
+                  {d.name}
+                </T>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                  {d.rating != null ? <Ionicons name="star" size={10} color={C.faint} /> : null}
+                  <T size={12} color={C.faint} lines={1} style={{ flexShrink: 1 }}>
+                    {[d.rating != null ? d.rating.toFixed(1) : null, d.country].filter(Boolean).join(' · ')}
+                  </T>
+                </View>
+              </View>
+            </PressableScale>
+            <PressableScale outerStyle={styles.saveMark} onPress={() => save(d)} disabled={busy === d.slug} accessibilityRole="button" accessibilityLabel={`Save ${d.name}`} style={styles.saveMarkBtn}>
+              <Ionicons name="bookmark-outline" size={16} color={C.primary} />
+            </PressableScale>
+          </View>
+        ))}
+      </ScrollView>
+    </View>
+  );
+}
+
 // ---------- around your stay / near you ----------
 
 type Kind = 'all' | 'stays' | 'photo' | 'services';
-type AroundRow = { key: string; kind: Exclude<Kind, 'all'>; name: string; sub: string; badge: string; km: number | null; go: () => void };
+type AroundRow = { key: string; kind: Exclude<Kind, 'all'>; name: string; sub: string; icon?: IconName; badge: string; km: number | null; go: () => void };
+const SERVICE_ICON: Partial<Record<BusinessKind, IconName>> = {
+  spa: 'flower-outline',
+  beauty: 'cut-outline',
+  photographer: 'camera-outline',
+  guide: 'walk-outline',
+  driver: 'car-outline',
+  chef: 'restaurant-outline',
+};
 const EMPTY: Record<Kind, string> = {
   all: 'Nothing available here yet',
   stays: 'No other stays available here yet',
@@ -803,7 +917,8 @@ function Around({
 }) {
   const [kind, setKind] = useState<Kind>('all');
   const data = useAsync(() => api.map(slug, near), [slug, near?.lat, near?.lng]);
-  const walk = (k: number | null) => (k == null ? '' : k < 1.5 ? `${Math.max(1, Math.round(k * 12))} min walk` : `${k.toFixed(1)} km`);
+  const walk = (k: number | null) => (k == null ? '' : k < 1.5 ? `${Math.max(1, Math.round(k * 12))} min walk` : far(k));
+  const far = (k: number | null) => (k == null ? '' : `${k < 0.1 ? 0.1 : k >= 5 ? Math.round(k) : Number(k.toFixed(1))} km`);
 
   const rows: AroundRow[] = [];
   for (const p of data.data?.places ?? []) {
@@ -811,15 +926,15 @@ function Around({
     rows.push({ key: `p${p.id}`, kind: 'photo', name: p.name, sub: ['Photo spot', walk(p.distance_km)].filter(Boolean).join(' · '), badge: p.best_time || 'Photo', km: p.distance_km, go: () => router.navigate({ pathname: '/map', params: { dest: slug, focus: `place:${p.id}` } }) });
   }
   for (const v of data.data?.services ?? []) {
-    rows.push({ key: `v${v.id}`, kind: 'services', name: v.name, sub: ['Service', walk(v.distance_km), v.tagline.toLowerCase()].filter(Boolean).join(' · '), badge: 'Book', km: v.distance_km, go: () => router.push(`/service/${v.id}`) });
+    rows.push({ key: `v${v.id}`, kind: 'services', name: v.name, icon: SERVICE_ICON[v.kind] ?? 'sparkles-outline', sub: ['Service', far(v.distance_km), v.tagline.toLowerCase()].filter(Boolean).join(' · '), badge: 'Book', km: v.distance_km, go: () => router.push(`/service/${v.id}`) });
   }
   for (const st of data.data?.stays ?? []) {
     if (st.id === skipId) continue;
-    rows.push({ key: `s${st.id}`, kind: 'stays', name: st.name, sub: ['Stay', walk(st.distance_km), st.needs_supported.slice(0, 2).join(', ')].filter(Boolean).join(' · '), badge: st.fit != null ? `${st.fit} fit` : money(st.from_price_cents, st.currency), km: st.distance_km, go: () => router.push(`/stay/${st.id}`) });
+    rows.push({ key: `s${st.id}`, kind: 'stays', name: st.name, sub: ['Stay', far(st.distance_km), st.needs_supported.slice(0, 2).join(', ')].filter(Boolean).join(' · '), badge: st.fit != null ? `${st.fit} fit` : money(st.from_price_cents, st.currency), km: st.distance_km, go: () => router.push(`/stay/${st.id}`) });
   }
   const within = near ? rows.filter((r) => r.km == null || r.km <= 25) : rows;
-  const shown = within.filter((r) => kind === 'all' || r.kind === kind).sort((a, b) => (a.km ?? 999) - (b.km ?? 999)).slice(0, 6);
-  const tile = { stays: [C.sky, C.primary, 'bed-outline'], photo: [C.amberSoft, C.amberInk, 'camera-outline'], services: ['#EDE9FE', '#6D28D9', 'flower-outline'] } as const;
+  const shown = within.filter((r) => kind === 'all' || r.kind === kind).sort((a, b) => (a.km ?? 999) - (b.km ?? 999)).slice(0, 4);
+  const tile = { stays: ['#EEF4FF', C.primary, 'bed-outline'], photo: ['#EEF4FF', C.primary, 'camera-outline'], services: ['#EEF4FF', C.primary, 'sparkles-outline'] } as const;
 
   return (
     <View style={{ gap: 12 }}>
@@ -846,21 +961,27 @@ function Around({
             <FadeIn key={r.key} index={i}>
               <PressableScale onPress={r.go} accessibilityRole="button" style={styles.placeRow}>
                 <View style={[styles.placeTile, { backgroundColor: tile[r.kind][0] }]}>
-                  <Ionicons name={tile[r.kind][2]} size={22} color={tile[r.kind][1]} />
+                  <Ionicons name={r.icon ?? tile[r.kind][2]} size={22} color={tile[r.kind][1]} />
                 </View>
                 <View style={{ flex: 1, gap: 2 }}>
                   <T size={15} weight="700" lines={1}>
                     {r.name}
                   </T>
-                  <T size={13} color={C.muted} lines={1}>
+                  <T size={13} color={C.faint} lines={2}>
                     {r.sub}
                   </T>
                 </View>
-                <View style={[styles.badge, { backgroundColor: r.kind === 'services' ? C.soft : C.amberSoft }]}>
-                  <T size={12} weight="700" color={r.kind === 'services' ? C.primary : C.amberInk}>
-                    {r.badge}
+                {r.kind === 'services' ? (
+                  <View style={styles.bookBtn}>
+                    <T size={13} weight="700" color="#1D4ED8">
+                      Book
+                    </T>
+                  </View>
+                ) : r.kind === 'photo' && r.badge !== 'Photo' ? (
+                  <T size={12} weight="600" color={C.faint}>
+                    Golden hour {r.badge}
                   </T>
-                </View>
+                ) : null}
               </PressableScale>
             </FadeIn>
           ))
@@ -886,8 +1007,8 @@ function NothingNear({ text, action }: { text: string; action?: boolean }) {
           <T size={13} color={C.muted} style={{ textAlign: 'center', lineHeight: 19 }}>
             Romoa has no stays, services or photo spots close to where you are right now. Explore a destination to see what’s there.
           </T>
-          <PressableScale onPress={() => router.navigate('/explore')} style={styles.softBtn}>
-            <T size={14} weight="700" color={C.primary}>
+          <PressableScale onPress={() => router.navigate('/explore')} style={styles.solidBtn}>
+            <T size={14} weight="700" color={C.white}>
               Explore destinations
             </T>
           </PressableScale>
@@ -929,6 +1050,22 @@ function NearYou({ places }: { places: DestinationCard[] }) {
   if (state === 'ready' && close && me) {
     return <Around title="Near you" sub="Around where you are now · closest first" slug={close.slug} near={me} where="near you" />;
   }
+  // Nothing of ours near you (or no location): show a popular place, and say so.
+  const popular = places.find((d) => d.status !== 'soon' && d.stay_count > 0);
+  if (popular) {
+    return (
+      <View style={{ gap: 8 }}>
+        <Around title={`Around ${popular.name}`} sub={state === 'ask' ? 'A popular place to start' : 'Nothing near you yet, so here is a popular place'} slug={popular.slug} near={{ lat: popular.lat, lng: popular.lng }} where={`in ${popular.name}`} />
+        {state === 'ask' ? (
+          <PressableScale onPress={() => locate(true)} accessibilityRole="button" style={[styles.addDay, { marginHorizontal: 24 }]}>
+            <T size={14} weight="700" color={C.primary}>
+              Show what’s near me
+            </T>
+          </PressableScale>
+        ) : null}
+      </View>
+    );
+  }
   return (
     <View style={{ gap: 12 }}>
       <SectionHead title="Near you" sub="Around where you are now" />
@@ -944,8 +1081,8 @@ function NearYou({ places }: { places: DestinationCard[] }) {
             <T size={13} color={C.muted} style={{ textAlign: 'center' }}>
               Turn on location to see stays, services and photo spots near you.
             </T>
-            <PressableScale onPress={() => locate(true)} style={styles.softBtn}>
-              <T size={14} weight="700" color={C.primary}>
+            <PressableScale onPress={() => locate(true)} style={styles.solidBtn}>
+              <T size={14} weight="700" color={C.white}>
                 Turn on location
               </T>
             </PressableScale>
@@ -962,7 +1099,7 @@ function NearYou({ places }: { places: DestinationCard[] }) {
 
 export default function Home() {
   const { user } = useAuth();
-  const { current, trips: tripList, refresh: refreshTrips } = useTrips();
+  const { current, trips: tripList, refresh: refreshTrips, choose, ready: tripsReady, loadingCurrent } = useTrips();
   const insets = useSafeAreaInsets();
   const [query, setQuery] = useState('');
   const places = useAsync(() => api.destinations(), [user?.id, user?.needs.join(',')]);
@@ -971,6 +1108,16 @@ export default function Home() {
 
   // The trip on Home: the one open in the planner, if it hasn't ended.
   const trip = current && (!current.end_date || daysUntil(current.end_date) >= 0) ? current : null;
+  // If the open trip is over, Home moves on to your next one.
+  const upNext = current && !trip ? (nextTrip(tripList)?.id ?? null) : null;
+  useFocusEffect(
+    useCallback(() => {
+      if (upNext) choose(upNext);
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [upNext]),
+  );
+  // Still finding out if you have a trip: hold its place, so the page doesn't jump.
+  const finding = !tripsReady || (loadingCurrent && !current);
   const live = trip ? todayIndex(trip) : null;
   const stay = trip?.bookings.find(LIVE) ?? null;
   const stayInfo = useAsync(() => (stay ? api.stay(stay.business_id) : Promise.resolve(null)), [stay?.business_id]);
@@ -996,10 +1143,12 @@ export default function Home() {
     const past = tripList.filter((t) => t.end_date && daysUntil(t.end_date) < 0).sort((a, b) => (b.end_date ?? '').localeCompare(a.end_date ?? ''));
     for (const t of past) {
       const d = places.data?.find((p) => p.slug === t.destination.slug);
-      if (d && d.my_rating == null) return { d, month: shortDate(t.start_date ?? t.end_date ?? '').split(' ')[2] ?? '' };
+      if (d && d.my_rating == null) return { d, month: MONTH_NAMES[parseDate(t.start_date ?? t.end_date ?? '').getMonth()] ?? 'your trip' };
     }
-    return null;
-  }, [tripList, places.data]);
+    // No finished trip to ask about: ask about a popular place instead.
+    const other = places.data?.find((p) => p.my_rating == null && p.status !== 'soon' && p.slug !== trip?.destination.slug);
+    return other ? { d: other, month: null } : null;
+  }, [tripList, places.data, trip?.destination.slug]);
 
   // The latest trip that's over (in the last 60 days) and not saved to Memories yet.
   const toSave = useMemo(
@@ -1059,7 +1208,7 @@ export default function Home() {
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: C.page }}
-      contentContainerStyle={{ paddingTop: insets.top + 16, paddingBottom: insets.bottom + 130, gap: 22 }}
+      contentContainerStyle={{ paddingTop: insets.top + 12, paddingBottom: insets.bottom + 130, gap: 22 }}
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
       refreshControl={
@@ -1086,14 +1235,15 @@ export default function Home() {
           </T>
         </View>
         <View style={{ flexDirection: 'row', gap: 10 }}>
-          <PressableScale
+          {/* With no trip and no chats yet, there is nothing to open. */}
+          {trip || booking || convos.data?.length || newMessages ? <PressableScale
             onPress={() => router.push('/messages')}
             accessibilityRole="button"
             accessibilityLabel={newMessages ? `Messages, ${newMessages} new` : 'Messages'}
             style={styles.bell}
           >
             <Nudge count={newMessages}>
-              <Ionicons name="chatbubble-ellipses-outline" size={20} color={C.ink} />
+              <Ionicons name="chatbubble-outline" size={20} color={C.ink} />
             </Nudge>
             {newMessages ? (
               <View style={[styles.bellBadge, { backgroundColor: C.primary }]}>
@@ -1102,7 +1252,7 @@ export default function Home() {
                 </T>
               </View>
             ) : null}
-          </PressableScale>
+          </PressableScale> : null}
           <PressableScale
             onPress={() => router.push('/notifications')}
             accessibilityRole="button"
@@ -1121,11 +1271,11 @@ export default function Home() {
             ) : null}
           </PressableScale>
           <PressableScale onPress={() => router.navigate('/profile')} accessibilityRole="button" accessibilityLabel="Your profile">
-            <LinearGradient colors={[C.primary, '#38BDF8']} start={{ x: 0.2, y: 0 }} end={{ x: 0.8, y: 1 }} style={styles.avatar}>
+            <RealGradient colors={['#1D4ED8', '#38BDF8']} start={{ x: 0.2, y: 0 }} end={{ x: 0.8, y: 1 }} style={styles.avatar}>
               <T size={17} weight="700" color={C.white}>
                 {firstName.slice(0, 1).toUpperCase() || 'R'}
               </T>
-            </LinearGradient>
+            </RealGradient>
           </PressableScale>
         </View>
       </FadeIn>
@@ -1158,7 +1308,7 @@ export default function Home() {
             </PressableScale>
           ) : null}
           <PressableScale onPress={() => router.navigate('/explore')} accessibilityRole="button" accessibilityLabel="Filters" style={styles.filter}>
-            <Ionicons name="options-outline" size={19} color={C.white} />
+            <Ionicons name="filter-outline" size={19} color={C.white} />
           </PressableScale>
         </View>
         {query.trim() ? (
@@ -1187,26 +1337,24 @@ export default function Home() {
       <FadeIn index={1} style={styles.tools}>
         {(
           [
-            ['language', 'Translate', '#EFF6FF', C.primary, () => router.push('/translate')],
-            ['cash-outline', 'Money', '#DCFCE7', C.green, () => router.push('/money')],
+            ['chatbox-outline', 'Translate', '#EEF4FF', C.primary, () => router.push('/translate')],
+            ['cash-outline', 'Money', '#EEF4FF', C.primary, () => router.push('/money')],
             [
-              'bulb-outline',
-              'Local tips',
-              '#FEF3C7',
-              C.amberInk,
+              'book-outline',
+              'Tips',
+              '#EEF4FF',
+              C.primary,
               () => {
                 // On a trip: that place. Otherwise the screen finds the destination nearest to you.
                 router.push(`/local/${trip?.destination.slug ?? 'near'}`);
               },
             ],
-            ['shield-checkmark-outline', 'SOS', '#FEF2F2', C.red, () => router.push(trip ? { pathname: '/safety', params: { place: trip.destination.slug } } : '/safety')],
+            ['shield-outline', 'Safety', '#EEF4FF', C.primary, () => router.push(trip ? { pathname: '/safety', params: { place: trip.destination.slug } } : '/safety')],
           ] as [IconName, string, string, string, () => void][]
         ).map(([icon, label, bg, ink, go]) => (
-          <PressableScale key={label} onPress={go} accessibilityRole="button" accessibilityLabel={label} style={styles.tool}>
-            <View style={[styles.toolIcon, { backgroundColor: bg }]}>
-              <Ionicons name={icon} size={22} color={ink} />
-            </View>
-            <T size={12} weight="600" color={C.body}>
+          <PressableScale key={label} onPress={go} accessibilityRole="button" accessibilityLabel={label} outerStyle={{ flex: 1 }} style={[styles.tool, { backgroundColor: bg }]}>
+            <Ionicons name={icon} size={22} color={ink} />
+            <T size={12} weight="700" color={C.ink}>
               {label}
             </T>
           </PressableScale>
@@ -1215,15 +1363,16 @@ export default function Home() {
 
       {/* Top: today, your trip, a booking, or an invitation to plan */}
       <FadeIn index={2} style={{ gap: 22 }}>
-        {trip && live != null ? (
+        {finding ? (
+          <Skeleton style={{ height: 180, borderRadius: 16, marginHorizontal: 24 }} />
+        ) : trip && live != null ? (
           <TodayCard trip={trip} day={live} weather={todayWeather} />
         ) : trip ? (
           <>
-            <TripCard trip={trip} />
-            <Countdown trip={trip} />
+            <TripCard trip={trip} policy={stayInfo.data?.cancellation} />
           </>
         ) : booking ? (
-          <BookingCard b={booking} />
+          <BookingCard b={booking} policy={bookingStay.data?.cancellation} />
         ) : (
           <PlanCta />
         )}
@@ -1240,7 +1389,20 @@ export default function Home() {
         )}
       </FadeIn>
 
-      <FadeIn index={4}>{trip ? <YourPlan trip={trip} weather={weather.data ?? []} startDay={live ?? 0} /> : <NoPlans />}</FadeIn>
+      {trip ? (
+        <FadeIn index={4}>
+          <YourPlan trip={trip} weather={weather.data ?? []} startDay={live ?? 0} />
+        </FadeIn>
+      ) : !finding && places.data ? (
+        <FadeIn index={4}>
+          <StartToday
+            place={places.data.find((d) => d.slug === bookingStay.data?.destination_slug) ?? places.data.find((d) => d.status !== 'soon') ?? null}
+            savedCount={saved.data?.length ?? 0}
+            tripCount={tripList.length}
+            bookingCount={bookings.data?.filter(LIVE).length ?? 0}
+          />
+        </FadeIn>
+      ) : null}
 
       {toSave ? (
         <FadeIn index={5}>
@@ -1250,13 +1412,13 @@ export default function Home() {
 
       {toRate ? (
         <FadeIn index={5}>
-          <RateCard d={toRate.d} month={toRate.month} />
+          <RateCard key={toRate.d.slug} d={toRate.d} month={toRate.month} />
         </FadeIn>
       ) : null}
 
-      {saved.data?.length ? (
+      {saved.data && places.data ? (
         <FadeIn index={6}>
-          <SavedRow items={saved.data} />
+          {saved.data.length ? <SavedRow items={saved.data} /> : <SaveIdeas places={places.data} onSaved={() => saved.reload(true)} />}
         </FadeIn>
       ) : null}
 
@@ -1289,10 +1451,13 @@ export default function Home() {
 
 const styles = StyleSheet.create({
   between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  bellBadge: { position: 'absolute', top: -3, right: -3, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4, backgroundColor: C.red, borderWidth: 2, borderColor: C.page, alignItems: 'center', justifyContent: 'center' },
-  tools: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 24, marginTop: -6 },
-  tool: { alignItems: 'center', gap: 6, width: 74 },
-  toolIcon: { width: 54, height: 54, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  bellBadge: { position: 'absolute', top: -2, right: -2, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4, backgroundColor: C.red, borderWidth: 2, borderColor: C.white, alignItems: 'center', justifyContent: 'center' },
+  tools: { flexDirection: 'row', gap: 10, paddingHorizontal: 24, marginTop: -10 },
+  tool: { alignItems: 'center', gap: 6, paddingVertical: 14, borderRadius: 18, width: '100%' },
+  yellow: { borderRadius: 16, padding: 16, backgroundColor: '#FFF4CC', borderWidth: 1, borderColor: '#FFD966', gap: 10 },
+  yDot: { width: 22, height: 22, borderRadius: 11, backgroundColor: '#0B1B3A', alignItems: 'center', justifyContent: 'center' },
+  yBtn: { height: 42, borderRadius: 12, backgroundColor: '#0B1B3A', alignItems: 'center', justifyContent: 'center', width: '100%' },
+  yGhost: { height: 42, borderRadius: 12, borderWidth: 1.5, borderColor: '#0B1B3A', alignItems: 'center', justifyContent: 'center', width: '100%' },
   bell: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' },
   avatar: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   search: { height: 54, borderRadius: 18, borderWidth: 1.5, borderColor: C.line, backgroundColor: C.white, flexDirection: 'row', alignItems: 'center', paddingLeft: 16, paddingRight: 6, gap: 10 },
@@ -1304,75 +1469,45 @@ const styles = StyleSheet.create({
   trip: { borderRadius: 24, padding: 18, gap: 12, overflow: 'hidden' },
   tripCircle: { position: 'absolute', width: 200, height: 200, borderRadius: 100, right: -70, top: -90, backgroundColor: 'rgba(255,255,255,0.12)' },
   tripWhen: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10, backgroundColor: 'rgba(255,255,255,0.18)' },
-  tripBadge: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10, backgroundColor: C.white },
   liveDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#4ADE80' },
   todayBtn: { height: 46, borderRadius: 14, backgroundColor: C.white, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   todayGhost: { height: 46, borderRadius: 14, borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.35)', alignItems: 'center', justifyContent: 'center' },
   nextRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingTop: 12, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.14)' },
-  cta: { borderRadius: 24, padding: 18, gap: 12, backgroundColor: C.soft, borderWidth: 2, borderStyle: 'dashed', borderColor: '#93C5FD' },
-  ctaIcon: { width: 48, height: 48, borderRadius: 16, backgroundColor: C.primary, alignItems: 'center', justifyContent: 'center' },
-  ctaBtn: { height: 48, borderRadius: 14, backgroundColor: C.primary, alignItems: 'center', justifyContent: 'center' },
-  card: { padding: 14, borderRadius: 22, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, gap: 10 },
-  daysBox: { width: 52, height: 52, borderRadius: 16, backgroundColor: C.amberSoft, alignItems: 'center', justifyContent: 'center' },
-  track: { height: 6, borderRadius: 3, backgroundColor: C.line, overflow: 'hidden' },
-  fill: { height: 6, borderRadius: 3, backgroundColor: '#F59E0B' },
-  nudge: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 10 },
-  box: { width: 24, height: 24, borderRadius: 8, borderWidth: 2, borderColor: C.edge, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' },
-  boxOn: { backgroundColor: C.green, borderColor: C.green },
+  card: { padding: 16, borderRadius: 22, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, gap: 10 },
+  box: { width: 22, height: 22, borderRadius: 7, borderWidth: 2, borderColor: '#94A3B8', backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' },
+  boxOn: { backgroundColor: C.primary, borderColor: C.primary },
+  dayCell: { height: 60, borderRadius: 14, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center', gap: 2 },
+  dayCellOn: { borderColor: C.primary, backgroundColor: '#EEF4FF' },
+  wxLine: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderTopWidth: 1, borderBottomWidth: 1, borderColor: '#D9E3F2' },
+  nudgeRow: { minHeight: 68, paddingVertical: 14, paddingHorizontal: 16, borderRadius: 18, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, flexDirection: 'row', alignItems: 'center', gap: 14 },
+  checkTile: { width: 38, height: 38, borderRadius: 12, backgroundColor: '#EEF4FF', alignItems: 'center', justifyContent: 'center' },
+  addDay: { minHeight: 48, borderRadius: 18, borderWidth: 1.5, borderStyle: 'dashed', borderColor: '#93C5FD', alignItems: 'center', justifyContent: 'center' },
   pill: { height: 40, paddingHorizontal: 16, borderRadius: 20, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, justifyContent: 'center' },
   pillSmall: { height: 34, paddingHorizontal: 14, borderRadius: 17, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, justifyContent: 'center' },
-  pillOn: { backgroundColor: C.primary, borderColor: C.primary },
-  pillDark: { backgroundColor: C.ink, borderColor: C.ink },
-  trend: { width: CARD_W, height: 300, borderRadius: 26, overflow: 'hidden' },
+  pillOn: { backgroundColor: '#1D4ED8', borderColor: '#1D4ED8' },
+  pillDark: { backgroundColor: '#1D4ED8', borderColor: '#1D4ED8' },
+  bookBtn: { height: 32, paddingHorizontal: 14, borderRadius: 10, borderWidth: 1.5, borderColor: '#1D4ED8', justifyContent: 'center' },
+  trend: { width: CARD_W, height: 290, borderRadius: 26, overflow: 'hidden' },
   trendCircle: { position: 'absolute', width: 220, height: 220, borderRadius: 110, right: -90, top: -80, backgroundColor: 'rgba(255,255,255,0.16)' },
   trendShade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 170 },
   seeAllCard: { width: 140, alignSelf: 'stretch', borderRadius: 24, borderWidth: 1.5, borderColor: C.line, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', gap: 6, padding: 12 },
   rank: { position: 'absolute', top: 14, left: 14, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 11, backgroundColor: 'rgba(234,88,12,0.92)' },
+  temp: { position: 'absolute', top: 14, right: 14, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 11, backgroundColor: 'rgba(255,255,255,0.92)' },
   trendText: { position: 'absolute', left: 16, right: 16, bottom: 16, gap: 6 },
   ratingPill: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 10, backgroundColor: 'rgba(15,23,42,0.45)' },
-  fitPill: { alignSelf: 'flex-start', paddingHorizontal: 9, paddingVertical: 5, borderRadius: 10, backgroundColor: C.amberSoft },
-  dayChip: {
-    width: 78,
-    paddingVertical: 10,
-    borderRadius: 20,
-    backgroundColor: C.white,
-    borderWidth: 1.5,
-    borderColor: C.line,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-  },
-  dayChipOn: {
-    backgroundColor: C.primary,
-    borderColor: C.primary,
-    ...Platform.select<ViewStyle>({
-      ios: { shadowColor: C.primary, shadowOpacity: 0.3, shadowRadius: 8, shadowOffset: { width: 0, height: 6 } },
-      default: { elevation: 4 },
-    }),
-  },
-  wx: { marginHorizontal: 24, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 16, backgroundColor: C.soft, flexDirection: 'row', alignItems: 'center', gap: 10 },
-  wxWarn: { backgroundColor: C.amberSoft },
-  planCard: { marginHorizontal: 24, paddingHorizontal: 16, paddingTop: 6, borderRadius: 22, backgroundColor: C.white, borderWidth: 1, borderColor: C.line },
-  planRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingVertical: 12 },
-  planLine: { borderBottomWidth: 1, borderBottomColor: '#F1F5F9' },
   memoryBanner: { padding: 14, borderRadius: 18, backgroundColor: '#FFF4CC', borderWidth: 1, borderColor: '#FFD966', flexDirection: 'row', alignItems: 'center', gap: 12 },
   memoryIcon: { width: 42, height: 42, borderRadius: 13, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
-  addRow: { minHeight: 44, justifyContent: 'center', borderTopWidth: 1, borderTopColor: '#F1F5F9' },
-  emptyIcon: { width: 52, height: 52, borderRadius: 26, backgroundColor: C.soft, alignItems: 'center', justifyContent: 'center' },
-  smallPrimary: { marginTop: 4, height: 44, paddingHorizontal: 20, borderRadius: 14, backgroundColor: C.primary, justifyContent: 'center' },
   rateArt: { width: 44, height: 44, borderRadius: 14 },
-  star: { height: 44, borderRadius: 12, borderWidth: 1, borderColor: C.line, backgroundColor: '#F8FAFC', alignItems: 'center', justifyContent: 'center' },
-  starOn: { borderColor: '#F59E0B', backgroundColor: C.amberSoft },
-  savedIcon: { width: 30, height: 30, borderRadius: 10, backgroundColor: C.sky, alignItems: 'center', justifyContent: 'center' },
-  saved: { width: 140, borderRadius: 18, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, overflow: 'hidden' },
-  savedArt: { height: 78 },
-  savedKind: { position: 'absolute', top: 8, left: 8, paddingHorizontal: 7, paddingVertical: 3, borderRadius: 8, backgroundColor: 'rgba(15,23,42,0.45)' },
-  savedMark: { position: 'absolute', top: 6, right: 6, width: 28, height: 28, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.92)', alignItems: 'center', justifyContent: 'center' },
-  placeRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, paddingLeft: 10, paddingRight: 12, borderRadius: 18, backgroundColor: C.white, borderWidth: 1, borderColor: C.line },
-  placeTile: { width: 48, height: 48, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
-  badge: { paddingHorizontal: 9, paddingVertical: 5, borderRadius: 10 },
+  star: { height: 44, borderRadius: 12, borderWidth: 1, borderColor: C.line, backgroundColor: '#F8FAFC', alignItems: 'center', justifyContent: 'center', width: '100%' },
+  starOn: { borderColor: '#F59E0B', backgroundColor: '#FEF3C7' },
+  saved: { width: 156, padding: 8, paddingBottom: 12, borderRadius: 16, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, gap: 8 },
+  saveMark: { position: 'absolute', top: 14, right: 14 },
+  saveMarkBtn: { width: 34, height: 34, borderRadius: 17, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' },
+  savedArt: { height: 92, borderRadius: 11, overflow: 'hidden' },
+  placeRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingLeft: 12, paddingRight: 14, borderRadius: 16, backgroundColor: C.white, borderWidth: 1, borderColor: C.line },
+  placeTile: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   emptyRow: { padding: 16, borderRadius: 18, backgroundColor: C.white, borderWidth: 1, borderColor: C.line },
-  nothing: { paddingVertical: 20, paddingHorizontal: 16, borderRadius: 18, backgroundColor: C.white, borderWidth: 1.5, borderStyle: 'dashed', borderColor: C.edge, alignItems: 'center', gap: 6 },
+  nothing: { paddingVertical: 20, paddingHorizontal: 16, borderRadius: 16, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, alignItems: 'center', gap: 6 },
   nothingIcon: { width: 44, height: 44, borderRadius: 22, backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center' },
-  softBtn: { marginTop: 4, height: 40, paddingHorizontal: 16, borderRadius: 12, backgroundColor: C.soft, justifyContent: 'center' },
+  solidBtn: { marginTop: 4, height: 40, paddingHorizontal: 16, borderRadius: 12, backgroundColor: C.primary, justifyContent: 'center' },
 });

@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
+import { LinearGradient } from '../../src/Gradient';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
 import { Animated, ScrollView, Share, StyleSheet, View } from 'react-native';
@@ -127,7 +127,7 @@ export default function ServiceScreen() {
               {s.name}
             </T>
             <T size={14} color={C.muted}>
-              {[s.tagline, s.rating != null ? `★ ${s.rating} (${s.review_count})` : 'New on Romoa'].filter(Boolean).join(' · ')}
+              {[s.tagline, s.rating != null ? `${s.rating} · ${s.review_count} reviews` : 'New on Romoa'].filter(Boolean).join(' · ')}
             </T>
           </FadeIn>
 
@@ -161,7 +161,7 @@ export default function ServiceScreen() {
           </FadeIn>
 
           <FadeIn index={3} style={{ gap: 8 }}>
-            <T size={19} weight="700">
+            <T size={20} weight="800" style={{ letterSpacing: -0.4 }}>
               What you can book
             </T>
             {s.extras.map((e) => (
@@ -194,8 +194,8 @@ export default function ServiceScreen() {
 
           <FadeIn index={5} style={{ gap: 10 }}>
             <View style={styles.between}>
-              <T size={19} weight="700">
-                Reviews{reviews.data?.rating != null ? ` · ★ ${reviews.data.rating}` : ''}
+              <T size={20} weight="800" style={{ letterSpacing: -0.4 }}>
+                Reviews{reviews.data?.rating != null ? ` · ${reviews.data.rating} / 5` : ''}
               </T>
               <T size={13} color={C.muted}>
                 {reviews.data?.count ?? 0} reviews
@@ -305,7 +305,7 @@ export default function ServiceScreen() {
           </PressableScale>
           <PressableScale haptic="firm" onPress={inPlan ? () => router.navigate('/profile') : add} style={[styles.primary, inPlan ? { backgroundColor: '#DCFCE7' } : null]}>
             <T size={15} weight="700" color={inPlan ? '#14532D' : C.white}>
-              {inPlan ? '✓ See plan' : '+ Add to my plan'}
+              {inPlan ? 'See plan' : '+ Add to my plan'}
             </T>
           </PressableScale>
         </View>

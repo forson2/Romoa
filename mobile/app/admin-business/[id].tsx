@@ -181,7 +181,7 @@ export default function AdminBusiness() {
                         style={[styles.tick, on ? styles.tickOn : null]}
                       >
                         <T size={12} weight="700" color={on ? '#14532D' : C.ink}>
-                          {on ? '✓ OK' : 'Looks OK?'}
+                          {on ? 'OK' : 'Looks OK?'}
                         </T>
                       </PressableScale>
                     ) : null}
@@ -236,7 +236,7 @@ export default function AdminBusiness() {
                       Needs checked by Romoa
                     </T>
                     <T size={12} color={C.faint}>
-                      Shows “✓ Checked” next to their needs
+                      Shows “Checked” next to their needs
                     </T>
                   </View>
                   <Switch
@@ -298,7 +298,7 @@ export default function AdminBusiness() {
             <>
               <SmallButton label="Ask for changes" onPress={() => setMode('ask')} flex />
               <SmallButton
-                label={allTicked || uploaded.length === 0 ? '✓ Approve & go live' : 'Tick each document'}
+                label={allTicked || uploaded.length === 0 ? 'Approve & go live' : 'Tick each document'}
                 tone="green"
                 onPress={approve}
                 disabled={busy || (!allTicked && uploaded.length > 0)}

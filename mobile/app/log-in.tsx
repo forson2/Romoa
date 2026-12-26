@@ -1,12 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useRef, useState } from 'react';
-import { Platform, StyleSheet, Text, TextInput, View, type ViewStyle } from 'react-native';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { ApiError } from '../src/api';
 import { useAuth } from '../src/auth';
 import { Field, Page, PrimaryButton, RoundBack, SocialRow, Sub, Title } from '../src/onboarding';
 import { C, FadeIn, PressableScale, T } from '../src/ui';
+import { MarkTile } from '../src/Mark';
 
 export default function LogIn() {
   const { signIn } = useAuth();
@@ -54,9 +55,7 @@ export default function LogIn() {
       </View>
 
       <FadeIn style={{ gap: 14, marginTop: 8 }}>
-        <View style={[styles.mark, markShadow]}>
-          <Ionicons name="location" size={28} color={C.white} />
-        </View>
+        <MarkTile size={52} radius={16} />
         <View style={{ gap: 6 }}>
           <Title size={30}>Welcome back</Title>
           <Sub>Log in to see your trips, bookings and saved places.</Sub>
@@ -129,13 +128,8 @@ export default function LogIn() {
   );
 }
 
-const markShadow = Platform.select<ViewStyle>({
-  ios: { shadowColor: C.blue, shadowOpacity: 0.28, shadowRadius: 11, shadowOffset: { width: 0, height: 10 } },
-  default: { elevation: 6 },
-}) as ViewStyle;
 
 const styles = StyleSheet.create({
-  mark: { width: 52, height: 52, borderRadius: 16, backgroundColor: C.blue, alignItems: 'center', justifyContent: 'center' },
   icon: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   forgot: { height: 44, paddingLeft: 4, paddingRight: 10, justifyContent: 'center' },
   formError: { flexDirection: 'row', gap: 8, alignItems: 'center', padding: 12, borderRadius: 14, backgroundColor: C.redSoft },

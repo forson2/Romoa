@@ -52,7 +52,7 @@ export default function Disputes() {
         setRefreshing(false);
       }}
     >
-      <AdminTop title="Disputes" sub="Guest and place disagree. Romoa holds the money until you decide." />
+      <AdminTop kicker="DECISIONS" title="Disputes" sub="Guest and place disagree. Romoa holds the money until you decide." />
       <View style={{ padding: 20, gap: 16 }}>
         <View style={[styles.held, blueShadow]}>
           <T size={12} weight="700" color="rgba(255,255,255,0.85)" style={{ letterSpacing: 0.4 }}>

@@ -1,11 +1,12 @@
-// Pieces shared by the business screens: guest avatar, request card, check-in with the guest's code.
+// Pieces shared by the business screens: guest avatar and request card.
 import { useState } from 'react';
-import { StyleSheet, TextInput, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { api, errorMessage } from './api';
 import { NEED_LABEL, avatarColor, cash, hoursLeft, shortDates } from './business';
 import type { GuestBooking } from './types';
-import { C, Chip, FadeIn, PressableScale, T, haptic, smooth, useToast } from './ui';
+import { Chip, FadeIn, PressableScale, T, haptic, smooth, useToast } from './ui';
+import { H as C } from './host';
 
 export function Avatar({ name, size = 42 }: { name: string; size?: number }) {
   return (
@@ -22,7 +23,7 @@ export const needsText = (b: GuestBooking) => b.guest_needs.map((n) => NEED_LABE
 const REASONS = ['Fully booked', 'Dates closed', "Can't meet a need"];
 
 /** A paid request the business must answer, with a countdown and a reason when saying no. */
-export function RequestCard({ booking, onDone }: { booking: GuestBooking; onDone: (b: GuestBooking) => void }) {
+export function RequestCard({ booking, onDone, onOpen }: { booking: GuestBooking; onDone: (b: GuestBooking) => void; onOpen?: () => void }) {
   const toast = useToast();
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -47,7 +48,7 @@ export function RequestCard({ booking, onDone }: { booking: GuestBooking; onDone
 
   return (
     <View style={styles.card}>
-      <View style={styles.row}>
+      <PressableScale onPress={onOpen} haptic={onOpen ? 'tap' : false} scaleTo={onOpen ? 0.985 : 1} style={styles.row}>
         <Avatar name={booking.guest_name} />
         <View style={{ flex: 1, gap: 2 }}>
           <View style={styles.between}>
@@ -63,7 +64,7 @@ export function RequestCard({ booking, onDone }: { booking: GuestBooking; onDone
             </T>
           ) : null}
         </View>
-      </View>
+      </PressableScale>
       <View style={styles.row}>
         <View style={styles.track}>
           <View style={[styles.fill, { width: `${Math.min(100, Math.round((hours / 24) * 100))}%`, backgroundColor: urgent ? C.red : C.amberInk }]} />
@@ -93,10 +94,10 @@ export function RequestCard({ booking, onDone }: { booking: GuestBooking; onDone
         </FadeIn>
       ) : (
         <View style={styles.row}>
-          <PressableScale disabled={busy} onPress={() => { haptic.select(); smooth(); setAsking(true); }} style={[styles.btn, styles.ghost]}>
+          <PressableScale disabled={busy} onPress={() => { haptic.select(); smooth(); setAsking(true); }} outerStyle={{ flex: 1 }} style={[styles.btn, styles.ghost]}>
             <T weight="700">Decline</T>
           </PressableScale>
-          <PressableScale disabled={busy} onPress={() => run(() => api.biz.accept(booking.id), `Accepted · ${first} was told`)} style={[styles.btn, styles.primary]}>
+          <PressableScale disabled={busy} onPress={() => run(() => api.biz.accept(booking.id), `Accepted · ${first} was told`)} outerStyle={{ flex: 1 }} style={[styles.btn, styles.primary]}>
             <T weight="700" color={C.white}>
               {busy ? 'Saving…' : 'Accept'}
             </T>
@@ -107,80 +108,16 @@ export function RequestCard({ booking, onDone }: { booking: GuestBooking; onDone
   );
 }
 
-/** Ask the guest for the 4-digit code on their booking; entering it checks them in. */
-export function CheckIn({ booking, onDone }: { booking: { id: string; guest_name: string }; onDone: (b: GuestBooking) => void }) {
-  const toast = useToast();
-  const [code, setCode] = useState('');
-  const [busy, setBusy] = useState(false);
-  const first = booking.guest_name.split(' ')[0];
-
-  const go = async (fn: () => Promise<GuestBooking>, ok: string) => {
-    setBusy(true);
-    try {
-      const b = await fn();
-      haptic.success();
-      smooth();
-      toast(ok);
-      onDone(b);
-    } catch (e) {
-      haptic.error();
-      toast(errorMessage(e), 'error');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <FadeIn style={styles.code}>
-      <T size={13} weight="700">
-        Ask {first} for the 4-digit code
-      </T>
-      <T size={12} color={C.muted}>
-        It's on the booking in their Romoa app. Entering it releases your payout.
-      </T>
-      <View style={styles.row}>
-        <TextInput
-          value={code}
-          onChangeText={(v) => setCode(v.replace(/\D/g, '').slice(0, 4))}
-          keyboardType="number-pad"
-          maxLength={4}
-          placeholder="• • • •"
-          placeholderTextColor={C.slate}
-          style={styles.codeInput}
-          accessibilityLabel="Guest code"
-        />
-        <PressableScale
-          disabled={busy || code.length !== 4}
-          onPress={() => go(() => api.biz.checkIn(booking.id, code), `${first} is checked in`)}
-          style={[styles.confirm, { backgroundColor: code.length === 4 ? C.primary : C.slate }]}
-        >
-          <T weight="700" color={C.white}>
-            {busy ? '…' : 'Confirm'}
-          </T>
-        </PressableScale>
-      </View>
-      <PressableScale onPress={() => go(() => api.biz.noShow(booking.id), `Marked as no-show · your cancellation rule applies`)}>
-        <T size={13} weight="700" color={C.red}>
-          Guest didn't come
-        </T>
-      </PressableScale>
-    </FadeIn>
-  );
-}
-
 const styles = StyleSheet.create({
   avatar: { alignItems: 'center', justifyContent: 'center' },
-  card: { padding: 14, borderRadius: 22, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, gap: 10 },
+  card: { padding: 14, borderRadius: 14, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, gap: 10 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   between: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
   track: { flex: 1, height: 6, borderRadius: 3, backgroundColor: C.bg, overflow: 'hidden' },
   fill: { height: 6, borderRadius: 3 },
   ask: { padding: 12, borderRadius: 14, backgroundColor: C.bg, gap: 8 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  btn: { flex: 1, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  btn: { width: '100%', height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   ghost: { borderWidth: 1.5, borderColor: C.edge, backgroundColor: C.white },
   primary: { backgroundColor: C.primary },
-  code: { padding: 12, borderRadius: 14, backgroundColor: '#F8FBFF', borderWidth: 1, borderColor: '#DBEAFE', gap: 8 },
-  codeInput: { flex: 1, height: 48, borderRadius: 12, borderWidth: 1.5, borderColor: C.edge, backgroundColor: C.white, fontSize: 22, fontWeight: '700', letterSpacing: 8, textAlign: 'center', color: C.ink },
-  confirm: { height: 48, paddingHorizontal: 18, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
 });

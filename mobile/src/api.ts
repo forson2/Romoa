@@ -55,6 +55,7 @@ import type {
   Listing,
   Payout,
   Room,
+  RoomAmenity,
   RuleKey,
   TeamMember,
   Thread,
@@ -492,8 +493,12 @@ export const api = {
     deleteListingPhoto: (id: string, photoId: number) => request<void>('DELETE', `/business/listings/${id}/photos/${photoId}`),
     addRoom: (id: string, body: { name: string; sleeps: number; units: number; price_cents: number }) =>
       request<Room>('POST', `/business/listings/${id}/rooms`, body),
-    updateRoom: (id: string, roomId: string, body: Partial<{ name: string; sleeps: number; units: number; price_cents: number; is_active: boolean }>) =>
+    updateRoom: (id: string, roomId: string, body: Partial<{ name: string; description: string; sleeps: number; units: number; price_cents: number; is_active: boolean; amenities: RoomAmenity[]; needs: Need[] }>) =>
       request<Room>('PATCH', `/business/listings/${id}/rooms/${roomId}`, body),
+    uploadRoomPhoto: (id: string, roomId: string, data: string, content_type: 'image/jpeg' | 'image/png' | 'image/webp') =>
+      request<Room>('POST', `/business/listings/${id}/rooms/${roomId}/photo-upload`, { data, content_type }),
+    removeRoomPhoto: (id: string, roomId: string, url: string) => request<Room>('POST', `/business/listings/${id}/rooms/${roomId}/photo-remove`, { url }),
+    savers: (id: string) => request<{ count: number }>('GET', `/business/listings/${id}/savers`),
     addExtra: (id: string, body: { name: string; price_cents: number }) => request<Extra>('POST', `/business/listings/${id}/extras`, body),
     updateExtra: (id: string, extraId: string, body: Partial<{ name: string; price_cents: number; is_active: boolean }>) =>
       request<Extra>('PATCH', `/business/listings/${id}/extras/${extraId}`, body),

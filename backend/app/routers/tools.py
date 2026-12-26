@@ -141,7 +141,7 @@ def build_notifications(conn: Conn, user: dict, now: datetime | None = None) -> 
             left = (start - today).days
             stone = min((m for m in _MILESTONES if left <= m), default=None)
             if stone is not None:
-                todo = [c for c in ("guide", "contact", "invite", "pack", "offline") if c not in t["checks"]]
+                todo = [c for c in ("guide", "contact", "invite", "pack", "offline", "taxi") if c not in t["checks"]]
                 when = "Today's the day" if left == 0 else f"{left} {'day' if left == 1 else 'days'} to go"
                 out.append(
                     {

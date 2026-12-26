@@ -1,11 +1,14 @@
+import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { api, errorMessage } from '../../src/api';
 import { ListingPicker, ToolHeader, box, useListing } from '../../src/toolsKit';
+import { HostMoneyCard } from '../../src/HostMoneyCard';
 import type { Insights, ViewSource } from '../../src/types';
-import { C, ErrorState, FadeIn, PressableScale, Screen, Segmented, Skeleton, T } from '../../src/ui';
+import { ErrorState, FadeIn, type IconName, PressableScale, Screen, Segmented, Skeleton, T } from '../../src/ui';
+import { H as C } from '../../src/host';
 
 const SOURCE: Record<ViewSource, { label: string; color: string }> = {
   search: { label: 'Search', color: C.primary },
@@ -20,10 +23,15 @@ const VERDICT = {
   same: { label: 'About the same', bg: '#F1F5F9', ink: C.muted },
   behind: { label: 'Behind', bg: C.amberSoft, ink: C.amberInk },
 };
-const TIP_ICON = (key: string) => (key === 'photos' ? '📷' : key === 'deal' ? '🏷️' : '✅');
+const TIP_ICON = (key: string): IconName => (key === 'photos' ? 'camera-outline' : key === 'deal' ? 'pricetag-outline' : 'checkmark-circle-outline');
 const pct = (a: number, b: number) => (b ? `${((a / b) * 100).toFixed(a / b < 0.1 ? 1 : 0)}%` : '–');
 
 export default function BizInsights() {
+  return <InsightsView />;
+}
+
+/** Views and bookings. As the Analytics tab it has no back button and links to money and the calendar. */
+export function InsightsView({ tab = false }: { tab?: boolean }) {
   const { listings, id, setId, error: listError } = useListing();
   const [period, setPeriod] = useState<'this' | 'last'>('this');
   const [data, setData] = useState<Insights | null>(null);
@@ -49,7 +57,12 @@ export default function BizInsights() {
   return (
     <Screen bottomSpace={60}>
       <View style={styles.pad}>
-        <ToolHeader title="Views & bookings" sub="How travellers find you, and how you compare with places near you." />
+        <ToolHeader
+          back={!tab}
+          title={tab ? 'Analytics' : 'Views & bookings'}
+          sub={tab ? `${new Date().toLocaleDateString('en-GB', { month: 'long' })} · 1–${new Date().getDate()} so far` : 'How travellers find you, and how you compare with places near you.'}
+        />
+        {tab ? <HostMoneyCard /> : null}
         <ListingPicker listings={listings} id={id} onPick={setId} />
         <Segmented
           options={[
@@ -66,7 +79,7 @@ export default function BizInsights() {
         ) : (
           <>
             <FadeIn style={styles.hero}>
-              <T size={13} weight="700" color="#BFDBFE">
+              <T size={13} weight="700" color="#9BA3B0">
                 {data.label}
                 {data.change_pct != null ? ` · ${data.change_pct >= 0 ? 'up' : 'down'} ${Math.abs(data.change_pct)}% on the month before` : ''}
               </T>
@@ -81,10 +94,10 @@ export default function BizInsights() {
               ].map(([label, v, rate, w], i) => (
                 <View key={label as string} style={{ gap: 5 }}>
                   <View style={styles.between}>
-                    <T size={13} color="#DBEAFE">
+                    <T size={13} color="#C7CCD4">
                       {label as string}
                     </T>
-                    <T size={13} color="#DBEAFE">
+                    <T size={13} color="#C7CCD4">
                       <T size={15} weight="700" color={C.white}>
                         {v as number}
                       </T>
@@ -221,7 +234,7 @@ export default function BizInsights() {
                     style={[box, styles.tip]}
                   >
                     <View style={styles.tipIcon}>
-                      <T size={20}>{TIP_ICON(t.key)}</T>
+                      <Ionicons name={TIP_ICON(t.key)} size={18} color={C.primary} />
                     </View>
                     <View style={{ flex: 1 }}>
                       <T size={14} weight="700">
@@ -246,8 +259,10 @@ export default function BizInsights() {
 }
 
 const styles = StyleSheet.create({
+  links: { flexDirection: 'row', gap: 10 },
+  link: { padding: 14, borderRadius: 14, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, gap: 6 },
   pad: { paddingHorizontal: 20, gap: 16 },
-  hero: { padding: 18, borderRadius: 24, backgroundColor: '#1E3A8A', gap: 12 },
+  hero: { padding: 18, borderRadius: 16, backgroundColor: C.ink, gap: 12 },
   between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
   track: { height: 10, borderRadius: 5, backgroundColor: 'rgba(255,255,255,0.15)', overflow: 'hidden' },
   bars: { height: 84, flexDirection: 'row', alignItems: 'flex-end', gap: 4, borderBottomWidth: 1, borderBottomColor: C.line },

@@ -330,17 +330,22 @@ def unrate_destination(slug: str, conn: Conn, user: VerifiedUser) -> dict:
 def my_saved(conn: Conn, user: VerifiedUser) -> list[dict]:
     """Destinations, stays and services you saved, newest first."""
     return conn.execute(
-        """SELECT kind, id, name, sub, rating, destination_slug, business_kind FROM (
+        """SELECT kind, id, name, sub, rating, destination_slug, business_kind, coalesce(photo_url, '') AS photo_url,
+                  from_price_cents, currency FROM (
              SELECT 'destination' AS kind, d.slug AS id, d.name, d.country AS sub,
                     (SELECT round(avg(r.rating)::numeric, 1)::float8 FROM destination_ratings r WHERE r.destination_id = d.id) AS rating,
-                    d.slug AS destination_slug, NULL::business_kind AS business_kind, s.created_at
+                    d.slug AS destination_slug, NULL::business_kind AS business_kind, s.created_at,
+                    (SELECT p.url FROM destination_photos p WHERE p.destination_id = d.id ORDER BY p.position, p.id LIMIT 1) AS photo_url,
+                    NULL::int AS from_price_cents, 'USD' AS currency
              FROM saved_destinations s JOIN destinations d ON d.id = s.destination_id
              WHERE s.user_id = %(u)s
              UNION ALL
              SELECT CASE WHEN romoa_is_stay(b.kind) THEN 'stay' ELSE 'service' END, b.id::text, b.name,
                     coalesce(d.name, '') AS sub,
                     (SELECT round(avg(v.rating)::numeric, 1)::float8 FROM reviews v WHERE v.business_id = b.id),
-                    d.slug, b.kind, s.created_at
+                    d.slug, b.kind, s.created_at,
+                    (SELECT p.url FROM business_photos p WHERE p.business_id = b.id ORDER BY p.position, p.id LIMIT 1),
+                    (SELECT min(r.price_cents) FROM rooms r WHERE r.business_id = b.id AND r.is_active), b.currency
              FROM saved_businesses s JOIN businesses b ON b.id = s.business_id
              LEFT JOIN destinations d ON d.id = b.destination_id
              WHERE s.user_id = %(u)s AND b.status = 'verified'

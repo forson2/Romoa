@@ -3,25 +3,38 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { AdminScreen, AdminTop, Avatar, IconTile, O, OButton, OCard, OTitle, Tag, type Tone, useAdminCounts, usd, when } from '../../src/admin';
+import { AdminScreen, AdminTop, Avatar, O, OButton, OCard, OTitle, Tag, type Tone, useAdminCounts, when } from '../../src/admin';
 import { api, errorMessage } from '../../src/api';
 import { useAuth } from '../../src/auth';
 import { dialog } from '../../src/dialog';
 import type { AdminActivity, AdminPayouts, AdminPerson } from '../../src/types';
 import { ErrorState, FadeIn, type IconName, PressableScale, Skeleton, T, haptic, smooth, useToast } from '../../src/ui';
 
-const day = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'long' });
 
-const TOOLS: { title: string; sub: string; icon: IconName; tone: Tone; to: string }[] = [
-  { title: 'Money', sub: 'What Romoa holds, payouts, statements', icon: 'wallet', tone: 'green', to: '/admin/money' },
-  { title: 'Destinations', sub: 'Add and edit cities, coming soon', icon: 'location', tone: 'blue', to: '/admin/destinations' },
-  { title: 'People', sub: 'Look up any traveller or business', icon: 'people', tone: 'blue', to: '/admin/people' },
-  { title: 'Message everyone', sub: 'To every traveller or business inbox', icon: 'mail', tone: 'blue', to: '/admin/broadcast' },
-  { title: 'Travel alerts', sub: 'Tell a whole city', icon: 'megaphone', tone: 'amber', to: '/admin/alerts' },
-  { title: 'Analytics', sub: 'Travellers, bookings, what they need', icon: 'stats-chart', tone: 'blue', to: '/admin/analytics' },
-  { title: 'Place health', sub: 'Scores for every live place', icon: 'pulse', tone: 'amber', to: '/admin/health' },
-  { title: 'Safety reports', sub: 'From chats between travellers and places', icon: 'shield', tone: 'red', to: '/admin/reports' },
-  { title: 'Bookings', sub: 'Look up any booking, refunds', icon: 'receipt', tone: 'grey', to: '/admin/bookings' },
+type Tool = { title: string; sub: string; icon: IconName; tone: Tone; to: string };
+const GROUPS: { label: string; rows: Tool[] }[] = [
+  {
+    label: 'Marketplace',
+    rows: [
+      { title: 'Places', sub: 'Waiting, live and paused places', icon: 'storefront-outline', tone: 'blue', to: '/admin/businesses' },
+      { title: 'Destinations', sub: 'Add and edit cities, coming soon', icon: 'location-outline', tone: 'blue', to: '/admin/destinations' },
+      { title: 'Help desk', sub: 'Every help request', icon: 'chatbubble-ellipses-outline', tone: 'blue', to: '/admin/help' },
+      { title: 'Messages from Romoa', sub: 'To every traveller or business inbox', icon: 'mail-outline', tone: 'blue', to: '/admin/broadcast' },
+      { title: 'Travel alerts', sub: 'Tell a whole city', icon: 'megaphone-outline', tone: 'amber', to: '/admin/alerts' },
+      { title: 'Place health', sub: 'Scores for every live place', icon: 'pulse-outline', tone: 'amber', to: '/admin/health' },
+      { title: 'Disputes', sub: 'Open and decided', icon: 'scale-outline', tone: 'red', to: '/admin/disputes' },
+      { title: 'Safety reports', sub: 'From chats between travellers and places', icon: 'shield-outline', tone: 'red', to: '/admin/reports' },
+    ],
+  },
+  {
+    label: 'Insight',
+    rows: [
+      { title: 'Analytics', sub: 'Bookings, money, top destinations', icon: 'stats-chart-outline', tone: 'blue', to: '/admin/analytics' },
+      { title: 'Audit log', sub: 'Every admin action, who and when', icon: 'list-outline', tone: 'grey', to: '/admin/activity' },
+      { title: 'Bookings', sub: 'Look up any booking, refunds', icon: 'receipt-outline', tone: 'grey', to: '/admin/bookings' },
+      { title: 'People', sub: 'Look up any traveller or business', icon: 'people-outline', tone: 'grey', to: '/admin/people' },
+    ],
+  },
 ];
 
 export default function AdminMore() {
@@ -92,37 +105,65 @@ export default function AdminMore() {
 
   return (
     <AdminScreen>
-      <AdminTop title="More" sub="Tools, the booking fee and your team" />
+      <AdminTop title="More" sub="Places, insight, rules and your team" />
       <View style={{ padding: 20, gap: 16 }}>
         {error && !pay ? <ErrorState message={error} onRetry={load} /> : null}
         {loading ? <Skeleton style={{ height: 240 }} /> : null}
 
-        <FadeIn>
-          <OCard style={{ paddingVertical: 6 }}>
-            {TOOLS.map((t, i) => (
-              <PressableScale
-                key={t.to}
-                onPress={() => router.navigate(t.to as never)}
-                accessibilityRole="button"
-                accessibilityLabel={t.title}
-                scaleTo={0.98}
-                style={[styles.tool, i ? { borderTopWidth: 1, borderTopColor: O.line } : null]}
-              >
-                <IconTile icon={t.icon} tone={t.tone} size={42} />
-                <View style={{ flex: 1 }}>
-                  <T size={15} weight="700">
-                    {t.title}
-                  </T>
-                  <T size={12} color={O.muted}>
-                    {t.to === '/admin/money' && pay ? (pay.due_cents ? `${usd(pay.due_cents)} to send ${day(pay.payday)}` : t.sub) : t.to === '/admin/reports' && reports ? `${reports} open` : t.sub}
-                  </T>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color={O.blue} />
-              </PressableScale>
-            ))}
-          </OCard>
-        </FadeIn>
+        {user ? (
+          <FadeIn style={styles.account}>
+            <View style={styles.meBadge}>
+              <T size={15} weight="700" color={O.white}>
+                {user.full_name.split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase()}
+              </T>
+            </View>
+            <View style={{ flex: 1, gap: 2 }}>
+              <T size={16} weight="600" color={O.white}>
+                {user.full_name}
+              </T>
+              <T size={13} color="#9BA3B0" lines={1}>
+                {owner ? 'Owner' : 'Support'} · {user.email}
+              </T>
+            </View>
+          </FadeIn>
+        ) : null}
 
+        {GROUPS.map((g, gi) => (
+          <FadeIn key={g.label} index={gi + 1} style={{ gap: 8 }}>
+            <T size={12} weight="600" color="#727985" style={{ letterSpacing: 0.9 }}>
+              {g.label.toUpperCase()}
+            </T>
+            <View style={styles.group}>
+              {g.rows.map((t, i) => (
+                <PressableScale
+                  key={t.to}
+                  onPress={() => router.navigate(t.to as never)}
+                  accessibilityRole="button"
+                  accessibilityLabel={t.title}
+                  scaleTo={0.98}
+                  style={[styles.tool, i ? { borderTopWidth: 1, borderTopColor: '#EEF0F3' } : null]}
+                >
+                  <View style={styles.toolIcon}>
+                    <Ionicons name={t.icon} size={17} color={O.ink} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <T size={15} weight="600">
+                      {t.title}
+                    </T>
+                    <T size={12.5} color="#727985" lines={1}>
+                      {t.to === '/admin/reports' && reports ? `${reports} open` : t.sub}
+                    </T>
+                  </View>
+                  <Ionicons name="chevron-forward" size={16} color="#A3A8B1" />
+                </PressableScale>
+              ))}
+            </View>
+          </FadeIn>
+        ))}
+
+        <T size={12} weight="600" color="#727985" style={{ letterSpacing: 0.9, marginTop: 4 }}>
+          SETTINGS · RULES & TEAM
+        </T>
         {fee != null ? (
           <FadeIn index={1}>
             <OCard style={{ padding: 18, gap: 10 }}>
@@ -232,7 +273,11 @@ export default function AdminMore() {
 }
 
 const styles = StyleSheet.create({
-  tool: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 16 },
+  account: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 12, backgroundColor: O.ink },
+  meBadge: { width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(255,255,255,0.14)', alignItems: 'center', justifyContent: 'center' },
+  group: { borderRadius: 12, backgroundColor: O.white, borderWidth: 1, borderColor: O.line, paddingHorizontal: 14 },
+  toolIcon: { width: 34, height: 34, borderRadius: 10, backgroundColor: '#EEF0F3', alignItems: 'center', justifyContent: 'center' },
+  tool: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
   feeRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   round: { width: 46, height: 46, borderRadius: 23, backgroundColor: O.blueBg, alignItems: 'center', justifyContent: 'center' },
   person: { flexDirection: 'row', alignItems: 'center', gap: 10 },

@@ -44,6 +44,7 @@ from ..schemas import (
     ReportIn,
     RoomIn,
     RoomOut,
+    RoomPhotoRemove,
     RoomUpdate,
     StartIn,
     StayDetail,
@@ -174,31 +175,64 @@ def delete_photo(listing_id: UUID, photo_id: int, user: BusinessUser, conn: Conn
 def add_room(listing_id: UUID, body: RoomIn, user: BusinessUser, conn: Conn) -> dict:
     _own_listing(conn, listing_id, user)
     return conn.execute(
-        """INSERT INTO rooms (business_id, name, description, sleeps, units, price_cents)
-           VALUES (%s, %s, %s, %s, %s, %s)
-           RETURNING id, name, description, sleeps, units, price_cents, is_active""",
-        (listing_id, body.name, body.description, body.sleeps, body.units, body.price_cents),
+        """INSERT INTO rooms (business_id, name, description, sleeps, units, price_cents, needs)
+           SELECT b.id, %s, %s, %s, %s, %s, b.needs_supported FROM businesses b WHERE b.id = %s
+           RETURNING id, name, description, sleeps, units, price_cents, is_active, photos, amenities, needs""",
+        (body.name, body.description, body.sleeps, body.units, body.price_cents, listing_id),
     ).fetchone()
 
 
 @router.patch("/listings/{listing_id}/rooms/{room_id}", response_model=RoomOut)
 def update_room(listing_id: UUID, room_id: UUID, body: RoomUpdate, user: BusinessUser, conn: Conn) -> dict:
     _own_listing(conn, listing_id, user)
+    old = _room(conn, listing_id, room_id)
     changes = {k: v for k, v in body.model_dump(exclude_unset=True, mode="json").items() if v is not None}
-    for key in ("hours", "rules"):
-        if key in changes:
-            changes[key] = Jsonb(changes[key])
-    for key in ("amenities", "languages"):
+    for key in ("amenities", "needs"):
         if key in changes:
             changes[key] = list(dict.fromkeys(changes[key]))
-    row = (
-        _apply(conn, "rooms", room_id, changes, listing_id)
-        if changes
-        else conn.execute("SELECT * FROM rooms WHERE id = %s AND business_id = %s", (room_id, listing_id)).fetchone()
-    )
+    if not changes:
+        return old
+    row = _apply(conn, "rooms", room_id, changes, listing_id)
+    if "needs" in changes:
+        _share_room_needs(conn, listing_id, set(old["needs"]), set(row["needs"]))
+    return row
+
+
+def _room(conn: Connection, listing_id: UUID, room_id: UUID) -> dict:
+    row = conn.execute("SELECT * FROM rooms WHERE id = %s AND business_id = %s FOR UPDATE", (room_id, listing_id)).fetchone()
     if row is None:
         raise api_error(status.HTTP_404_NOT_FOUND, "room_not_found", "Room not found.")
     return row
+
+
+def _share_room_needs(conn: Connection, listing_id: UUID, before: set[str], after: set[str]) -> None:
+    """Travellers search stays by need, so the stay lists every need a room meets, and drops one when no room meets it any more."""
+    others = {
+        r["n"]
+        for r in conn.execute("SELECT DISTINCT unnest(needs) AS n FROM rooms WHERE business_id = %s AND is_active", (listing_id,)).fetchall()
+    }
+    stay = conn.execute("SELECT needs_supported FROM businesses WHERE id = %s FOR UPDATE", (listing_id,)).fetchone()["needs_supported"]
+    gone = (before - after) - others
+    needs = [n for n in stay if n not in gone] + sorted(after - before - set(stay))
+    if needs != stay:
+        conn.execute("UPDATE businesses SET needs_supported = %s WHERE id = %s", (needs, listing_id))
+
+
+@router.post("/listings/{listing_id}/rooms/{room_id}/photo-upload", response_model=RoomOut, status_code=status.HTTP_201_CREATED)
+def upload_room_photo(listing_id: UUID, room_id: UUID, body: PhotoUploadIn, user: BusinessUser, conn: Conn) -> dict:
+    _own_listing(conn, listing_id, user)
+    if len(_room(conn, listing_id, room_id)["photos"]) >= 12:
+        raise api_error(status.HTTP_422_UNPROCESSABLE_ENTITY, "too_many_photos", "A room can have up to 12 photos.")
+    name = _save_upload(body)
+    return conn.execute("UPDATE rooms SET photos = array_append(photos, %s) WHERE id = %s RETURNING *", (f"/media/{name}", room_id)).fetchone()
+
+
+@router.post("/listings/{listing_id}/rooms/{room_id}/photo-remove", response_model=RoomOut)
+def remove_room_photo(listing_id: UUID, room_id: UUID, body: RoomPhotoRemove, user: BusinessUser, conn: Conn) -> dict:
+    _own_listing(conn, listing_id, user)
+    if body.url not in _room(conn, listing_id, room_id)["photos"]:
+        raise api_error(status.HTTP_404_NOT_FOUND, "photo_not_found", "Photo not found.")
+    return conn.execute("UPDATE rooms SET photos = array_remove(photos, %s) WHERE id = %s RETURNING *", (body.url, room_id)).fetchone()
 
 
 # ---------- extras ----------
@@ -376,6 +410,13 @@ def upload_logo(listing_id: UUID, body: PhotoUploadIn, user: BusinessUser, conn:
     return load_stay(conn, listing_id, [], include_inactive=True)
 
 
+@router.get("/listings/{listing_id}/savers")
+def savers(listing_id: UUID, user: BusinessUser, conn: Conn) -> dict:
+    """How many travellers saved this stay: they get its updates."""
+    _own_listing(conn, listing_id, user)
+    return conn.execute("SELECT count(*)::int AS count FROM saved_businesses WHERE business_id = %s", (listing_id,)).fetchone()
+
+
 @router.get("/listings/{listing_id}/closed")
 def closed_days(listing_id: UUID, user: BusinessUser, conn: Conn) -> list[date]:
     _own_listing(conn, listing_id, user)
@@ -404,7 +445,11 @@ GUEST_COLS = f"""{BOOKING_COLS}, u.full_name AS guest_name, u.phone AS guest_pho
             WHERE c.traveller_id = bk.traveller_id AND c.business_id = bk.business_id ORDER BY m.id DESC LIMIT 1), '') AS last_message,
   (SELECT m.created_at FROM messages m JOIN conversations c ON c.id = m.conversation_id
    WHERE c.traveller_id = bk.traveller_id AND c.business_id = bk.business_id ORDER BY m.id DESC LIMIT 1) AS last_message_at,
-  (SELECT dp.status FROM disputes dp WHERE dp.booking_id = bk.id) AS dispute_status"""
+  (SELECT dp.status FROM disputes dp WHERE dp.booking_id = bk.id) AS dispute_status,
+  COALESCE((SELECT jsonb_agg(jsonb_build_object('name', be.name, 'price_cents', be.price_cents) ORDER BY be.name)
+            FROM booking_extras be WHERE be.booking_id = bk.id), '[]'::jsonb) AS extras,
+  b.check_in_time, b.check_out_time, (u.email_verified_at IS NOT NULL) AS guest_verified,
+  (SELECT count(*) FROM bookings g WHERE g.traveller_id = bk.traveller_id AND g.status = 'completed')::int AS guest_trips"""
 GUEST_FROM = f"{BOOKING_FROM} JOIN users u ON u.id = bk.traveller_id"
 
 
@@ -641,7 +686,30 @@ def dashboard(user: TeamUser, conn: Conn) -> dict:
         (owner,),
     ).fetchone()["n"]
     total = answers["total"]
+    # Tonight: rooms taken out of all active rooms, who arrives and leaves today, and money from today's check-ins.
+    tonight = conn.execute(
+        """SELECT
+             COALESCE((SELECT sum(r.units) FROM rooms r JOIN businesses b ON b.id = r.business_id
+                       WHERE b.owner_id = %(o)s AND r.is_active), 0)::int AS rooms,
+             (SELECT count(*) FROM bookings bk JOIN businesses b ON b.id = bk.business_id
+              WHERE b.owner_id = %(o)s AND bk.status IN ('held', 'checked_in')
+                AND bk.check_in <= current_date AND bk.check_out > current_date)::int AS booked,
+             (SELECT count(*) FROM bookings bk JOIN businesses b ON b.id = bk.business_id
+              WHERE b.owner_id = %(o)s AND bk.check_in = current_date AND bk.status IN ('held', 'checked_in'))::int AS arriving,
+             (SELECT count(*) FROM bookings bk JOIN businesses b ON b.id = bk.business_id
+              WHERE b.owner_id = %(o)s AND bk.check_out = current_date AND bk.status IN ('checked_in', 'completed'))::int AS leaving,
+             COALESCE((SELECT sum(bk.payout_cents) FROM bookings bk JOIN businesses b ON b.id = bk.business_id
+              WHERE b.owner_id = %(o)s AND bk.check_in = current_date AND bk.status IN ('checked_in', 'completed')), 0)::int AS earned""",
+        {"o": owner},
+    ).fetchone()
     return {
+        "tonight": {
+            "rooms": tonight["rooms"],
+            "booked": min(tonight["booked"], tonight["rooms"]) if tonight["rooms"] else tonight["booked"],
+            "arriving": tonight["arriving"],
+            "leaving": tonight["leaving"],
+            "earned_today_cents": tonight["earned"] if user["is_owner"] else 0,
+        },
         "stats": {
             "bookings_month": month["n"],
             "earned_month_cents": month["earned"] if user["is_owner"] else 0,

@@ -90,7 +90,7 @@ export function PlaceInfo({ s }: { s: Info }) {
           ) : null}
           {s.directions ? (
             <T size={13} color={C.body}>
-              📍 {s.directions}
+              {s.directions}
             </T>
           ) : null}
         </View>

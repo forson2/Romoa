@@ -6,7 +6,8 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { api, errorMessage } from './api';
 import type { Listing } from './types';
-import { C, PressableScale, T } from './ui';
+import { PressableScale, T } from './ui';
+import { H as C } from './host';
 
 let remembered: string | null = null;
 
@@ -37,18 +38,20 @@ export function useListing() {
   return { listings, listing: listings?.find((l) => l.id === id) ?? null, id, setId, error, reload: load };
 }
 
-export function ToolHeader({ title, sub, right }: { title: string; sub: string; right?: ReactNode }) {
+export function ToolHeader({ title, sub, right, back = true }: { title: string; sub: string; right?: ReactNode; back?: boolean }) {
   return (
     <View style={{ gap: 14 }}>
-      <View style={styles.headRow}>
+      <View style={[styles.headRow, !back && !right ? { display: 'none' } : null]}>
+        {back ? (
         <PressableScale
           onPress={() => (router.canGoBack() ? router.back() : router.replace('/business'))}
           accessibilityRole="button"
           accessibilityLabel="Back"
           style={styles.back}
         >
-          <Ionicons name="chevron-back" size={22} color={C.ink} />
+          <Ionicons name="chevron-back" size={19} color={C.ink} />
         </PressableScale>
+        ) : <View />}
         {right}
       </View>
       <View style={{ gap: 2 }}>
@@ -148,13 +151,13 @@ export function StepRow({
   );
 }
 
-export const box = { padding: 16, borderRadius: 22, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, gap: 12 } as const;
+export const box = { padding: 16, borderRadius: 14, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, gap: 12 } as const;
 
 const styles = StyleSheet.create({
   headRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  back: { width: 44, height: 44, borderRadius: 22, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' },
+  back: { width: 42, height: 42, borderRadius: 21, backgroundColor: C.white, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' },
   chip: { height: 38, paddingHorizontal: 14, borderRadius: 19, borderWidth: 1.5, borderColor: C.edge, backgroundColor: C.white, justifyContent: 'center', maxWidth: 240 },
-  chipOn: { backgroundColor: C.primary, borderColor: C.primary },
+  chipOn: { backgroundColor: C.ink, borderColor: C.ink },
   switch: { width: 50, height: 30, padding: 3, borderRadius: 15, justifyContent: 'center' },
   knob: { width: 24, height: 24, borderRadius: 12, backgroundColor: C.white },
   stepRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#F1F5F9' },

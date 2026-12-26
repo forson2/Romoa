@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
+import { LinearGradient } from '../src/Gradient';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Keyboard, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
@@ -93,7 +93,7 @@ export default function PlanDayPage() {
           </PressableScale>
           <View style={{ flex: 1 }}>
             <T size={20} weight="700" color={C.white}>
-              ✨ Plan a day for me
+              Plan a day for me
             </T>
             <T size={13} color="#CBD5E1" lines={1}>
               {trip.destination.name} · {trip.day_count} {trip.day_count === 1 ? 'day' : 'days'}

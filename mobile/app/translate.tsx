@@ -11,7 +11,7 @@ import { useHere } from '../src/here';
 import { BOOKS, CATS, LANGS, type LangCode, type Phrase, type PhraseCat, findPhrase, langForCountry, langForPlace } from '../src/phrases';
 import { countryByCode } from '../src/world';
 import { useTrips } from '../src/trips';
-import { C, Card, Chip, FadeIn, H1, type IconName, PressableScale, RoundButton, Screen, T, haptic, smooth, useToast } from '../src/ui';
+import { BackTitle, C, Card, Chip, FadeIn, type IconName, PressableScale, Screen, T, haptic, smooth, useToast } from '../src/ui';
 
 interface Result {
   from: string;
@@ -129,12 +129,8 @@ export default function Translate() {
     <View style={{ flex: 1, backgroundColor: C.page }}>
       <Screen background={C.page} bottomSpace={40}>
         <View style={styles.pad}>
-          <FadeIn style={{ gap: 14 }}>
-            <RoundButton icon="chevron-back" label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
-            <H1>Translate</H1>
-            <T color={C.muted} style={{ marginTop: -10 }}>
-              Phrases work offline · {info.for}
-            </T>
+          <FadeIn>
+            <BackTitle title="Translate" sub={`${langOrder.length} languages · phrases work offline`} onBack={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
           </FadeIn>
 
           <FadeIn index={1}>
@@ -142,7 +138,7 @@ export default function Translate() {
               {langOrder.map((k) => (
                 <Chip
                   key={k}
-                  label={k === hereLang ? `📍 ${LANGS[k].name}` : LANGS[k].name}
+                  label={k === hereLang ? `${LANGS[k].name} · here` : LANGS[k].name}
                   on={k === lang}
                   tone="blue"
                   onPress={() => {
@@ -157,7 +153,7 @@ export default function Translate() {
             </ScrollView>
             {hereLang && here?.country ? (
               <T size={12} color={C.muted} style={{ marginTop: 6 }}>
-                📍 You're in {countryByCode(here.country)?.name ?? here.country}, where people speak {LANGS[hereLang].name} ({LANGS[hereLang].native}).
+                You're in {countryByCode(here.country)?.name ?? here.country}, where people speak {LANGS[hereLang].name} ({LANGS[hereLang].native}).
               </T>
             ) : null}
           </FadeIn>
